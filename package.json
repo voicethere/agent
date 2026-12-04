@@ -58,6 +58,18 @@
       "require": "./dist/flow/core/index.js",
       "default": "./dist/flow/core/index.js"
     },
+    "./flow/testing": {
+      "types": "./dist/flow/testing/index.d.ts",
+      "import": "./dist/flow/testing/index.js",
+      "require": "./dist/flow/testing/index.js",
+      "default": "./dist/flow/testing/index.js"
+    },
+    "./flow/testing/node": {
+      "types": "./dist/flow/testing/node.d.ts",
+      "import": "./dist/flow/testing/node.js",
+      "require": "./dist/flow/testing/node.js",
+      "default": "./dist/flow/testing/node.js"
+    },
     "./llm/schema.json": {
       "import": "./schema/voicethere.llm.schema.json",
       "require": "./schema/voicethere.llm.schema.json",
@@ -201,6 +213,7 @@
     "@types/node": "22.20.1",
     "http-server": "14.1.1",
     "ioredis": "5.11.1",
+    "nock": "14.0.10",
     "openai": "7.43.0",
     "prettier": "3.9.10",
     "recheck": "4.6.2",

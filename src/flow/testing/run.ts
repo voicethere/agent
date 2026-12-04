@@ -11,7 +11,11 @@ import {
   type FlowTraceEvent,
 } from "../core/index.js";
 
-/** Codes: FLOW_INVALID, MOCKS_INVALID, CASE_UNKNOWN, MOCK_MISSING, NOT_STARTED, ALREADY_ENDED, NO_PENDING_TIMER. */
+/**
+ * Codes: FLOW_INVALID, MOCKS_INVALID, CASE_UNKNOWN, MOCK_MISSING, NOT_STARTED,
+ * ALREADY_ENDED, NO_PENDING_TIMER. `NO_PENDING_TIMER` (`silence()` with no
+ * timer pending) cannot be reached from a valid flow; it is a defensive check.
+ */
 export class FlowTestError extends Error {
   readonly code: string;
   readonly nodeId?: string;
@@ -139,6 +143,9 @@ export function createFlowTestRun(
   // Virtual clock: timers fire only when the run advances it (see `runToIdle`).
   let elapsed = 0;
   let timerSeq = 0;
+  // Http calls in flight. The virtual clock never advances while one runs, so a
+  // slow call is not timed out by it. Only http can be made slow by the caller;
+  // wrap any future real llm or mcp hook the same way.
   let inflight = 0;
   const timers: { due: number; seq: number; fn: () => void }[] = [];
   const base = opts.now instanceof Date ? opts.now.getTime() : DEFAULT_NOW;
@@ -266,14 +273,18 @@ export function createFlowTestRun(
     let seen = events.length;
     for (;;) {
       await tick();
-      if (watch ? settled : events.length === seen && inflight === 0) {
-        if (watch) break;
+      const quiet = events.length === seen && inflight === 0;
+      seen = events.length;
+      if (watch) {
+        if (settled) break;
+      } else if (quiet) {
         const last = events.at(-1);
         const atListen = last?.phase === "enter" && last.type === "listen";
         if (session.ended || atListen || timers.length === 0) break;
       }
-      seen = events.length;
-      if (inflight === 0 && timers.length > 0) fireNext();
+      // Only a quiet tick fires a timer: a tick that saw new events may have
+      // just entered a listen whose no-input timer must stay pending.
+      if (quiet && timers.length > 0) fireNext();
     }
     if (failure) throw failure.e;
   }

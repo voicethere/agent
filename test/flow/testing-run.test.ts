@@ -334,6 +334,101 @@ describe("virtual clock", () => {
     expect(run.ended).toEqual({ reason: "done" });
   });
 
+  it("silence() stops at the next listen after an http node", async () => {
+    const flow: any = {
+      version: 1,
+      start: "ask",
+      models: { default: model },
+      nodes: [
+        {
+          id: "ask",
+          type: "listen",
+          timeoutMs: 8000,
+          next: "fin",
+          onNoInput: "ping",
+        },
+        {
+          id: "ping",
+          type: "http",
+          method: "GET",
+          url: "https://api.example.com/ping",
+          next: "nudge",
+          onError: "nudge",
+        },
+        { id: "nudge", type: "speak", text: "Are you there?", next: "ask" },
+        { id: "fin", type: "end", reason: "done" },
+      ],
+    };
+    const run = createFlowTestRun(flow, {
+      mocks: {
+        version: 1,
+        nodes: { ping: [{ name: "ok", http: { status: 200, body: {} } }] },
+      },
+    });
+    await run.start();
+    const t = await run.silence();
+    expect(t.path).toEqual(["ping", "nudge", "ask"]);
+    expect(t.replies).toEqual(["Are you there?"]);
+    expect(run.ended).toBeNull();
+    await run.say("hi");
+    expect(run.ended).toEqual({ reason: "done" });
+  });
+
+  it("silence() runs a wait on the no-input branch and stops at the listen", async () => {
+    const flow: any = {
+      version: 1,
+      start: "ask",
+      models: { default: model },
+      nodes: [
+        {
+          id: "ask",
+          type: "listen",
+          timeoutMs: 8000,
+          next: "fin",
+          onNoInput: "pause",
+        },
+        { id: "pause", type: "wait", ms: 2000, next: "nudge" },
+        { id: "nudge", type: "speak", text: "Are you there?", next: "ask" },
+        { id: "fin", type: "end", reason: "done" },
+      ],
+    };
+    const run = createFlowTestRun(flow);
+    await run.start();
+    const t = await run.silence();
+    expect(t.path).toEqual(["pause", "nudge", "ask"]);
+    const exit = run.trace.find(
+      (e) => e.nodeId === "pause" && e.phase === "exit",
+    );
+    expect(exit?.durationMs).toBe(2000);
+    expect(run.ended).toBeNull();
+  });
+
+  it("silence() follows a no-input branch to an end", async () => {
+    const flow: any = {
+      version: 1,
+      start: "ask",
+      models: { default: model },
+      nodes: [
+        {
+          id: "ask",
+          type: "listen",
+          timeoutMs: 8000,
+          next: "fin",
+          onNoInput: "bye",
+        },
+        { id: "bye", type: "end", reason: "noinput" },
+        { id: "fin", type: "end", reason: "done" },
+      ],
+    };
+    const run = createFlowTestRun(flow);
+    await run.start();
+    await run.silence();
+    expect(run.ended).toEqual({ reason: "noinput" });
+    await expect(run.silence()).rejects.toMatchObject({
+      code: "ALREADY_ENDED",
+    });
+  });
+
   it("silence() before start and after the end throws", async () => {
     const run = createFlowTestRun(nudgeFlow());
     await expect(run.silence()).rejects.toMatchObject({ code: "NOT_STARTED" });
@@ -396,7 +491,9 @@ describe("real HTTP", () => {
     await new Promise<void>((r) => server.close(() => r()));
   });
 
-  afterEach(() => {
+  const closers: (() => Promise<void>)[] = [];
+  afterEach(async () => {
+    for (const c of closers.splice(0)) await c();
     hits.length = 0;
     nock.cleanAll();
     nock.enableNetConnect();
@@ -512,6 +609,38 @@ describe("real HTTP", () => {
     expect(run.vars["tableId"]).toBe("R1");
     expect(run.errors).toEqual([]);
     expect(run.ended).toEqual({ reason: "completed" });
+  });
+
+  it("a real server that never answers times out with HTTP_TIMEOUT", async () => {
+    const sockets2 = new Set<Socket>();
+    const hang = createServer(() => {});
+    hang.on("connection", (c) => {
+      sockets2.add(c);
+      c.on("close", () => sockets2.delete(c));
+    });
+    await new Promise<void>((r) => hang.listen(0, "127.0.0.1", r));
+    closers.push(async () => {
+      for (const c of sockets2) c.destroy();
+      await new Promise<void>((r) => hang.close(() => r()));
+    });
+    const flow = bookingFlow();
+    flow.nodes[2].timeoutMs = 200;
+    const run = createFlowTestRun(flow, {
+      http: realHttp({
+        only: ["lookup"],
+        baseUrl: {
+          [API]: `http://127.0.0.1:${(hang.address() as AddressInfo).port}`,
+        },
+      }),
+    });
+    await run.start();
+    await run.say("two");
+    expect(run.errors[0]).toEqual({
+      nodeId: "lookup",
+      code: "HTTP_TIMEOUT",
+      handled: true,
+    });
+    expect(run.ended).toEqual({ reason: "apology" });
   });
 
   it("a request is intercepted by nock", async () => {

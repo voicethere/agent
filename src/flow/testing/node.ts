@@ -4,6 +4,9 @@ import type { FlowMocks } from "../core/index.js";
 import { createNodeEffects } from "../effects-node.js";
 import type { FlowTestHttp } from "./run.js";
 
+/** Wall-clock bound of a real call when the request carries no `timeoutMs`. */
+export const DEFAULT_HTTP_TIMEOUT_MS = 10_000;
+
 export const FLOW_FILE = "voicethere.flow.json";
 export const MOCKS_FILE = "voicethere.flow.mocks.json";
 
@@ -52,7 +55,14 @@ export function realHttp(opts: RealHttpOptions = {}): FlowTestHttp {
         const u = new URL(req.url);
         const hit = rewrites.find(([o]) => o === u.origin);
         const url = hit ? hit[1] + u.pathname + u.search : req.url;
-        return fx.http({ ...req, url }, signal);
+        // The node's own timeout runs on the virtual clock, which stands still
+        // while a call is in flight, so bound the call by wall-clock time.
+        // `createNodeEffects` maps an aborted signal to HTTP_TIMEOUT.
+        const ms = req.timeoutMs > 0 ? req.timeoutMs : DEFAULT_HTTP_TIMEOUT_MS;
+        return fx.http(
+          { ...req, url },
+          AbortSignal.any([signal, AbortSignal.timeout(ms)]),
+        );
       };
     },
   };

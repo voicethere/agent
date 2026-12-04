@@ -12,10 +12,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 - `@voicethere/agent/flow/testing/node`: `loadFlowFiles()` and `realHttp({ only, baseUrl })`, which lets chosen `http` nodes call out for real, to a local server (exact-origin `baseUrl` rewrite) or through the global `fetch` so nock and msw can answer. A real call is bounded by the node's `timeoutMs` (default 10 seconds).
 - `@voicethere/agent/flow/testing/jest`: matchers `toHaveVisited`, `toHaveSaid`, `toHaveEndedWith`, `toHaveHandledError`, `toHaveUnhandledError` and `toHaveVar`, for Jest and Vitest.
 - `npx @voicethere/agent flow test`: runs the scenarios in `voicethere.flow.tests.json` (schema at `@voicethere/agent/flow/tests-schema.json`) with `--file`, `--flow`, `--mocks`, `--filter` and `--reporter text|junit`. Exit code 0 when all pass, 1 on a failure or when `--filter` matches nothing, 2 for an unusable tests file.
-- `flow-agent` template: an invoice `lookup` http node, a Jest test file with mock, own-server (supertest) and nock examples, a `voicethere.flow.tests.json`, and a GitHub Actions workflow that needs no secret. The README starts with how to run the tests in CI.
+- `flow-agent` template: an invoice `lookup` http node, a Jest test file with mock, own-server (supertest) and nock examples, a `voicethere.flow.tests.json`, and a GitHub Actions workflow at the project root `.github/workflows/flow-tests.yml` that needs no secret. The README starts with how to run the tests in CI.
 
 ### Changed
 
+- Template registry entries can set `devDependencies` (exact pins) and `scripts`. `buildCustomerPackageJson` writes them into the customer `package.json`; a fixed script (`build`, `verify`, `upload`, ...) wins over a template script with the same name, and runtime `dependencies` are unchanged. Only `flow-agent` sets them: the Jest dev dependencies and `npm test`.
 - `flow-agent` template: the billing path now calls `https://api.example.com/invoices/latest` through a `lookup` node before the reply, with mock cases `found` and `missing`, and the reply names the invoice status.
 
 ## [0.40.0] - 2026-12-04

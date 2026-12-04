@@ -8,7 +8,7 @@ A scripted voice and chat conversation built from nodes: speak, listen, route by
 - `voicethere.flow.json` is the conversation. The dashboard Flow tab edits this file; you can edit it by hand too.
 - `voicethere.flow.mocks.json` holds mock answers for `route`, `llm`, `http` and `mcp` nodes. It is for local runs only, and the deployed agent never reads it.
 - `tools.ts` lists your own tools for `llm` nodes. It is empty by default.
-- `flow.test.ts`, `test/fake-invoices-api.ts`, `jest.config.js` and `voicethere.flow.tests.json` test the flow without calling any real service. `.github/workflows/flow-tests.yml` runs them in CI. See [Test your flow](#test-your-flow).
+- `flow.test.ts`, `test/fake-invoices-api.ts`, `jest.config.js` and `voicethere.flow.tests.json` test the flow without calling any real service. `.github/workflows/flow-tests.yml`, at the project root, runs them in CI. See [Test your flow](#test-your-flow).
 
 ## Set the API key
 
@@ -46,7 +46,7 @@ The commands below run from the project root, the folder with `package.json`. Th
 
 ### Run in CI
 
-`flow-agent/.github/workflows/flow-tests.yml` is a ready GitHub Actions workflow. Copy it to `.github/workflows/flow-tests.yml` at the root of your repository and commit your `package-lock.json`. It needs no secret. It does four things on every push and pull request: validates the flow file, runs the Jest tests, runs the scenarios in `voicethere.flow.tests.json`, and uploads the result as `flow-tests.xml`.
+`.github/workflows/flow-tests.yml` at the project root is a ready GitHub Actions workflow. Commit your `package-lock.json` so `npm ci` works. It needs no secret. It does four things on every push and pull request: validates the flow file, runs the Jest tests, runs the scenarios in `voicethere.flow.tests.json`, and uploads the result as `flow-tests.xml`.
 
 For GitLab CI:
 
@@ -76,9 +76,15 @@ Exit codes of `flow test`:
 
 `flow validate` exits 1 on any error. `--reporter junit` prints a JUnit XML report to stdout, and anything else it prints goes to stderr, so `> flow-tests.xml` stays valid XML. `--filter text` runs only the scenarios whose name contains the text.
 
-### Set up Jest
+### Jest setup
 
-`voicethere.flow.tests.json` and `npx @voicethere/agent flow test` need nothing but the agent package. The Jest tests in `flow.test.ts` need a few dev dependencies. Add them and a `test` script to `package.json`:
+`voicethere init --template flow-agent` gives you `npm test`: the generated `package.json` already has the `test` script and the dev dependencies (`jest`, `@swc/core`, `@swc/jest`, `supertest`, `nock`, `express`). Run `npm install`, then `npm test`.
+
+`@voicethere/agent` is an ES module package, so Jest runs your tests as ES modules. That is what `--experimental-vm-modules` in the script and `flow-agent/jest.config.js` set up, with `@swc/jest` compiling the TypeScript. Node prints an experimental warning for it; that is expected. Vitest works too: `createFlowTestRun` and the matchers do not depend on Jest.
+
+`voicethere.flow.tests.json` and `npx @voicethere/agent flow test` need nothing but the agent package.
+
+A project created before this version has no `test` script. Add the dev dependencies and the script by hand:
 
 ```bash
 npm install --save-dev jest @swc/core @swc/jest supertest nock express
@@ -89,8 +95,6 @@ npm install --save-dev jest @swc/core @swc/jest supertest nock express
   "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --config flow-agent/jest.config.js"
 }
 ```
-
-`@voicethere/agent` is an ES module package, so Jest runs your tests as ES modules. That is what `--experimental-vm-modules` and `jest.config.js` set up, with `@swc/jest` compiling the TypeScript. Node prints an experimental warning for it; that is expected. Vitest works too: `createFlowTestRun` and the matchers do not depend on Jest.
 
 ### Three ways to answer the flow's outside calls
 

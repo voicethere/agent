@@ -84,7 +84,8 @@ describe("flow-agent template", () => {
       "flow-agent/jest.config.js",
       "flow-agent/test/fake-invoices-api.ts",
       "flow-agent/voicethere.flow.tests.json",
-      "flow-agent/.github/workflows/flow-tests.yml",
+      // project-root path, not under flow-agent/
+      ".github/workflows/flow-tests.yml",
     ]) {
       expect(paths, p).toContain(p);
       expect(existsSync(join(root, "templates", p)), p).toBe(true);
@@ -106,7 +107,7 @@ describe("flow-agent template", () => {
 
   it("the CI workflow needs no secret", () => {
     const yml = readFileSync(
-      join(templateDir, ".github", "workflows", "flow-tests.yml"),
+      join(root, "templates", ".github", "workflows", "flow-tests.yml"),
       "utf8",
     );
     expect(yml).not.toMatch(/secrets\./);

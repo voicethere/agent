@@ -1,7 +1,6 @@
-# Copy this file to .github/workflows/flow-tests.yml at the root of your
-# repository. It runs on every push and pull request and needs no secret: flow
-# tests use mock answers and local servers, never your production keys.
-# The paths assume the flow files sit in flow-agent/ and package.json at the root.
+# Runs on every push and pull request and needs no secret: flow tests use mock
+# answers and local servers, never your production keys. It runs from the
+# repository root, where package.json is; the flow files sit in flow-agent/.
 name: flow-tests
 on: [push, pull_request]
 jobs:

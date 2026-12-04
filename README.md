@@ -844,7 +844,7 @@ npm test
 npx @voicethere/agent flow test --reporter junit > flow-tests.xml
 ```
 
-Run them one after another and stop at the first one that fails. On GitHub Actions copy the template's `.github/workflows/flow-tests.yml`. On GitLab CI:
+Run them one after another and stop at the first one that fails. The `flow-agent` template already contains the GitHub Actions workflow at `.github/workflows/flow-tests.yml`. On GitLab CI:
 
 ```yaml
 flow-tests:
@@ -862,7 +862,7 @@ flow-tests:
 
 `flow test [--file voicethere.flow.tests.json] [--flow file] [--mocks file] [--filter text] [--reporter text|junit]` exits 0 when every scenario passes, 1 when a scenario fails, the flow is invalid or `--filter` matches nothing, and 2 when the tests file cannot be read or does not match its schema (`@voicethere/agent/flow/tests-schema.json`). `--reporter junit` writes the XML to stdout and everything else to stderr.
 
-**Jest.** The package is an ES module, so Jest must run your tests as ES modules. Install `jest @swc/core @swc/jest`, set `"test": "node --experimental-vm-modules node_modules/jest/bin/jest.js"` and use the template's `jest.config.js` (`extensionsToTreatAsEsm: [".ts"]` and `@swc/jest` with `module: { type: "es6" }`). Vitest needs no such setup.
+**Jest.** A project from `voicethere init --template flow-agent` already has the `test` script and dev dependencies, so `npm test` works. For an older project, or your own setup: the package is an ES module, so Jest must run your tests as ES modules. Install `jest @swc/core @swc/jest`, set `"test": "node --experimental-vm-modules node_modules/jest/bin/jest.js"` and use the template's `jest.config.js` (`extensionsToTreatAsEsm: [".ts"]` and `@swc/jest` with `module: { type: "es6" }`). Vitest needs no such setup.
 
 ```ts
 import { createFlowTestRun } from "@voicethere/agent/flow/testing";

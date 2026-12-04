@@ -275,6 +275,76 @@ describe("createFlowTestRun", () => {
   });
 });
 
+describe("virtual clock", () => {
+  const waitFlow = (): any => ({
+    version: 1,
+    start: "pause",
+    models: { default: model },
+    nodes: [
+      { id: "pause", type: "wait", ms: 5000, next: "after" },
+      { id: "after", type: "speak", text: "after", next: "fin" },
+      { id: "fin", type: "end", reason: "done" },
+    ],
+  });
+  const nudgeFlow = (): any => ({
+    version: 1,
+    start: "ask",
+    models: { default: model },
+    nodes: [
+      {
+        id: "ask",
+        type: "listen",
+        timeoutMs: 8000,
+        next: "fin",
+        onNoInput: "nudge",
+      },
+      { id: "nudge", type: "speak", text: "Are you there?", next: "ask" },
+      { id: "fin", type: "end", reason: "done" },
+    ],
+  });
+
+  it("a wait node advances the virtual clock", async () => {
+    const run = createFlowTestRun(waitFlow());
+    await run.start();
+    expect(run.replies).toEqual(["after"]);
+    expect(run.ended).toEqual({ reason: "done" });
+    const exit = run.trace.find(
+      (e) => e.nodeId === "pause" && e.phase === "exit",
+    );
+    expect(exit?.durationMs).toBe(5000);
+  });
+
+  it("a listen no-input timer does not fire on its own", async () => {
+    const run = createFlowTestRun(bookingFlow(), { mocks: bookingMocks });
+    await run.start();
+    expect(run.path).toEqual(["hi", "ask"]);
+    expect(run.replies).toEqual(["Hello"]);
+  });
+
+  it("silence() takes the listen no-input branch", async () => {
+    const run = createFlowTestRun(nudgeFlow());
+    await run.start();
+    const t = await run.silence();
+    expect(t.replies).toEqual(["Are you there?"]);
+    expect(t.path).toEqual(["nudge", "ask"]);
+    expect(run.replies.at(-1)).toBe("Are you there?");
+    expect(run.ended).toBeNull();
+    // the listen is waiting again
+    await run.say("hi");
+    expect(run.ended).toEqual({ reason: "done" });
+  });
+
+  it("silence() before start and after the end throws", async () => {
+    const run = createFlowTestRun(nudgeFlow());
+    await expect(run.silence()).rejects.toMatchObject({ code: "NOT_STARTED" });
+    await run.start();
+    await run.say("hi");
+    await expect(run.silence()).rejects.toMatchObject({
+      code: "ALREADY_ENDED",
+    });
+  });
+});
+
 describe("real HTTP", () => {
   let server: Server;
   let base = "";
@@ -296,6 +366,13 @@ describe("real HTTP", () => {
             : {}),
           body,
         });
+        if (body.includes("slow")) {
+          setTimeout(() => {
+            res.setHeader("content-type", "application/json");
+            res.end(JSON.stringify({ id: "R1" }));
+          }, 100);
+          return;
+        }
         if (body.includes("none")) {
           res.statusCode = 404;
           res.end("{}");
@@ -404,6 +481,37 @@ describe("real HTTP", () => {
     expect(hits.map((h) => h.url)).toEqual(["/a"]);
     expect(run.vars["x"]).toBe("R1");
     expect(run.vars["y"]).toBe("MOCKED");
+  });
+
+  it("baseUrl matches the origin exactly", async () => {
+    nock.disableNetConnect();
+    for (const origin of [
+      "https://api.example.com.evil",
+      "https://api.example.com:8443",
+    ]) {
+      const flow = bookingFlow();
+      flow.nodes[2].url = `${origin}/lookup`;
+      const scope = nock(origin).post("/lookup").reply(200, { id: "E1" });
+      const run = createFlowTestRun(flow, {
+        http: realHttp({ only: ["lookup"], baseUrl: { [API]: base } }),
+      });
+      await run.start();
+      await run.say("two");
+      expect(hits).toEqual([]);
+      expect(scope.isDone()).toBe(true);
+      expect(run.vars["tableId"]).toBe("E1");
+    }
+  });
+
+  it("a slow real server is not aborted by the virtual clock", async () => {
+    const run = createFlowTestRun(bookingFlow(), {
+      http: realHttp({ only: ["lookup"], baseUrl: { [API]: base } }),
+    });
+    await run.start();
+    await run.say("slow");
+    expect(run.vars["tableId"]).toBe("R1");
+    expect(run.errors).toEqual([]);
+    expect(run.ended).toEqual({ reason: "completed" });
   });
 
   it("a request is intercepted by nock", async () => {

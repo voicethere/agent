@@ -23,7 +23,7 @@ export function loadFlowFiles(dir: string = process.cwd()): {
 export interface RealHttpOptions {
   /** Node ids that call out for real; every other http node keeps its mock. Default: all. */
   only?: string[];
-  /** Rewrites a request URL that starts with a key to start with its value (e.g. a production origin to a local test server). */
+  /** Keys are origins (e.g. `https://api.example.com`). A request to exactly that origin is sent to the value instead (e.g. a local test server); path and query are kept. */
   baseUrl?: Record<string, string>;
 }
 
@@ -33,6 +33,9 @@ export interface RealHttpOptions {
  */
 export function realHttp(opts: RealHttpOptions = {}): FlowTestHttp {
   const only = opts.only ? new Set(opts.only) : undefined;
+  const rewrites = Object.entries(opts.baseUrl ?? {}).map(
+    ([from, to]) => [new URL(from).origin, to.replace(/\/+$/, "")] as const,
+  );
   const fx = createNodeEffects({
     sessionId: "flow-test",
     env: process.env,
@@ -46,12 +49,9 @@ export function realHttp(opts: RealHttpOptions = {}): FlowTestHttp {
     forNode(nodeId) {
       if (only && !only.has(nodeId)) return undefined;
       return (req, signal) => {
-        let url = req.url;
-        for (const [from, to] of Object.entries(opts.baseUrl ?? {}))
-          if (url.startsWith(from)) {
-            url = to + url.slice(from.length);
-            break;
-          }
+        const u = new URL(req.url);
+        const hit = rewrites.find(([o]) => o === u.origin);
+        const url = hit ? hit[1] + u.pathname + u.search : req.url;
         return fx.http({ ...req, url }, signal);
       };
     },

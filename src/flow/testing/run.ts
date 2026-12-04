@@ -11,7 +11,7 @@ import {
   type FlowTraceEvent,
 } from "../core/index.js";
 
-/** Codes: FLOW_INVALID, MOCKS_INVALID, CASE_UNKNOWN, MOCK_MISSING, NOT_STARTED, ALREADY_ENDED. */
+/** Codes: FLOW_INVALID, MOCKS_INVALID, CASE_UNKNOWN, MOCK_MISSING, NOT_STARTED, ALREADY_ENDED, NO_PENDING_TIMER. */
 export class FlowTestError extends Error {
   readonly code: string;
   readonly nodeId?: string;
@@ -43,7 +43,12 @@ export interface FlowTestRunOptions {
   vars?: Record<string, unknown>;
   /** Default "chat". */
   channel?: "voice" | "chat";
-  /** Fixed clock. Default 2026-01-01T00:00:00Z. Timers never fire. */
+  /**
+   * Clock. Default: a virtual clock starting at 2026-01-01T00:00:00Z. It
+   * advances when a `wait` node or other timer is the only thing pending; a
+   * listen no-input timer fires only through `silence()`. A function is used
+   * as is.
+   */
   now?: Date | (() => number);
   maxStepsPerTurn?: number;
   http?: FlowTestHttp;
@@ -58,6 +63,8 @@ export interface FlowTestTurn {
 export interface FlowTestRun {
   start(): Promise<FlowTestTurn>;
   say(text: string, o?: { language?: string }): Promise<FlowTestTurn>;
+  /** Fires the earliest pending timer (the listen no-input timer) and runs to idle. */
+  silence(): Promise<FlowTestTurn>;
   stop(): void;
   /** Everything spoken or sent, in order. */
   readonly replies: string[];
@@ -129,13 +136,24 @@ export function createFlowTestRun(
   let ended: { reason: string } | null = null;
   let current = "";
 
+  // Virtual clock: timers fire only when the run advances it (see `runToIdle`).
+  let elapsed = 0;
+  let timerSeq = 0;
+  let inflight = 0;
+  const timers: { due: number; seq: number; fn: () => void }[] = [];
+  const base = opts.now instanceof Date ? opts.now.getTime() : DEFAULT_NOW;
   const nowFn: () => number =
-    typeof opts.now === "function"
-      ? opts.now
-      : (() => {
-          const t = opts.now?.getTime() ?? DEFAULT_NOW;
-          return () => t;
-        })();
+    typeof opts.now === "function" ? opts.now : () => base + elapsed;
+  const fireNext = (): void => {
+    let best = 0;
+    timers.forEach((t, i) => {
+      const b = timers[best]!;
+      if (t.due < b.due || (t.due === b.due && t.seq < b.seq)) best = i;
+    });
+    const [t] = timers.splice(best, 1);
+    elapsed = Math.max(elapsed, t!.due);
+    t!.fn();
+  };
 
   const mock = createMockEffects(
     {
@@ -156,7 +174,17 @@ export function createFlowTestRun(
           current = e.nodeId;
         }
       },
-      clock: { now: nowFn, setTimeout: () => () => {} },
+      clock: {
+        now: nowFn,
+        setTimeout(fn, ms) {
+          const t = { due: elapsed + ms, seq: ++timerSeq, fn };
+          timers.push(t);
+          return () => {
+            const i = timers.indexOf(t);
+            if (i >= 0) timers.splice(i, 1);
+          };
+        },
+      },
     },
     merged,
     {
@@ -173,9 +201,14 @@ export function createFlowTestRun(
   );
   const effects: FlowEffects = {
     ...mock,
-    http(req, signal) {
-      const real = opts.http?.forNode(current);
-      return (real ?? mock.http)(req, signal);
+    async http(req, signal) {
+      inflight++;
+      try {
+        const real = opts.http?.forNode(current);
+        return await (real ?? mock.http)(req, signal);
+      } finally {
+        inflight--;
+      }
     },
   };
 
@@ -209,11 +242,53 @@ export function createFlowTestRun(
     return out;
   };
 
-  async function turn(fn: () => Promise<void>): Promise<FlowTestTurn> {
+  const tick = (): Promise<void> =>
+    new Promise((r) => globalThis.setTimeout(r, 0));
+
+  /**
+   * Waits until the flow is idle. Timers advance the virtual clock only while
+   * no http call is in flight and the turn has not settled, so a listen
+   * no-input timer stays pending. Without a promise to watch (a fired timer),
+   * idle means a quiet tick at a listen node or at the end.
+   */
+  async function runToIdle(watch?: Promise<void>): Promise<void> {
+    let settled = false;
+    let failure: { e: unknown } | undefined;
+    watch?.then(
+      () => {
+        settled = true;
+      },
+      (e: unknown) => {
+        settled = true;
+        failure = { e };
+      },
+    );
+    let seen = events.length;
+    for (;;) {
+      await tick();
+      if (watch ? settled : events.length === seen && inflight === 0) {
+        if (watch) break;
+        const last = events.at(-1);
+        const atListen = last?.phase === "enter" && last.type === "listen";
+        if (session.ended || atListen || timers.length === 0) break;
+      }
+      seen = events.length;
+      if (inflight === 0 && timers.length > 0) fireNext();
+    }
+    if (failure) throw failure.e;
+  }
+
+  async function turn(
+    fn: () => Promise<void> | void,
+    fired = false,
+  ): Promise<FlowTestTurn> {
     const r0 = replies.length;
     const p0 = path.length;
     const e0 = events.length;
-    await fn();
+    if (fired) {
+      await fn();
+      await runToIdle();
+    } else await runToIdle(Promise.resolve().then(fn));
     const missing = events
       .slice(e0)
       .find((e) => e.phase === "exit" && e.error === "MOCK_MISSING");
@@ -248,6 +323,15 @@ export function createFlowTestRun(
           ...(o.language !== undefined ? { language: o.language } : {}),
         }),
       );
+    },
+    async silence() {
+      if (!started)
+        throw new FlowTestError("NOT_STARTED", "call start() before silence()");
+      if (ended || session.ended)
+        throw new FlowTestError("ALREADY_ENDED", "the flow has ended");
+      if (timers.length === 0)
+        throw new FlowTestError("NO_PENDING_TIMER", "no timer is pending");
+      return turn(() => fireNext(), true);
     },
     stop() {
       session.stop();

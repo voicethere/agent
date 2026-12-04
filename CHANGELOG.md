@@ -6,6 +6,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+## [0.40.0] - 2026-12-04
+
 ### Added
 
 - Flow agents report each node error to the runner as a typed `flow_error` message (node id, sub-flow name, error code, handled or not; no message text or values), and their `session_start_ack` carries `flow: true`. An error taken by a node's own `onError` or by a calling node's `onError` is handled. An error that reaches the flow-wide or sub-flow `onError`, `errorSubflow` or ends the call with `flow_error` is unhandled. An effect failure (`FLOW_EFFECT_ERROR`, call ends `error`) and the step limit (`FLOW_STEP_LIMIT`, call ends `step_limit`) each count as one unhandled error. Engine error codes only (`HTTP_<status>` included); anything else is reported as `EXTERNAL`. The message is not an agent log line, so the agent-log level does not drop it. New `FlowEffects.flowError` hook.

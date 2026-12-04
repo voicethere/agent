@@ -10,6 +10,7 @@ import { resolvePointer } from "./json-pointer.js";
 import { matchRule } from "./route.js";
 import { renderTemplate, type TemplatePart } from "./template.js";
 import type { FlowTraceEvent } from "./trace.js";
+import { FLOW_LOOP_MAX } from "./types.js";
 
 export interface FlowSessionOptions {
   sessionId: string;
@@ -47,6 +48,23 @@ interface Waiting {
   eventSeq: number;
 }
 
+interface Frame {
+  /** Node to continue with after the frame exits. */
+  returnTo: number;
+  /** Error target of the call node (undefined: keep unwinding). */
+  onError: number | undefined;
+  vars: Record<string, unknown>;
+  /** Caller variable <- sub-flow output name. */
+  outputs: [string, string][];
+  flow: string;
+  /** Index of the subflow/loop node that pushed the frame (-1: error handler). */
+  callNode: number;
+  isErrorHandler: boolean;
+  loop?: { index: number; count: number };
+}
+
+const ROOT_PREFIXES = ["last.", "session.", "lastError."];
+
 export class FlowSession {
   private readonly compiled: CompiledFlow;
   private readonly fx: FlowEffects;
@@ -54,6 +72,7 @@ export class FlowSession {
   private readonly maxSteps: number;
 
   private vars: Record<string, unknown> = {};
+  private frames: Frame[] = [];
   private history: { role: "user" | "assistant"; text: string }[] = [];
   private nodeIndex: number;
   private channel: "voice" | "chat";
@@ -159,13 +178,30 @@ export class FlowSession {
     for (const h of hs) h.cancel();
   }
 
+  /** Variables of the running frame (the root scope outside sub-flows). */
+  private get scope(): Record<string, unknown> {
+    return this.frames.at(-1)?.vars ?? this.vars;
+  }
+
   private lookup = (path: string): unknown => {
-    if (Object.hasOwn(this.vars, path)) return this.vars[path];
+    const s = this.scope;
+    const v = this.lookupIn(s, path);
+    if (
+      v === undefined &&
+      s !== this.vars &&
+      ROOT_PREFIXES.some((p) => path.startsWith(p))
+    )
+      return this.lookupIn(this.vars, path);
+    return v;
+  };
+
+  private lookupIn(vars: Record<string, unknown>, path: string): unknown {
+    if (Object.hasOwn(vars, path)) return vars[path];
     const parts = path.split(".");
     for (let k = parts.length - 1; k >= 1; k--) {
       const head = parts.slice(0, k).join(".");
-      if (Object.hasOwn(this.vars, head)) {
-        let cur: unknown = this.vars[head];
+      if (Object.hasOwn(vars, head)) {
+        let cur: unknown = vars[head];
         for (const key of parts.slice(k)) {
           if (cur === null || typeof cur !== "object") return undefined;
           cur = Object.hasOwn(cur, key)
@@ -176,7 +212,14 @@ export class FlowSession {
       }
     }
     return undefined;
-  };
+  }
+
+  /** Node id without the sub-flow prefix (used in variable names). */
+  private bare(node: CompiledNode): string {
+    return node.scope === undefined
+      ? node.id
+      : node.id.slice(node.scope.length + 1);
+  }
 
   private render(parts: TemplatePart[]): string {
     return renderTemplate(parts, this.lookup);
@@ -194,10 +237,11 @@ export class FlowSession {
       nodeId: node.id,
       type: node.type,
       phase,
+      ...(node.scope !== undefined ? { flow: node.scope } : {}),
       ...extra,
     };
     if (phase === "exit" && this.opts.includeValuesInTrace)
-      e.vars = { ...this.vars };
+      e.vars = { ...this.scope };
     this.fx.trace(e);
     return seq;
   }
@@ -297,16 +341,101 @@ export class FlowSession {
     this.history.push({ role: "user", text: input.text });
   }
 
-  private setError(id: string, code: string, changed: string[]): void {
-    this.vars[`error.${id}`] = code;
-    changed.push(`error.${id}`);
+  private setError(node: CompiledNode, code: string, changed: string[]): void {
+    const k = `error.${this.bare(node)}`;
+    this.scope[k] = code;
+    changed.push(k);
   }
 
-  private clearError(id: string, changed: string[]): void {
-    if (Object.hasOwn(this.vars, `error.${id}`)) {
-      delete this.vars[`error.${id}`];
-      changed.push(`error.${id}`);
+  private clearError(node: CompiledNode, changed: string[]): void {
+    const k = `error.${this.bare(node)}`;
+    if (Object.hasOwn(this.scope, k)) {
+      delete this.scope[k];
+      changed.push(k);
     }
+  }
+
+  /** Scope for a new frame of the call node at `callIdx`. */
+  private makeFrame(
+    callIdx: number,
+    loop?: { index: number; count: number },
+  ): Frame {
+    const call = this.compiled.nodes[callIdx]!;
+    if (call.type !== "subflow" && call.type !== "loop")
+      throw new Error("not a call node");
+    const sf = this.compiled.subflows[call.flow]!;
+    let vars: Record<string, unknown>;
+    if (sf.shared) vars = this.scope;
+    else {
+      vars = Object.assign(
+        Object.create(null) as Record<string, unknown>,
+        sf.defaults,
+      );
+      for (const [k, v] of call.inputs)
+        vars[k] = renderValue(v, (p) => this.render(p));
+    }
+    if (loop) {
+      vars["loop.index"] = loop.index;
+      vars["loop.count"] = loop.count;
+    }
+    return {
+      returnTo: call.next,
+      onError: call.onError,
+      vars,
+      outputs: call.outputs,
+      flow: call.flow,
+      callNode: callIdx,
+      isErrorHandler: false,
+      ...(loop ? { loop } : {}),
+    };
+  }
+
+  /**
+   * An error nothing inside the current frame handled: leave frames until a
+   * call node has an error target, then try the error-handler sub-flow, then
+   * end the session.
+   */
+  private unwind(code: string): void {
+    for (;;) {
+      const fr = this.frames.at(-1);
+      if (!fr) break;
+      if (fr.isErrorHandler) {
+        this.endWith("flow_error");
+        return;
+      }
+      this.frames.pop();
+      this.emit(this.compiled.nodes[fr.callNode]!, "exit", { error: code });
+      if (fr.onError !== undefined) {
+        this.nodeIndex = fr.onError;
+        return;
+      }
+    }
+    const name = this.compiled.errorSubflow;
+    const sf = name === undefined ? undefined : this.compiled.subflows[name];
+    if (name === undefined || !sf) {
+      this.endWith("flow_error");
+      return;
+    }
+    this.frames.push({
+      returnTo: -1,
+      onError: undefined,
+      vars: sf.shared
+        ? this.vars
+        : Object.assign(
+            Object.create(null) as Record<string, unknown>,
+            sf.defaults,
+          ),
+      outputs: [],
+      flow: name,
+      callNode: -1,
+      isErrorHandler: true,
+    });
+    this.nodeIndex = sf.start;
+  }
+
+  private endWith(reason: string): void {
+    this._ended = true;
+    this.fx.end(reason);
   }
 
   private applyMap(
@@ -317,7 +446,7 @@ export class FlowSession {
     for (const [name, pointer] of map) {
       const v = resolvePointer(body, pointer);
       if (v === undefined) continue;
-      this.vars[name] = v;
+      this.scope[name] = v;
       changed.push(name);
     }
   }
@@ -398,6 +527,26 @@ export class FlowSession {
         if (target !== undefined) this.nodeIndex = target;
       };
 
+      /** Error exit: the node's target, else unwind through the call frames. */
+      const fail = (
+        code: string,
+        extra: Partial<FlowTraceEvent> = {},
+      ): void => {
+        this.vars["lastError.code"] = code;
+        this.vars["lastError.node"] = node.id;
+        if (
+          node.type !== "end" &&
+          node.type !== "exit" &&
+          "onError" in node &&
+          node.onError !== undefined
+        ) {
+          done(node.onError, { error: code, ...extra });
+          return;
+        }
+        done(undefined, { error: code, ...extra });
+        this.unwind(code);
+      };
+
       switch (node.type) {
         case "speak": {
           const text = this.render(node.text);
@@ -466,7 +615,7 @@ export class FlowSession {
         case "set": {
           const changed: string[] = [];
           for (const a of node.assign) {
-            this.vars[a.name] =
+            this.scope[a.name] =
               typeof a.value === "object" ? this.render(a.value) : a.value;
             changed.push(a.name);
           }
@@ -506,6 +655,63 @@ export class FlowSession {
           this._ended = true;
           this.fx.end(node.reason);
           return;
+        }
+        case "subflow": {
+          this.frames.push(this.makeFrame(index));
+          done(node.start);
+          break;
+        }
+        case "loop": {
+          const raw =
+            typeof node.times === "number"
+              ? node.times
+              : Number(this.render(node.times));
+          if (!Number.isFinite(raw)) {
+            fail("FLOW_LOOP_TIMES");
+            break;
+          }
+          const n = Math.trunc(raw);
+          const count = Math.min(Math.max(n, 1), FLOW_LOOP_MAX);
+          this.frames.push(this.makeFrame(index, { index: 0, count }));
+          done(node.start, {
+            edge: "pass:1",
+            ...(count !== n ? { warning: "FLOW_LOOP_CAPPED" } : {}),
+          });
+          break;
+        }
+        case "exit": {
+          const fr = this.frames.pop();
+          if (!fr || fr.isErrorHandler) {
+            done(undefined);
+            this.endWith("flow_error");
+            return;
+          }
+          const changed: string[] = [];
+          const caller = this.scope;
+          if (!this.compiled.subflows[fr.flow]!.shared) {
+            for (const [callerVar, out] of fr.outputs) {
+              if (!Object.hasOwn(fr.vars, out)) continue;
+              caller[callerVar] = fr.vars[out];
+              changed.push(callerVar);
+            }
+          }
+          const call = this.compiled.nodes[fr.callNode]!;
+          if (fr.loop && call.type === "loop") {
+            const next = fr.loop.index + 1;
+            if (next < fr.loop.count && !call.until?.(this.lookup)) {
+              this.frames.push(
+                this.makeFrame(fr.callNode, {
+                  index: next,
+                  count: fr.loop.count,
+                }),
+              );
+              this.emit(call, "exit", { edge: `pass:${next + 1}` });
+              done(call.start, { varsChanged: changed });
+              break;
+            }
+          }
+          done(fr.returnTo, { varsChanged: changed });
+          break;
         }
         case "route": {
           const text = this.render(node.input);
@@ -581,12 +787,11 @@ export class FlowSession {
             }
           }
           if (errCode !== undefined) {
-            this.vars[`error.${node.id}`] = errCode;
-            done(node.onError, {
+            this.scope[`error.${this.bare(node)}`] = errCode;
+            fail(errCode, {
               via,
-              error: errCode,
               ...(tokens ? { tokens } : {}),
-              varsChanged: [`error.${node.id}`],
+              varsChanged: [`error.${this.bare(node)}`],
             });
             break;
           }
@@ -598,12 +803,12 @@ export class FlowSession {
             });
             break;
           }
-          this.vars[`route.${node.id}`] = chosen.id;
+          this.scope[`route.${this.bare(node)}`] = chosen.id;
           done(chosen.next, {
             edge: chosen.id,
             via,
             ...(tokens ? { tokens } : {}),
-            varsChanged: [`route.${node.id}`],
+            varsChanged: [`route.${this.bare(node)}`],
           });
           break;
         }
@@ -634,16 +839,16 @@ export class FlowSession {
           else if (out.k === "err") code = errorCode(out.err, "HTTP_NETWORK");
           else if (out.k === "ok") {
             const st = out.v.status;
-            this.vars[`${node.id}.status`] = st;
-            changed.push(`${node.id}.status`);
+            this.scope[`${this.bare(node)}.status`] = st;
+            changed.push(`${this.bare(node)}.status`);
             if (st < 200 || st >= 300) code = `HTTP_${st}`;
             else this.applyMap(node.map, out.v.body, changed);
           }
           if (code !== undefined) {
-            this.setError(node.id, code, changed);
-            done(node.onError, { error: code, varsChanged: changed });
+            this.setError(node, code, changed);
+            fail(code, { varsChanged: changed });
           } else {
-            this.clearError(node.id, changed);
+            this.clearError(node, changed);
             done(node.next, { varsChanged: changed });
           }
           break;
@@ -674,16 +879,17 @@ export class FlowSession {
               if (node.map.length > 0)
                 this.applyMap(node.map, structured ?? out.v.content, changed);
               else {
-                this.vars[`${node.id}.result`] = structured ?? out.v.content;
-                changed.push(`${node.id}.result`);
+                this.scope[`${this.bare(node)}.result`] =
+                  structured ?? out.v.content;
+                changed.push(`${this.bare(node)}.result`);
               }
             }
           }
           if (code !== undefined) {
-            this.setError(node.id, code, changed);
-            done(node.onError, { error: code, varsChanged: changed });
+            this.setError(node, code, changed);
+            fail(code, { varsChanged: changed });
           } else {
-            this.clearError(node.id, changed);
+            this.clearError(node, changed);
             done(node.next, { varsChanged: changed });
           }
           break;
@@ -808,18 +1014,17 @@ export class FlowSession {
           if (spoken.length > 0)
             this.history.push({ role: "assistant", text: spoken.join(" ") });
           if (code !== undefined) {
-            this.setError(node.id, code, changed);
-            done(node.onError, {
-              error: code,
+            this.setError(node, code, changed);
+            fail(code, {
               varsChanged: changed,
               ...(tokens ? { tokens } : {}),
             });
           } else {
             if (node.saveAs !== undefined) {
-              this.vars[node.saveAs] = finalText ?? "";
+              this.scope[node.saveAs] = finalText ?? "";
               changed.push(node.saveAs);
             }
-            this.clearError(node.id, changed);
+            this.clearError(node, changed);
             done(node.next, {
               varsChanged: changed,
               ...(tokens ? { tokens } : {}),

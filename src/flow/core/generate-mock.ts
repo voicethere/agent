@@ -140,7 +140,11 @@ function numericVars(flow: FlowDocument): Set<string> {
     )
       out.add(x.var);
   };
-  for (const n of flow.nodes) {
+  const all = [
+    ...flow.nodes,
+    ...Object.values(flow.subflows ?? {}).flatMap((sf) => sf.nodes),
+  ];
+  for (const n of all) {
     if (n.type === "condition") rule(n.rules);
     else if (n.type === "decision") n.branches.forEach((b) => rule(b.rules));
   }

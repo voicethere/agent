@@ -30,6 +30,24 @@ const STR_MAP: JsonSchema = { type: "object", additionalProperties: STR };
 const INT_MIN1: JsonSchema = { type: "integer", minimum: 1 };
 const INT_MIN0: JsonSchema = { type: "integer", minimum: 0 };
 
+const SCALAR_MAP: JsonSchema = {
+  type: "object",
+  additionalProperties: {
+    oneOf: [TEXT, { type: "number" }, { type: "boolean" }],
+  },
+};
+const VARIABLE: JsonSchema = {
+  type: "object",
+  properties: {
+    type: { enum: ["string", "number", "boolean", "object"] },
+    default: {},
+  },
+  required: ["type"],
+  additionalProperties: false,
+};
+
+export const FLOW_SUBFLOW_NAME_PATTERN = "^[A-Za-z][A-Za-z0-9_-]{0,63}$";
+
 function node(
   type: string,
   required: string[],
@@ -234,6 +252,24 @@ export const FLOW_NODE_SCHEMAS: Record<string, JsonSchema> = {
     next: TARGET,
     onError: TARGET,
   }),
+  subflow: node("subflow", ["flow", "next"], {
+    flow: STR,
+    inputs: SCALAR_MAP,
+    outputs: STR_MAP,
+    next: TARGET,
+    onError: TARGET,
+  }),
+  loop: node("loop", ["flow", "times", "next"], {
+    flow: STR,
+    // Range and variable checks are FLOW_LOOP_TIMES, not shape errors.
+    times: { oneOf: [{ type: "number" }, STR] },
+    until: { $ref: "#/$defs/ruleGroup" },
+    inputs: SCALAR_MAP,
+    outputs: STR_MAP,
+    next: TARGET,
+    onError: TARGET,
+  }),
+  exit: node("exit", [], {}),
   end: node("end", ["reason"], {
     reason: STR,
     text: TEXT,
@@ -324,18 +360,7 @@ function docSchema(nodeItems: JsonSchema): JsonSchema {
         },
       },
       secrets: STR_ARRAY,
-      variables: {
-        type: "object",
-        additionalProperties: {
-          type: "object",
-          properties: {
-            type: { enum: ["string", "number", "boolean", "object"] },
-            default: {},
-          },
-          required: ["type"],
-          additionalProperties: false,
-        },
-      },
+      variables: { type: "object", additionalProperties: VARIABLE },
       tools: {
         type: "object",
         properties: { toolSources: { type: "array", items: TOOL_SOURCE } },
@@ -347,6 +372,43 @@ function docSchema(nodeItems: JsonSchema): JsonSchema {
         items: nodeItems,
       },
       onError: TARGET,
+      subflows: {
+        type: "object",
+        propertyNames: { pattern: FLOW_SUBFLOW_NAME_PATTERN },
+        additionalProperties: {
+          type: "object",
+          properties: {
+            label: STR,
+            description: STR,
+            start: STR,
+            nodes: {
+              type: "array",
+              maxItems: FLOW_LIMITS.maxNodes,
+              items: nodeItems,
+            },
+            shareVariables: { type: "boolean" },
+            inputs: {
+              type: "object",
+              additionalProperties: {
+                type: "object",
+                properties: {
+                  type: { enum: ["string", "number", "boolean", "object"] },
+                  default: {},
+                  required: { type: "boolean" },
+                },
+                required: ["type"],
+                additionalProperties: false,
+              },
+            },
+            variables: { type: "object", additionalProperties: VARIABLE },
+            outputs: STR_ARRAY,
+            onError: TARGET,
+          },
+          required: ["start", "nodes"],
+          additionalProperties: false,
+        },
+      },
+      errorSubflow: STR,
       ui: { type: "object" },
     },
     required: ["version", "start", "models", "nodes"],

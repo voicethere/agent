@@ -631,6 +631,134 @@
                 "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
               },
               "type": {
+                "const": "subflow"
+              },
+              "label": {
+                "type": "string"
+              },
+              "flow": {
+                "type": "string"
+              },
+              "inputs": {
+                "type": "object",
+                "additionalProperties": {
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 4000
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "boolean"
+                    }
+                  ]
+                }
+              },
+              "outputs": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "next": {
+                "type": "string"
+              },
+              "onError": {
+                "type": "string"
+              }
+            },
+            "required": ["id", "type", "flow", "next"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+              },
+              "type": {
+                "const": "loop"
+              },
+              "label": {
+                "type": "string"
+              },
+              "flow": {
+                "type": "string"
+              },
+              "times": {
+                "oneOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
+              },
+              "until": {
+                "$ref": "#/$defs/ruleGroup"
+              },
+              "inputs": {
+                "type": "object",
+                "additionalProperties": {
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 4000
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "boolean"
+                    }
+                  ]
+                }
+              },
+              "outputs": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "next": {
+                "type": "string"
+              },
+              "onError": {
+                "type": "string"
+              }
+            },
+            "required": ["id", "type", "flow", "times", "next"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+              },
+              "type": {
+                "const": "exit"
+              },
+              "label": {
+                "type": "string"
+              }
+            },
+            "required": ["id", "type"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+              },
+              "type": {
                 "const": "end"
               },
               "label": {
@@ -651,6 +779,675 @@
       }
     },
     "onError": {
+      "type": "string"
+    },
+    "subflows": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string"
+          },
+          "nodes": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                    },
+                    "type": {
+                      "const": "speak"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string",
+                      "maxLength": 4000
+                    },
+                    "interruptible": {
+                      "type": "boolean"
+                    },
+                    "next": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "type", "text", "next"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                    },
+                    "type": {
+                      "const": "listen"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "timeoutMs": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "next": {
+                      "type": "string"
+                    },
+                    "onNoInput": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "type", "next", "onNoInput"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                    },
+                    "type": {
+                      "const": "wait"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "ms": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 60000
+                    },
+                    "next": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "type", "ms", "next"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                    },
+                    "type": {
+                      "const": "route"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "input": {
+                      "type": "string",
+                      "maxLength": 4000
+                    },
+                    "paths": {
+                      "type": "array",
+                      "maxItems": 20,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                          },
+                          "examples": {
+                            "type": "array",
+                            "maxItems": 50,
+                            "items": {
+                              "type": "string",
+                              "maxLength": 200
+                            }
+                          },
+                          "keywords": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "next": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["id", "examples", "next"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "onNone": {
+                      "type": "string"
+                    },
+                    "onError": {
+                      "type": "string"
+                    },
+                    "timeoutMs": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "model": {
+                      "type": "string"
+                    },
+                    "historyTurns": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": ["id", "type", "paths", "onNone"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                    },
+                    "type": {
+                      "const": "condition"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "rules": {
+                      "$ref": "#/$defs/ruleGroup"
+                    },
+                    "then": {
+                      "type": "string"
+                    },
+                    "else": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "type", "rules", "then", "else"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                    },
+                    "type": {
+                      "const": "decision"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "branches": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 16,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "rules": {
+                            "$ref": "#/$defs/ruleGroup"
+                          },
+                          "next": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["id", "rules", "next"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "default": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "type", "branches", "default"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                    },
+                    "type": {
+                      "const": "set"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "assign": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "oneOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 4000
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "boolean"
+                          }
+                        ]
+                      }
+                    },
+                    "next": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "type", "assign", "next"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                    },
+                    "type": {
+                      "const": "http"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "method": {
+                      "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"]
+                    },
+                    "url": {
+                      "type": "string",
+                      "maxLength": 4000
+                    },
+                    "headers": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "oneOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "secret": {
+                                "type": "string"
+                              },
+                              "prefix": {
+                                "type": "string"
+                              }
+                            },
+                            "required": ["secret"],
+                            "additionalProperties": false
+                          }
+                        ]
+                      }
+                    },
+                    "body": {},
+                    "map": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "timeoutMs": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 15000
+                    },
+                    "next": {
+                      "type": "string"
+                    },
+                    "onError": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "type", "method", "url", "next"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                    },
+                    "type": {
+                      "const": "mcp"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "tool": {
+                      "type": "string"
+                    },
+                    "args": {},
+                    "map": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "timeoutMs": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "next": {
+                      "type": "string"
+                    },
+                    "onError": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "type", "source", "tool", "next"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                    },
+                    "type": {
+                      "const": "llm"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "instructions": {
+                      "type": "string",
+                      "maxLength": 4000
+                    },
+                    "send": {
+                      "enum": ["conversation", "message"]
+                    },
+                    "message": {
+                      "type": "string",
+                      "maxLength": 4000
+                    },
+                    "historyTurns": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "model": {
+                      "type": "string"
+                    },
+                    "speak": {
+                      "type": "boolean"
+                    },
+                    "saveAs": {
+                      "type": "string"
+                    },
+                    "tools": {
+                      "oneOf": [
+                        {
+                          "enum": ["none", "all"]
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      ]
+                    },
+                    "maxRounds": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "filler": {
+                      "type": "object",
+                      "properties": {
+                        "text": {
+                          "type": "string",
+                          "maxLength": 4000
+                        },
+                        "afterMs": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": ["text", "afterMs"],
+                      "additionalProperties": false
+                    },
+                    "next": {
+                      "type": "string"
+                    },
+                    "onError": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "type", "instructions", "send", "next"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                    },
+                    "type": {
+                      "const": "subflow"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "flow": {
+                      "type": "string"
+                    },
+                    "inputs": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "oneOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 4000
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "boolean"
+                          }
+                        ]
+                      }
+                    },
+                    "outputs": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "next": {
+                      "type": "string"
+                    },
+                    "onError": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "type", "flow", "next"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                    },
+                    "type": {
+                      "const": "loop"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "flow": {
+                      "type": "string"
+                    },
+                    "times": {
+                      "oneOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "until": {
+                      "$ref": "#/$defs/ruleGroup"
+                    },
+                    "inputs": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "oneOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 4000
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "boolean"
+                          }
+                        ]
+                      }
+                    },
+                    "outputs": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "next": {
+                      "type": "string"
+                    },
+                    "onError": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "type", "flow", "times", "next"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                    },
+                    "type": {
+                      "const": "exit"
+                    },
+                    "label": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "type"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                    },
+                    "type": {
+                      "const": "end"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string",
+                      "maxLength": 4000
+                    }
+                  },
+                  "required": ["id", "type", "reason"],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "shareVariables": {
+            "type": "boolean"
+          },
+          "inputs": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "enum": ["string", "number", "boolean", "object"]
+                },
+                "default": {},
+                "required": {
+                  "type": "boolean"
+                }
+              },
+              "required": ["type"],
+              "additionalProperties": false
+            }
+          },
+          "variables": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "enum": ["string", "number", "boolean", "object"]
+                },
+                "default": {}
+              },
+              "required": ["type"],
+              "additionalProperties": false
+            }
+          },
+          "outputs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "onError": {
+            "type": "string"
+          }
+        },
+        "required": ["start", "nodes"],
+        "additionalProperties": false
+      }
+    },
+    "errorSubflow": {
       "type": "string"
     },
     "ui": {

@@ -68,7 +68,12 @@ export type CompiledHeader =
   | { kind: "tpl"; parts: TemplatePart[] }
   | { kind: "secret"; secret: string; prefix: string };
 
-export type CompiledNode =
+export type CompiledNode = CompiledNodeBody & {
+  /** Name of the sub-flow that holds the node; `id` is then `<flow>/<id>`. */
+  scope?: string;
+};
+
+type CompiledNodeBody =
   | {
       type: "speak";
       id: string;
@@ -90,7 +95,7 @@ export type CompiledNode =
       input: TemplatePart[];
       paths: CompiledRoutePath[];
       onNone: number;
-      onError: number;
+      onError: number | undefined;
       timeoutMs: number;
       model: string | undefined;
       historyTurns: number;
@@ -128,7 +133,7 @@ export type CompiledNode =
       map: [string, string][];
       timeoutMs: number;
       next: number;
-      onError: number;
+      onError: number | undefined;
     }
   | {
       type: "mcp";
@@ -139,7 +144,7 @@ export type CompiledNode =
       map: [string, string][];
       timeoutMs: number;
       next: number;
-      onError: number;
+      onError: number | undefined;
     }
   | {
       type: "llm";
@@ -155,14 +160,46 @@ export type CompiledNode =
       maxRounds: number;
       filler: { text: string; afterMs: number } | undefined;
       next: number;
-      onError: number;
+      onError: number | undefined;
     }
   | {
       type: "end";
       id: string;
       reason: string;
       text: TemplatePart[] | undefined;
-    };
+    }
+  | {
+      type: "subflow";
+      id: string;
+      flow: string;
+      start: number;
+      inputs: [string, CompiledValue][];
+      outputs: [string, string][];
+      next: number;
+      onError: number | undefined;
+    }
+  | {
+      type: "loop";
+      id: string;
+      flow: string;
+      start: number;
+      times: number | TemplatePart[];
+      until: ((lookup: FlowLookup) => boolean) | undefined;
+      inputs: [string, CompiledValue][];
+      outputs: [string, string][];
+      next: number;
+      onError: number | undefined;
+    }
+  | { type: "exit"; id: string };
+
+export interface CompiledSubflow {
+  start: number;
+  shared: boolean;
+  /** Input and variable defaults of an isolated sub-flow. */
+  defaults: Record<string, unknown>;
+  outputs: string[];
+  onError?: number;
+}
 
 export interface CompiledFlow {
   nodes: CompiledNode[];
@@ -170,6 +207,8 @@ export interface CompiledFlow {
   indexOf: Map<string, number>;
   models: Record<string, FlowModel>;
   defaults: Record<string, unknown>;
+  subflows: Record<string, CompiledSubflow>;
+  errorSubflow?: string;
 }
 
 function compileHeader(h: FlowHttpHeader): CompiledHeader {
@@ -196,16 +235,45 @@ function resolveModels(flow: FlowDocument): Record<string, FlowModel> {
 /** Compiles a validated flow. `ui` is ignored. */
 export function compileFlow(flow: FlowDocument): CompiledFlow {
   const indexOf = new Map<string, number>();
-  flow.nodes.forEach((n, i) => indexOf.set(n.id, i));
-  const ix = (id: string): number => {
-    const i = indexOf.get(id);
-    if (i === undefined) throw new Error(`unknown node "${id}"`);
-    return i;
-  };
+  const subflowDocs = Object.entries(flow.subflows ?? {});
+  let offset = 0;
+  flow.nodes.forEach((n, i) => indexOf.set(n.id, offset + i));
+  offset += flow.nodes.length;
+  for (const [name, sf] of subflowDocs) {
+    sf.nodes.forEach((n, i) => indexOf.set(`${name}/${n.id}`, offset + i));
+    offset += sf.nodes.length;
+  }
   const pairs = (m: Record<string, string> | undefined): [string, string][] =>
     m ? Object.entries(m) : [];
 
-  const compileNode = (n: FlowNode): CompiledNode => {
+  const subflowStart = (name: string): number => {
+    const sf = flow.subflows?.[name];
+    const i = sf ? indexOf.get(`${name}/${sf.start}`) : undefined;
+    if (i === undefined) throw new Error(`unknown sub-flow "${name}"`);
+    return i;
+  };
+
+  /** `scope` is the sub-flow name, or undefined for the main flow. */
+  const compileNode = (
+    n: FlowNode,
+    scope: string | undefined,
+  ): CompiledNode => {
+    const ix = (id: string): number => {
+      const key = scope === undefined ? id : `${scope}/${id}`;
+      const i = indexOf.get(key);
+      if (i === undefined) throw new Error(`unknown node "${key}"`);
+      return i;
+    };
+    const fallback =
+      scope === undefined ? flow.onError : flow.subflows?.[scope]?.onError;
+    const errTarget = (id: string | undefined): number | undefined => {
+      const t = id ?? fallback;
+      return t === undefined ? undefined : ix(t);
+    };
+    const callInputs = (
+      m: Record<string, string | number | boolean> | undefined,
+    ): [string, CompiledValue][] =>
+      Object.entries(m ?? {}).map(([k, v]) => [k, compileValue(v)]);
     switch (n.type) {
       case "speak":
         return {
@@ -240,7 +308,7 @@ export function compileFlow(flow: FlowDocument): CompiledFlow {
             next: ix(p.next),
           })),
           onNone: ix(n.onNone),
-          onError: ix((n.onError ?? flow.onError)!),
+          onError: errTarget(n.onError),
           timeoutMs: n.timeoutMs ?? 3000,
           model: n.model,
           historyTurns: n.historyTurns ?? 0,
@@ -288,7 +356,7 @@ export function compileFlow(flow: FlowDocument): CompiledFlow {
           map: pairs(n.map),
           timeoutMs: n.timeoutMs ?? 5000,
           next: ix(n.next),
-          onError: ix((n.onError ?? flow.onError)!),
+          onError: errTarget(n.onError),
         };
       case "mcp":
         return {
@@ -300,7 +368,7 @@ export function compileFlow(flow: FlowDocument): CompiledFlow {
           map: pairs(n.map),
           timeoutMs: n.timeoutMs ?? 15000,
           next: ix(n.next),
-          onError: ix((n.onError ?? flow.onError)!),
+          onError: errTarget(n.onError),
         };
       case "llm":
         return {
@@ -318,7 +386,7 @@ export function compileFlow(flow: FlowDocument): CompiledFlow {
           maxRounds: n.maxRounds ?? 5,
           filler: n.filler,
           next: ix(n.next),
-          onError: ix((n.onError ?? flow.onError)!),
+          onError: errTarget(n.onError),
         };
       case "end":
         return {
@@ -327,19 +395,84 @@ export function compileFlow(flow: FlowDocument): CompiledFlow {
           reason: n.reason,
           text: n.text === undefined ? undefined : parseTemplate(n.text),
         };
+      case "subflow":
+        return {
+          type: "subflow",
+          id: n.id,
+          flow: n.flow,
+          start: subflowStart(n.flow),
+          inputs: callInputs(n.inputs),
+          outputs: pairs(n.outputs),
+          next: ix(n.next),
+          onError: errTarget(n.onError),
+        };
+      case "loop":
+        return {
+          type: "loop",
+          id: n.id,
+          flow: n.flow,
+          start: subflowStart(n.flow),
+          times: typeof n.times === "number" ? n.times : parseTemplate(n.times),
+          until: n.until === undefined ? undefined : compileRuleGroup(n.until),
+          inputs: callInputs(n.inputs),
+          outputs: pairs(n.outputs),
+          next: ix(n.next),
+          onError: errTarget(n.onError),
+        };
+      case "exit":
+        return { type: "exit", id: n.id };
     }
   };
+
+  const compileScope = (
+    nodes: FlowNode[],
+    scope: string | undefined,
+  ): CompiledNode[] =>
+    nodes.map((n) => {
+      const c = compileNode(n, scope);
+      return scope === undefined
+        ? c
+        : { ...c, id: `${scope}/${n.id}`, scope };
+    });
+
+  const subflows: Record<string, CompiledSubflow> = {};
+  for (const [name, sf] of subflowDocs) {
+    const defaults: Record<string, unknown> = {};
+    if (!sf.shareVariables) {
+      for (const [k, v] of Object.entries(sf.variables ?? {}))
+        if (v.default !== undefined) defaults[k] = v.default;
+      for (const [k, v] of Object.entries(sf.inputs ?? {}))
+        if (v.default !== undefined) defaults[k] = v.default;
+    }
+    subflows[name] = {
+      start: subflowStart(name),
+      shared: sf.shareVariables === true,
+      defaults,
+      outputs: sf.outputs ?? [],
+      ...(sf.onError !== undefined
+        ? { onError: indexOf.get(`${name}/${sf.onError}`)! }
+        : {}),
+    };
+  }
 
   const defaults: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(flow.variables ?? {})) {
     if (v.default !== undefined) defaults[k] = v.default;
   }
 
+  const nodes = compileScope(flow.nodes, undefined);
+  for (const [name, sf] of subflowDocs)
+    nodes.push(...compileScope(sf.nodes, name));
+
   return {
-    nodes: flow.nodes.map(compileNode),
-    start: ix(flow.start),
+    nodes,
+    start: indexOf.get(flow.start)!,
     indexOf,
     models: resolveModels(flow),
     defaults,
+    subflows,
+    ...(flow.errorSubflow !== undefined
+      ? { errorSubflow: flow.errorSubflow }
+      : {}),
   };
 }

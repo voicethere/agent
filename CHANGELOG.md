@@ -6,6 +6,21 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-04
+
+### Added
+
+- Flow sub-flows: a top-level `subflows` map of named node groups, called with the new `subflow` node and left with the new `exit` node. An isolated sub-flow has `inputs`, local `variables` and `outputs`. A sub-flow with `shareVariables: true` runs in the caller's variables. Isolated frames see only the root prefixes `last.`, `session.` and `lastError.`.
+- Flow `loop` node: runs a sub-flow `times` times (1 to 100, `FLOW_LOOP_MAX`, or a number variable), with an optional `until` rule group and `loop.index` / `loop.count` inside the pass. A count of 0 or less, or above 100, is capped at run time and reported as `FLOW_LOOP_CAPPED` in the trace.
+- Flow `errorSubflow`: a sub-flow that runs when an error reaches the top without a handler. It sees `lastError.code` and `lastError.node` and must finish with an `end` node.
+- Error propagation: a failing node uses its own `onError`, then the sub-flow's `onError`, then the calling node's `onError` one level up at a time, then the flow-wide `onError`, then `errorSubflow`, then ends the call with `flow_error`.
+- Traces and mock keys name sub-flow nodes `<sub-flow>/<node id>`, and trace events carry `flow` with the sub-flow name.
+- Validation codes: `FLOW_SUBFLOW_UNKNOWN`, `FLOW_SUBFLOW_CYCLE`, `FLOW_SUBFLOW_UNUSED`, `FLOW_SUBFLOW_INPUT_UNKNOWN`, `FLOW_SUBFLOW_INPUT_MISSING`, `FLOW_SUBFLOW_OUTPUT_UNKNOWN`, `FLOW_SUBFLOW_SHARED_FIELDS`, `FLOW_SUBFLOW_SHARED_CALLER`, `FLOW_SUBFLOW_ID_CLASH`, `FLOW_EXIT_IN_MAIN`, `FLOW_LOOP_TIMES`, `FLOW_LOOP_VAR_OUTSIDE_LOOP`, `FLOW_ERROR_SUBFLOW_EXIT`, `FLOW_ERROR_SUBFLOW_INPUTS`, `FLOW_ERROR_UNHANDLED` and `FLOW_VARIABLE_RESERVED`.
+
+### Changed
+
+- A main-flow node with an error path is valid with a flow-wide `onError` or an `errorSubflow` instead of its own `onError`. Flows without `subflows` behave as before. The flow schema stays at version 1, and an older agent rejects a flow that uses `subflows` when it validates it.
+
 ## [0.38.1] - 2026-11-27
 
 ### Fixed

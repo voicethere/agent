@@ -646,7 +646,7 @@ The agent calls `POST {AGENT_SUPABASE_URL}/rest/v1/rpc/match_documents` with the
 
 ## Conversation flows (`@voicethere/agent/flow`)
 
-A flow is a graph of nodes saved as `voicethere.flow.json`: speak, listen, wait, route by example sentences, condition, decision, set, http, mcp, llm and end. `createFlowAgent` runs it for voice and chat sessions, and the dashboard Flow tab edits the same file. Create a project from the `flow-agent` template to start:
+A flow is a graph of nodes saved as `voicethere.flow.json`: speak, listen, wait, route by example sentences, condition, decision, set, http, mcp, llm, subflow, loop, exit and end. `createFlowAgent` runs it for voice and chat sessions, and the dashboard Flow tab edits the same file. Create a project from the `flow-agent` template to start:
 
 ```ts
 import { defineAgent } from "@voicethere/agent";
@@ -702,6 +702,123 @@ Set `onError` at the top level of the flow to the id of a node that handles fail
 
 ```json
 { "version": 1, "start": "greet", "onError": "sorry", "models": {}, "nodes": [] }
+```
+
+#### Sub-flows
+
+A sub-flow is a named group of nodes that the main flow, or another sub-flow, can call. Use one to reuse a sequence (look up an order, ask for a date) or to keep a large flow readable. Sub-flows live under the top-level `subflows` key of the same file. They need no schema version change, and a flow without `subflows` behaves as before. A project must use `@voicethere/agent` 0.39.0 or later to run a flow that has them.
+
+```json
+"subflows": {
+  "orderStatus": {
+    "label": "Order status",
+    "start": "fetch",
+    "inputs": { "id": { "type": "string", "required": true } },
+    "variables": { "state": { "type": "string", "default": "unknown" } },
+    "outputs": ["state"],
+    "nodes": []
+  }
+}
+```
+
+Sub-flow names match `^[A-Za-z][A-Za-z0-9_-]{0,63}$`. A sub-flow has its own `start`, and its nodes can only point at nodes of the same sub-flow. In the editor, the `exit` node is shown as "Return" and the `end` node as "End call".
+
+**Calling and returning.** A `subflow` node names the sub-flow in `flow` and continues at `next` when the sub-flow returns. A sub-flow returns when it reaches an `exit` node. An `exit` node is only allowed inside a sub-flow (`FLOW_EXIT_IN_MAIN`). An `end` node inside a sub-flow ends the whole call, not just the sub-flow.
+
+**Inputs and outputs.** An isolated sub-flow declares `inputs` (each with a type, an optional `default` and `required`) and local `variables`, and lists in `outputs` the names it hands back. The call maps values in with `inputs` (strings may use `{{templates}}` from the caller) and maps results out with `outputs`, written as `{ "<caller variable>": "<sub-flow output name>" }`. Validation reports a call that maps an unknown input (`FLOW_SUBFLOW_INPUT_UNKNOWN`), leaves out a required input that has no default (`FLOW_SUBFLOW_INPUT_MISSING`), or maps an output the sub-flow does not list or into a caller variable that is not declared (`FLOW_SUBFLOW_OUTPUT_UNKNOWN`). An entry in a sub-flow's own `outputs` must name one of its inputs or variables, or it is reported with the same code.
+
+**Scopes.** An isolated sub-flow runs in its own variables: its inputs plus its `variables`. It cannot read the caller's variables. The only names it sees from the root are the prefixes `last.`, `session.` and `lastError.`. Variables set inside it are discarded on return, except the ones you map through `outputs`. With `"shareVariables": true` a sub-flow runs directly in the caller's variables and has no `inputs`, `variables` or `outputs` (`FLOW_SUBFLOW_SHARED_FIELDS`). A shared sub-flow can only be called from the main flow or from another shared sub-flow (`FLOW_SUBFLOW_SHARED_CALLER`), and it checks its references against the flow-level `variables`.
+
+**Node ids.** Ids are unique inside the main flow and inside each sub-flow. An `http`, `mcp`, `route` or `llm` node writes `error.<nodeId>` variables, so two such nodes with the same id, one in the main flow and one in a shared sub-flow (or in two shared sub-flows), would overwrite each other. Validation rejects this with `FLOW_SUBFLOW_ID_CLASH`. Isolated sub-flows may reuse ids, because their variables are separate.
+
+**Cycles.** A sub-flow cannot call itself, directly or through other sub-flows (`FLOW_SUBFLOW_CYCLE`). A sub-flow that nothing calls produces the warning `FLOW_SUBFLOW_UNUSED`.
+
+**Loops.** A `loop` node calls a sub-flow repeatedly. It takes the same `flow`, `inputs`, `outputs`, `next` and `onError` as a `subflow` node, plus `times` and an optional `until`.
+
+- `times` is a whole number from 1 to 100 (`FLOW_LOOP_MAX`), or a single `{{variable}}` that holds a number. Anything else is `FLOW_LOOP_TIMES`. At run time a value of 0 or less is raised to 1 and a value above 100 is lowered to 100, and the trace event carries the warning `FLOW_LOOP_CAPPED`.
+- `until` is a rule group checked against the caller's variables after each pass. When it matches, the loop stops early.
+- Each pass sees `loop.index` (starting at 0) and `loop.count`. Outputs are copied back to the caller after every pass. Using `loop.index` or `loop.count` in the main flow is `FLOW_LOOP_VAR_OUTSIDE_LOOP`; in a sub-flow that no loop calls it is a warning with the same code.
+
+#### Error handling with sub-flows
+
+When a node fails, the flow looks for a handler in this order and uses the first one it finds:
+
+1. The failing node's own `onError`.
+2. The `onError` of the sub-flow that contains it (a node id inside that sub-flow).
+3. The `onError` of the `subflow` or `loop` node that called the sub-flow. If there is none, the error leaves that frame too and the check repeats one level up. The sub-flow's variables are discarded and its outputs are not copied.
+4. The flow-wide `onError`.
+5. The top-level `errorSubflow`.
+6. Otherwise the call ends with the reason `flow_error`.
+
+Set `errorSubflow` to the name of a sub-flow that handles any failure nothing else caught, for example to apologize and end the call. It runs with `lastError.code` (the error code) and `lastError.node` (the id of the failing node, qualified as `<sub-flow>/<node id>` when the node is inside a sub-flow) set in the root variables. A variable you declare with the name `lastError` is rejected with `FLOW_VARIABLE_RESERVED`. The handler sub-flow must finish with an `end` node. An `exit` node in it is `FLOW_ERROR_SUBFLOW_EXIT`, and a required input without a default is `FLOW_ERROR_SUBFLOW_INPUTS`. If the handler itself fails and nothing inside it catches the error, the call ends with `flow_error`. It does not run a second time.
+
+A main-flow node that has an error path no longer needs its own `onError` when the flow sets `onError` or `errorSubflow`. A `subflow` or `loop` node in the main flow with none of the three gets the warning `FLOW_ERROR_UNHANDLED`. Inside a sub-flow an unhandled error is always valid, because it leaves to the caller.
+
+#### Traces and mocks with sub-flows
+
+A node inside a sub-flow is named `<sub-flow>/<node id>` everywhere that identifies a node: the trace `nodeId`, the `flow_step` log and the keys of `voicethere.flow.mocks.json`. Main-flow ids stay as they are. A trace event for a sub-flow node also carries `flow` with the sub-flow name. The exit of a `subflow` node reports the first node of the sub-flow as `edge`, and a `loop` node reports `pass:<n>`. A call that fails and leaves the sub-flow reports the error code on the call node's exit.
+
+Mock cases for a node in a sub-flow must use the qualified key. An unqualified key applies to the main-flow node with that id, or fails validation with `MOCK_UNKNOWN_NODE` when there is none. `flow mock generate` writes qualified keys.
+
+#### Complete example
+
+A main flow that asks for an order number, looks the order up in an isolated sub-flow, and hands any unhandled failure to an error-handler sub-flow.
+
+```json
+{
+  "version": 1,
+  "start": "greet",
+  "models": {},
+  "variables": {
+    "orderId": { "type": "string", "default": "" },
+    "status": { "type": "string", "default": "" }
+  },
+  "errorSubflow": "apology",
+  "nodes": [
+    { "id": "greet", "type": "speak", "text": "Hi, which order should I look up?", "next": "ask" },
+    { "id": "ask", "type": "listen", "next": "setOrder", "onNoInput": "greet" },
+    { "id": "setOrder", "type": "set", "assign": { "orderId": "{{last.transcript}}" }, "next": "lookup" },
+    {
+      "id": "lookup",
+      "type": "subflow",
+      "flow": "orderStatus",
+      "inputs": { "id": "{{orderId}}" },
+      "outputs": { "status": "state" },
+      "next": "tell"
+    },
+    { "id": "tell", "type": "speak", "text": "Your order is {{status}}.", "next": "bye" },
+    { "id": "bye", "type": "end", "reason": "done" }
+  ],
+  "subflows": {
+    "orderStatus": {
+      "label": "Order status",
+      "start": "fetch",
+      "inputs": { "id": { "type": "string", "required": true } },
+      "variables": { "state": { "type": "string", "default": "unknown" } },
+      "outputs": ["state"],
+      "nodes": [
+        {
+          "id": "fetch",
+          "type": "http",
+          "method": "GET",
+          "url": "https://api.example.com/orders/{{id}}",
+          "map": { "state": "/status" },
+          "next": "back"
+        },
+        { "id": "back", "type": "exit" }
+      ]
+    },
+    "apology": {
+      "label": "Error handler",
+      "shareVariables": true,
+      "start": "sorry",
+      "nodes": [
+        { "id": "sorry", "type": "speak", "text": "Sorry, something went wrong on my side.", "next": "stop" },
+        { "id": "stop", "type": "end", "reason": "flow_error_apology" }
+      ]
+    }
+  }
+}
 ```
 
 Work on a flow from the terminal:

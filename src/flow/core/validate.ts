@@ -35,10 +35,8 @@ const BUILTINS = new Set([
   "last.utteranceId",
   "session.id",
   "session.channel",
-  "error.code",
-  "error.node",
-  "loop.index",
-  "loop.count",
+  "lastError.code",
+  "lastError.node",
 ]);
 
 const DEFS = (FLOW_JSON_SCHEMA as { $defs: Record<string, JsonSchema> }).$defs;
@@ -480,7 +478,8 @@ export function validateFlow(
     qid: string;
   }
   const entries: Entry[] = [];
-  const calls: { from: Scope; to: string }[] = [];
+  const calls: { from: Scope; to: string; loop: boolean }[] = [];
+  const loopRefs: { sc: Scope; path: string; qid: string }[] = [];
   const errorCapable = new Set([
     "route",
     "http",
@@ -528,7 +527,7 @@ export function validateFlow(
 
   const checkCall = (e: Entry, n: FlowSubflowNode | FlowLoopNode): void => {
     const { sc, path, qid } = e;
-    calls.push({ from: sc, to: n.flow });
+    calls.push({ from: sc, to: n.flow, loop: n.type === "loop" });
     if (n.type === "loop") {
       const t = n.times;
       let ok = false;
@@ -827,22 +826,110 @@ export function validateFlow(
       }
       return false;
     };
+    const checkVar = (
+      v: string,
+      path: string,
+      nodeId: string,
+      strict: boolean,
+    ): void => {
+      if (v === "loop.index" || v === "loop.count") {
+        if (sc.name === undefined) {
+          err(
+            "FLOW_LOOP_VAR_OUTSIDE_LOOP",
+            `"${v}" only exists inside a sub-flow run by a loop node`,
+            path,
+            nodeId,
+          );
+        } else loopRefs.push({ sc, path, qid: nodeId });
+        return;
+      }
+      if (strict && !known(v)) {
+        err(
+          "FLOW_UNKNOWN_VARIABLE",
+          `Variable "${v}" is not defined`,
+          path,
+          nodeId,
+        );
+      }
+    };
+    const ruleVars = (
+      g: FlowRule | FlowRuleGroup,
+      path: string,
+      cb: (v: string, path: string) => void,
+    ): void => {
+      if ("var" in g) return cb(g.var, `${path}/var`);
+      const key = "all" in g ? "all" : "any";
+      const list = "all" in g ? g.all : g.any;
+      list.forEach((r, k) => ruleVars(r, `${path}/${key}/${k}`, cb));
+    };
     nodes.forEach((n, i) => {
-      templatesOf(n, `${base}/nodes/${i}`, (path, s) => {
+      const np = `${base}/nodes/${i}`;
+      templatesOf(n, np, (path, s) => {
         for (const v of templateVars(parseTemplate(s))) {
-          if (!known(v)) {
-            err(
-              "FLOW_UNKNOWN_VARIABLE",
-              `Variable "${v}" is not defined`,
-              path,
-              qid(n.id),
-            );
-          }
+          checkVar(v, path, qid(n.id), true);
         }
       });
+      // Main-flow condition/decision rules stay unchecked (old flows); sub-flow
+      // rules and loop `until` are scope-checked.
+      const strictRules = sc.name !== undefined;
+      if (n.type === "condition") {
+        ruleVars(n.rules, `${np}/rules`, (v, p) =>
+          checkVar(v, p, qid(n.id), strictRules),
+        );
+      }
+      if (n.type === "decision") {
+        n.branches.forEach((b, j) =>
+          ruleVars(b.rules, `${np}/branches/${j}/rules`, (v, p) =>
+            checkVar(v, p, qid(n.id), strictRules),
+          ),
+        );
+      }
+      if (n.type === "loop" && n.until) {
+        ruleVars(n.until, `${np}/until`, (v, p) =>
+          checkVar(v, p, qid(n.id), true),
+        );
+      }
     });
   };
   for (const sc of scopes) checkScope(sc);
+
+  // reserved names
+  for (const k of Object.keys(flow.variables ?? {})) {
+    if (k === "lastError") {
+      err(
+        "FLOW_VARIABLE_RESERVED",
+        '"lastError" is reserved for the error-handler built-ins',
+        `/variables/${esc(k)}`,
+      );
+    }
+  }
+  for (const sc of scopes) {
+    if (sc.sub === undefined) continue;
+    for (const key of ["inputs", "variables"] as const) {
+      if ("lastError" in (sc.sub[key] ?? {})) {
+        err(
+          "FLOW_VARIABLE_RESERVED",
+          '"lastError" is reserved for the error-handler built-ins',
+          `${sc.base}/${key}/lastError`,
+        );
+      }
+    }
+    if (isIsolated(sc)) {
+      const own = new Set([
+        ...Object.keys(sc.sub.inputs ?? {}),
+        ...Object.keys(sc.sub.variables ?? {}),
+      ]);
+      (sc.sub.outputs ?? []).forEach((o, i) => {
+        if (!own.has(o)) {
+          err(
+            "FLOW_SUBFLOW_OUTPUT_UNKNOWN",
+            `Output "${o}" is not an input or variable of sub-flow "${sc.name}"`,
+            `${sc.base}/outputs/${i}`,
+          );
+        }
+      });
+    }
+  }
 
   // sub-flows: shape, calls, graph
   for (const sc of scopes) {
@@ -915,6 +1002,19 @@ export function validateFlow(
           );
         }
       }
+    }
+  }
+  // loop.* in a sub-flow that no loop node calls
+  const loopCalled = new Set(calls.filter((c) => c.loop).map((c) => c.to));
+  for (const r of loopRefs) {
+    if (!loopCalled.has(r.sc.name!)) {
+      issue(
+        warnings,
+        "FLOW_LOOP_VAR_OUTSIDE_LOOP",
+        `No loop node runs sub-flow "${r.sc.name}", so loop.index and loop.count are empty here`,
+        r.path,
+        r.qid,
+      );
     }
   }
   // unused sub-flows

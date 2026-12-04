@@ -85,7 +85,7 @@ function subFlow(): any {
           {
             id: "sorry",
             type: "speak",
-            text: "Error {{error.code}}",
+            text: "Error {{lastError.code}}",
             next: "stop",
           },
           { id: "stop", type: "end", reason: "flow_error" },
@@ -380,7 +380,7 @@ describe("sub-flow validation", () => {
     );
   });
 
-  it("shared scopes see the main variables; error.code and loop.index are built in", () => {
+  it("shared scopes see the main variables; lastError.code and loop.index are built in", () => {
     const f = subFlow();
     f.subflows.common.nodes[0].assign = { customerId: "{{customerId}}" };
     expect(validateFlow(f).errors).toEqual([]);
@@ -473,5 +473,144 @@ describe("sub-flow validation", () => {
     const r = validateFlow(f);
     expect(r.ok).toBe(true);
     expect(r.warnings).toEqual([]);
+  });
+
+  it("D1: lastError.code and lastError.node resolve; error.code does not", () => {
+    const f = subFlow();
+    f.subflows.oops.nodes[0].text = "{{lastError.code}} {{lastError.node}}";
+    expect(validateFlow(f).errors).toEqual([]);
+    expectError(
+      (g) => (g.subflows.oops.nodes[0].text = "{{error.code}}"),
+      "FLOW_UNKNOWN_VARIABLE",
+      "oops/sorry",
+      "/subflows/oops/nodes/0/text",
+    );
+  });
+
+  it("D1: FLOW_VARIABLE_RESERVED for a declared lastError", () => {
+    expectError(
+      (f) => (f.variables.lastError = { type: "string" }),
+      "FLOW_VARIABLE_RESERVED",
+      undefined,
+      "/variables/lastError",
+    );
+    expectError(
+      (f) =>
+        (f.subflows.collectAddress.variables.lastError = { type: "string" }),
+      "FLOW_VARIABLE_RESERVED",
+      undefined,
+      "/subflows/collectAddress/variables/lastError",
+    );
+  });
+
+  it("D2: loop.index in the main flow is an error", () => {
+    expectError(
+      (f) => (f.nodes[0].text = "{{loop.index}}"),
+      "FLOW_LOOP_VAR_OUTSIDE_LOOP",
+      "hi",
+      "/nodes/0/text",
+    );
+  });
+
+  it("D2: loop.index in a sub-flow no loop calls is a warning", () => {
+    const f = subFlow();
+    f.subflows.collectAddress.nodes[0].text = "{{loop.count}}";
+    const r = validateFlow(f);
+    expect(r.errors).toEqual([]);
+    expect(r.warnings).toContainEqual({
+      code: "FLOW_LOOP_VAR_OUTSIDE_LOOP",
+      message: expect.any(String),
+      path: "/subflows/collectAddress/nodes/0/text",
+      nodeId: "collectAddress/ask",
+    });
+  });
+
+  it("D2: loop.index in a loop-called sub-flow is fine", () => {
+    const r = validateFlow(subFlow());
+    expect(r.errors).toEqual([]);
+    expect(r.warnings).toEqual([]);
+  });
+
+  it("D3: sub-flow rules are scope-checked", () => {
+    const rules = { all: [{ var: "customerId", op: "exists" }] };
+    expectError(
+      (f) => {
+        f.subflows.collectAddress.nodes[1] = {
+          id: "keep",
+          type: "condition",
+          rules,
+          then: "back",
+          else: "back",
+        };
+      },
+      "FLOW_UNKNOWN_VARIABLE",
+      "collectAddress/keep",
+      "/subflows/collectAddress/nodes/1/rules/all/0/var",
+    );
+    expectError(
+      (f) => {
+        f.subflows.collectAddress.nodes[1] = {
+          id: "keep",
+          type: "decision",
+          branches: [{ id: "b", rules, next: "back" }],
+          default: "back",
+        };
+      },
+      "FLOW_UNKNOWN_VARIABLE",
+      "collectAddress/keep",
+      "/subflows/collectAddress/nodes/1/branches/0/rules/all/0/var",
+    );
+    // pass: a declared local
+    const f = subFlow();
+    f.subflows.collectAddress.nodes[1] = {
+      id: "keep",
+      type: "condition",
+      rules: { all: [{ var: "result", op: "exists" }] },
+      then: "back",
+      else: "back",
+    };
+    expect(validateFlow(f).errors).toEqual([]);
+  });
+
+  it("D3: loop until is scope-checked in the caller scope", () => {
+    expectError(
+      (f) => (f.nodes[2].until = { any: [{ var: "ghost", op: "exists" }] }),
+      "FLOW_UNKNOWN_VARIABLE",
+      "again",
+      "/nodes/2/until/any/0/var",
+    );
+  });
+
+  it("D3: an old main-flow rule naming an undeclared variable stays ok", () => {
+    const f = {
+      version: 1,
+      start: "c",
+      models: MODELS,
+      nodes: [
+        {
+          id: "c",
+          type: "condition",
+          rules: { all: [{ var: "undeclared", op: "exists" }] },
+          then: "e",
+          else: "e",
+        },
+        { id: "e", type: "end", reason: "done" },
+      ],
+    };
+    const r = validateFlow(f);
+    expect(r.ok).toBe(true);
+    expect(r.errors).toEqual([]);
+  });
+
+  it("D4: outputs must name the sub-flow's own inputs or variables", () => {
+    expectError(
+      (f) => f.subflows.collectAddress.outputs.push("ghost"),
+      "FLOW_SUBFLOW_OUTPUT_UNKNOWN",
+      undefined,
+      "/subflows/collectAddress/outputs/1",
+    );
+    const f = subFlow();
+    f.subflows.collectAddress.outputs.push("addr");
+    expect(validateFlow(f).errors).toEqual([]);
   });
 });

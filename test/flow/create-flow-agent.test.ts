@@ -156,7 +156,7 @@ describe("createFlowAgent", () => {
     fx.flowError?.({
       nodeId: "sub/call",
       flow: "sub",
-      code: "HTTP_STATUS",
+      code: "HTTP_TIMEOUT",
       handled: false,
     });
     expect(sent("flow_error")).toEqual([
@@ -165,7 +165,7 @@ describe("createFlowAgent", () => {
         sessionId: SESSION,
         nodeId: "sub/call",
         flow: "sub",
-        code: "HTTP_STATUS",
+        code: "HTTP_TIMEOUT",
         handled: false,
       },
     ]);
@@ -182,8 +182,12 @@ describe("createFlowAgent", () => {
       ["rate_limit_exceeded", "EXTERNAL"],
       ["SECRET_VALUE", "EXTERNAL"],
       ["a".repeat(65), "EXTERNAL"],
+      ["TOOL_CUSTOMER_X", "EXTERNAL"],
+      ["LLM_JOHN_SMITH", "EXTERNAL"],
+      ["HTTP_099", "EXTERNAL"],
+      ["LLM_TIMEOUT", "LLM_TIMEOUT"],
       ["HTTP_503", "HTTP_503"],
-      ["FLOW_LOOP_CAPPED", "FLOW_LOOP_CAPPED"],
+      ["FLOW_LOOP_CAPPED", "EXTERNAL"],
     ];
     for (const [code] of cases)
       fx.flowError?.({ nodeId: "n", code, handled: true });

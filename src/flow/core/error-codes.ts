@@ -1,0 +1,45 @@
+import type { LlmErrorCode } from "../../llm/types.js";
+
+const LLM_PROVIDER_CODES: Record<LlmErrorCode, true> = {
+  LLM_PROVIDER_ERROR: true,
+  LLM_RATE_LIMITED: true,
+  LLM_AUTH_FAILED: true,
+  LLM_TIMEOUT: true,
+  LLM_ABORTED: true,
+  LLM_BAD_REQUEST: true,
+  LLM_EMBEDDINGS_UNSUPPORTED: true,
+  LLM_CLASSIFIER_NO_CALL: true,
+};
+
+/**
+ * Every error code the flow engine itself reports for a node error (through
+ * `fail()`, `unwind`, the effect-failure path or the step limit). A code
+ * outside this set (and outside `HTTP_<status>`) can come from a customer
+ * tool, a custom provider or a vendor SDK and may carry customer text, so it
+ * is reported as `EXTERNAL`.
+ */
+export const FLOW_ENGINE_ERROR_CODES: ReadonlySet<string> = new Set([
+  "FLOW_EFFECT_ERROR",
+  "FLOW_STEP_LIMIT",
+  "FLOW_LOOP_TIMES",
+  "FLOW_SECRET_MISSING",
+  "ROUTE_TIMEOUT",
+  "ROUTE_ERROR",
+  "LLM_NO_RESULT",
+  "LLM_ERROR",
+  ...Object.keys(LLM_PROVIDER_CODES),
+  "HTTP_TIMEOUT",
+  "HTTP_NETWORK",
+  "HTTP_RESPONSE_TOO_LARGE",
+  "HTTP_REDIRECT_BLOCKED",
+  "MCP_TIMEOUT",
+  "MCP_ERROR",
+  "MCP_TOOL_ERROR",
+]);
+
+/** The code to report for a node error: the engine's own, else `EXTERNAL`. */
+export function reportableFlowErrorCode(code: string): string {
+  return FLOW_ENGINE_ERROR_CODES.has(code) || /^HTTP_[1-9]\d{2}$/.test(code)
+    ? code
+    : "EXTERNAL";
+}

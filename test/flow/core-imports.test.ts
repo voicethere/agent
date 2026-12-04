@@ -58,6 +58,7 @@ describe("src/flow/core stays portable", () => {
       "compile.ts",
       "conditions.ts",
       "effects.ts",
+      "error-codes.ts",
       "generate-mock.ts",
       "host.ts",
       "index.ts",

@@ -1,5 +1,5 @@
 /**
- * `npx @voicethere/agent flow <validate|migrate|mock|run>`.
+ * `npx @voicethere/agent flow <validate|migrate|mock|test|run>`.
  *
  * Output goes to the developer's own terminal, so it may show their own
  * transcript and (with --values) variable values. It never prints environment
@@ -25,10 +25,17 @@ import type { FlowTraceEvent } from "./core/trace.js";
 import type { FlowDocument, FlowIssue, FlowModel } from "./core/types.js";
 import { validateFlow } from "./core/validate.js";
 import { createNodeEffects } from "./effects-node.js";
+import {
+  DEFAULT_TESTS_FILE,
+  formatJunit,
+  runFlowTests,
+  validateTestsFile,
+} from "./testing/tests-file.js";
 import { createMockRecorder, wrapRecording } from "./record.js";
 
 export const DEFAULT_FLOW_FILE = "voicethere.flow.json";
 export const DEFAULT_MOCKS_FILE = "voicethere.flow.mocks.json";
+export { DEFAULT_TESTS_FILE };
 
 export interface FlowCliIo {
   out(text: string): void;
@@ -47,6 +54,8 @@ const FLOW_USAGE = `Usage:
   npx @voicethere/agent flow validate [file]
   npx @voicethere/agent flow migrate [file] [--write]
   npx @voicethere/agent flow mock generate [nodeId] [--seed N] [--flow file] [--file mocks.json]
+  npx @voicethere/agent flow test [--file voicethere.flow.tests.json] [--flow file] [--mocks file]
+                                  [--filter text] [--reporter text|junit]
   npx @voicethere/agent flow run [file] [--env file] [--mock [case]] [--record]
                                  [--trace out.json] [--step] [--values]
 `;
@@ -491,6 +500,56 @@ async function run(argv: string[], io: FlowCliIo): Promise<number> {
   return 0;
 }
 
+/** Exit 0 all pass, 1 any scenario fails (or the flow is invalid), 2 unusable tests file. */
+async function testCommand(argv: string[], io: FlowCliIo): Promise<number> {
+  const p = parseArgs(
+    argv,
+    ["--file", "--flow", "--mocks", "--filter", "--reporter"],
+    [],
+  );
+  if (typeof p === "string") return fail(io, p);
+  const reporter = (p.flags.get("--reporter") as string | undefined) ?? "text";
+  if (reporter !== "text" && reporter !== "junit")
+    return fail(io, "--reporter must be text or junit");
+  const testsFile =
+    (p.flags.get("--file") as string | undefined) ?? DEFAULT_TESTS_FILE;
+  const flowFile =
+    (p.flags.get("--flow") as string | undefined) ?? DEFAULT_FLOW_FILE;
+  const mocksFile =
+    (p.flags.get("--mocks") as string | undefined) ?? DEFAULT_MOCKS_FILE;
+  const filter = p.flags.get("--filter") as string | undefined;
+
+  const raw = readJson(testsFile, io);
+  if (!raw.ok) return 2;
+  const v = validateTestsFile(raw.value);
+  if (!v.ok) {
+    for (const e of v.errors) io.err(`${testsFile} ${e}\n`);
+    return 2;
+  }
+  // Warnings go to stderr so `--reporter junit > report.xml` stays clean XML.
+  const loaded = loadFlow(flowFile, { ...io, out: io.err });
+  if (!loaded) return 1;
+  const mocks = readMocksFile(resolve(io.cwd, mocksFile), io);
+  if (!mocks) return 1;
+
+  const results = await runFlowTests(v.file, loaded.flow, {
+    mocks,
+    ...(filter !== undefined ? { filter } : {}),
+  });
+  if (reporter === "junit") io.out(formatJunit(results));
+  else {
+    for (const r of results) {
+      io.out(`${r.ok ? "PASS" : "FAIL"} ${r.name}\n`);
+      for (const f of r.failures) io.out(`  ${f}\n`);
+    }
+    const bad = results.filter((r) => !r.ok).length;
+    io.out(`${results.length - bad} passed, ${bad} failed\n`);
+  }
+  if (results.length === 0 && filter !== undefined)
+    io.err(`no test name contains "${filter}"\n`);
+  return results.some((r) => !r.ok) ? 1 : 0;
+}
+
 function fail(io: FlowCliIo, message: string): number {
   io.err(`${message}\n\n${FLOW_USAGE}`);
   return 1;
@@ -512,6 +571,8 @@ export async function runFlowCommand(
       return fail(io, "Unknown flow mock command");
     case "run":
       return run(rest, io);
+    case "test":
+      return testCommand(rest, io);
     case undefined:
     case "--help":
     case "-h":

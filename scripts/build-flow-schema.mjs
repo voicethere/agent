@@ -17,3 +17,19 @@ const text = await prettier.format(
   { ...options, filepath: target },
 );
 writeFileSync(target, text);
+
+const tests = await import(
+  pathToFileURL(join(root, "dist/flow/testing/tests-file.js")).href
+);
+const testsTarget = join(root, "schema/voicethere.flow.tests.schema.json");
+const testsOptions = (await prettier.resolveConfig(testsTarget)) ?? {};
+writeFileSync(
+  testsTarget,
+  await prettier.format(
+    `${JSON.stringify(tests.TESTS_JSON_SCHEMA, null, 2)}\n`,
+    {
+      ...testsOptions,
+      filepath: testsTarget,
+    },
+  ),
+);

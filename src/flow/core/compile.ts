@@ -209,6 +209,11 @@ export interface CompiledFlow {
   defaults: Record<string, unknown>;
   subflows: Record<string, CompiledSubflow>;
   errorSubflow?: string;
+  /**
+   * Indices of nodes whose `onError` is their scope's default (the flow-wide
+   * or the sub-flow's `onError`), not an error target of their own.
+   */
+  defaultedError: Set<number>;
 }
 
 function compileHeader(h: FlowHttpHeader): CompiledHeader {
@@ -253,6 +258,9 @@ export function compileFlow(flow: FlowDocument): CompiledFlow {
     return i;
   };
 
+  const defaultedError = new Set<number>();
+  /** Set by `errTarget` when a node took its scope's default error target. */
+  let usedScopeDefault = false;
   /** `scope` is the sub-flow name, or undefined for the main flow. */
   const compileNode = (
     n: FlowNode,
@@ -267,6 +275,7 @@ export function compileFlow(flow: FlowDocument): CompiledFlow {
     const fallback =
       scope === undefined ? flow.onError : flow.subflows?.[scope]?.onError;
     const errTarget = (id: string | undefined): number | undefined => {
+      if (id === undefined && fallback !== undefined) usedScopeDefault = true;
       const t = id ?? fallback;
       return t === undefined ? undefined : ix(t);
     };
@@ -429,10 +438,13 @@ export function compileFlow(flow: FlowDocument): CompiledFlow {
     scope: string | undefined,
   ): CompiledNode[] =>
     nodes.map((n) => {
+      usedScopeDefault = false;
       const c = compileNode(n, scope);
-      return scope === undefined
-        ? c
-        : { ...c, id: `${scope}/${n.id}`, scope };
+      if (usedScopeDefault)
+        defaultedError.add(
+          indexOf.get(scope === undefined ? n.id : `${scope}/${n.id}`)!,
+        );
+      return scope === undefined ? c : { ...c, id: `${scope}/${n.id}`, scope };
     });
 
   const subflows: Record<string, CompiledSubflow> = {};
@@ -471,6 +483,7 @@ export function compileFlow(flow: FlowDocument): CompiledFlow {
     models: resolveModels(flow),
     defaults,
     subflows,
+    defaultedError,
     ...(flow.errorSubflow !== undefined
       ? { errorSubflow: flow.errorSubflow }
       : {}),

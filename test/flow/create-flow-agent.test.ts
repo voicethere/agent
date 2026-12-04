@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { recordReply } from "../../src/index.js";
+import { createNodeEffects } from "../../src/flow/effects-node.js";
 import { createFlowAgent } from "../../src/flow/create-flow-agent.js";
 import { openai } from "../../src/llm/openai.js";
 import {
@@ -125,6 +126,75 @@ describe("createFlowAgent", () => {
       status: "played",
       playedMs: 100,
     });
+
+  it("the session_start_ack of a flow agent carries flow: true", async () => {
+    boot();
+    await vi.waitFor(() => expect(sent("session_start_ack")).toHaveLength(1));
+    expect(sent("session_start_ack")[0]).toMatchObject({
+      sessionId: SESSION,
+      flow: true,
+    });
+  });
+
+  it("the session_start_ack of a non-flow agent has no flow field", async () => {
+    defineAgent({});
+    capture.emit({
+      type: "session_start",
+      sessionId: SESSION,
+      env: { SESSION_ID: SESSION },
+    });
+    await vi.waitFor(() => expect(sent("session_start_ack")).toHaveLength(1));
+    expect(sent("session_start_ack")[0]).not.toHaveProperty("flow");
+  });
+
+  it("flow effects send a typed flow_error IPC message with codes only", () => {
+    const fx = createNodeEffects({
+      sessionId: SESSION,
+      env: {},
+      providerFor: () => fakeProvider as never,
+    });
+    fx.flowError?.({
+      nodeId: "sub/call",
+      flow: "sub",
+      code: "HTTP_TIMEOUT",
+      handled: false,
+    });
+    expect(sent("flow_error")).toEqual([
+      {
+        type: "flow_error",
+        sessionId: SESSION,
+        nodeId: "sub/call",
+        flow: "sub",
+        code: "HTTP_TIMEOUT",
+        handled: false,
+      },
+    ]);
+  });
+
+  it("flow_error IPC sends only engine codes", () => {
+    const fx = createNodeEffects({
+      sessionId: SESSION,
+      env: {},
+      providerFor: () => fakeProvider as never,
+    });
+    const cases: [string, string][] = [
+      ["john@x.com", "EXTERNAL"],
+      ["rate_limit_exceeded", "EXTERNAL"],
+      ["SECRET_VALUE", "EXTERNAL"],
+      ["a".repeat(65), "EXTERNAL"],
+      ["TOOL_CUSTOMER_X", "EXTERNAL"],
+      ["LLM_JOHN_SMITH", "EXTERNAL"],
+      ["HTTP_099", "EXTERNAL"],
+      ["LLM_TIMEOUT", "LLM_TIMEOUT"],
+      ["HTTP_503", "HTTP_503"],
+      ["FLOW_LOOP_CAPPED", "EXTERNAL"],
+    ];
+    for (const [code] of cases)
+      fx.flowError?.({ nodeId: "n", code, handled: true });
+    expect(sent("flow_error").map((m) => m.code)).toEqual(
+      cases.map(([, out]) => out),
+    );
+  });
 
   it("package entry exports recordReply", () => {
     expect(recordReply("unknown-session", "hi")).toBe(false);

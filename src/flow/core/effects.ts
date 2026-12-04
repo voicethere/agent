@@ -83,6 +83,19 @@ export interface FlowEffects {
     signal: AbortSignal,
   ): Promise<{ path: string; tokens?: { input?: number; output?: number } }>;
   end(reason: string): void;
+  /**
+   * One call per error event, when the interpreter handles or escalates it
+   * (never per trace line, never for a retry inside a node). `handled` is true
+   * when the node's own `onError` or a calling node's `onError` takes it;
+   * false when it reaches the flow-wide or sub-flow `onError`, `errorSubflow`,
+   * or ends the call with `flow_error`. `code` only: no message, no values.
+   */
+  flowError?(e: {
+    nodeId: string;
+    flow?: string;
+    code: string;
+    handled: boolean;
+  }): void;
   /** Metadata-only log line (ids, lengths, codes; never customer content). */
   log?(
     level: "info" | "warn",

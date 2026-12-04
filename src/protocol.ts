@@ -55,6 +55,7 @@ export type ParentToChildMessage =
  */
 export type ChildToParentMessage =
   | SessionStartAckMessage
+  | FlowErrorMessage
   | SpeakMessage
   | SpeakCancelMessage
   | BargeInControlMessage
@@ -206,6 +207,29 @@ export interface SessionStartAckMessage {
   type: "session_start_ack";
   /** Peer/session id that completed startup inside the child. */
   sessionId: string;
+  /**
+   * `true` when the child runs a flow agent (`createFlowAgent`). The runner then
+   * counts {@link FlowErrorMessage}s for the session. Absent on other agents and
+   * on older agents; older runners ignore it.
+   */
+  flow?: true;
+}
+
+/**
+ * A flow node error, one message per error event. Typed IPC, not an agent log
+ * line, so the customer's agent-log level cannot drop it. Codes only: never a
+ * message, a variable or node config.
+ */
+export interface FlowErrorMessage {
+  type: "flow_error";
+  sessionId: string;
+  /** Node id (`<sub-flow>/<node>` inside a sub-flow). */
+  nodeId: string;
+  /** Sub-flow name when the error happened inside one. */
+  flow?: string;
+  code: string;
+  /** `true`: a node or call-node `onError` took it. `false`: it reached the flow-wide or sub-flow `onError`, `errorSubflow` or ended the call. */
+  handled: boolean;
 }
 
 /**

@@ -26,7 +26,9 @@ function readmeSection(): string {
 
 function readmeTableEvents(second: boolean): string[] {
   const section = readmeSection();
-  const marker = section.indexOf("Sent only when the project uses language switching");
+  const marker = section.indexOf(
+    "Sent only when the project uses language switching",
+  );
   const part = second ? section.slice(marker) : section.slice(0, marker);
   const rows: string[] = [];
   for (const line of part.split("\n")) {

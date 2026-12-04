@@ -114,7 +114,10 @@ describe("runAgentVerify", () => {
 
   it("fails with a named error when the bundle does not parse (duplicate top-level identifier)", async () => {
     const result = await runAgentVerify({
-      bundlePath: join(__dirname, "fixtures/duplicate-create-require-agent.mjs"),
+      bundlePath: join(
+        __dirname,
+        "fixtures/duplicate-create-require-agent.mjs",
+      ),
       noBuild: true,
       quiet: true,
     });

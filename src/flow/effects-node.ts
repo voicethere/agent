@@ -2,6 +2,7 @@ import {
   agentLog,
   disconnectClient,
   recordReply,
+  reportFlowError,
   sendToClient,
   speak,
 } from "../runtime.js";
@@ -207,6 +208,9 @@ export function createNodeEffects(o: NodeEffectsOptions): FlowEffects {
     },
     log(level, message, fields) {
       log(level, message, fields, sid);
+    },
+    flowError(e) {
+      reportFlowError(sid, e);
     },
     trace(e: FlowTraceEvent) {
       // Metadata only: ids, types, edges, durations, error codes, variable

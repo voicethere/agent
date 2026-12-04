@@ -68,11 +68,11 @@ In a plain shell script, run the same four commands one after another and stop a
 
 Exit codes of `flow test`:
 
-| Code | Meaning                                                                    |
-| ---- | -------------------------------------------------------------------------- |
-| 0    | Every scenario passed.                                                     |
-| 1    | A scenario failed, the flow is invalid, or `--filter` matched no scenario. |
-| 2    | The tests file cannot be read, is not JSON, or does not match the schema.  |
+| Code | Meaning                                                                                                                                     |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | Every scenario passed.                                                                                                                      |
+| 1    | A scenario failed, the flow is invalid, `--filter` matched no scenario, or the command was used wrongly (unknown option, bad `--reporter`). |
+| 2    | The tests file cannot be read, is not JSON, or does not match the schema.                                                                   |
 
 `flow validate` exits 1 on any error. `--reporter junit` prints a JUnit XML report to stdout, and anything else it prints goes to stderr, so `> flow-tests.xml` stays valid XML. `--filter text` runs only the scenarios whose name contains the text.
 
@@ -106,7 +106,7 @@ npm install --save-dev jest @swc/core @swc/jest supertest nock express
 
 Where supertest fits: `request(app).get("/invoices/latest").expect(200)` sends a request into your server and checks the answer. It tests your API, not your flow. It cannot see what the flow sends out. That is why the second way starts the same Express `app` on a port: one app serves your API tests and your flow tests.
 
-A real call is bounded by the node's `timeoutMs` (default 10 seconds, in real time). When it runs out, the node fails with `HTTP_TIMEOUT`.
+A real call is bounded by the node's `timeoutMs` (default 5 seconds, in real time). When it runs out, the node fails with `HTTP_TIMEOUT`.
 
 ### What a run gives you
 

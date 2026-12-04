@@ -836,12 +836,12 @@ npx @voicethere/agent flow run [file] [--env file] [--mock [case]] [--record] [-
 
 `@voicethere/agent/flow/testing` runs a flow through the same engine the runner uses, on text, so you can test it in your own CI. It needs no VoiceThere key, no LLM key and no network, and a failing test never blocks a publish. The `flow-agent` template ships a working setup: `flow.test.ts`, a `voicethere.flow.tests.json` file and a GitHub Actions workflow.
 
-**Run in CI.** Three commands after `npm ci`, no secret:
+**Run in CI.** Three commands after `npm ci`, no secret. Run them from the project root (the folder with `package.json`). The paths below are where `voicethere init --template flow-agent` puts the flow files, in `flow-agent/`. The commands read `voicethere.flow.json` and its siblings from the current folder by default, so in a project that keeps them at the root, drop the path options.
 
 ```bash
-npx @voicethere/agent flow validate
+npx @voicethere/agent flow validate flow-agent/voicethere.flow.json
 npm test
-npx @voicethere/agent flow test --reporter junit > flow-tests.xml
+npx @voicethere/agent flow test --reporter junit --file flow-agent/voicethere.flow.tests.json --flow flow-agent/voicethere.flow.json --mocks flow-agent/voicethere.flow.mocks.json > flow-tests.xml
 ```
 
 Run them one after another and stop at the first one that fails. The `flow-agent` template already contains the GitHub Actions workflow at `.github/workflows/flow-tests.yml`. On GitLab CI:
@@ -851,16 +851,16 @@ flow-tests:
   image: node:22
   script:
     - npm ci
-    - npx @voicethere/agent flow validate
+    - npx @voicethere/agent flow validate flow-agent/voicethere.flow.json
     - npm test
-    - npx @voicethere/agent flow test --reporter junit > flow-tests.xml
+    - npx @voicethere/agent flow test --reporter junit --file flow-agent/voicethere.flow.tests.json --flow flow-agent/voicethere.flow.json --mocks flow-agent/voicethere.flow.mocks.json > flow-tests.xml
   artifacts:
     when: always
     reports:
       junit: flow-tests.xml
 ```
 
-`flow test [--file voicethere.flow.tests.json] [--flow file] [--mocks file] [--filter text] [--reporter text|junit]` exits 0 when every scenario passes, 1 when a scenario fails, the flow is invalid or `--filter` matches nothing, and 2 when the tests file cannot be read or does not match its schema (`@voicethere/agent/flow/tests-schema.json`). `--reporter junit` writes the XML to stdout and everything else to stderr.
+`flow test [--file voicethere.flow.tests.json] [--flow file] [--mocks file] [--filter text] [--reporter text|junit]` exits 0 when every scenario passes, 1 when a scenario fails, the flow is invalid or `--filter` matches nothing, and 2 when the tests file cannot be read or does not match its schema (`@voicethere/agent/flow/tests-schema.json`). A usage error, such as an unknown option or a `--reporter` other than `text` or `junit`, also exits 1. `--reporter junit` writes the XML to stdout and everything else to stderr.
 
 **Jest.** A project from `voicethere init --template flow-agent` already has the `test` script and dev dependencies, so `npm test` works. For an older project, or your own setup: the package is an ES module, so Jest must run your tests as ES modules. Install `jest @swc/core @swc/jest`, set `"test": "node --experimental-vm-modules node_modules/jest/bin/jest.js"` and use the template's `jest.config.js` (`extensionsToTreatAsEsm: [".ts"]` and `@swc/jest` with `module: { type: "es6" }`). Vitest needs no such setup.
 
@@ -892,7 +892,7 @@ Matchers: `toHaveVisited(id | ids)` (in order, other nodes may sit between), `to
 - Your own server: `realHttp({ only: ["lookup"], baseUrl: { "https://api.example.com": base } })` makes the `lookup` node call for real. A request to exactly that origin is sent to `base` (for example an Express app listening on port 0) with its path and query kept. Other `http` nodes keep their mocks. Without `only`, every `http` node calls out.
 - nock or msw: `realHttp({ only: ["lookup"] })` uses the global `fetch`, so nock 14 or later and msw can answer the call and check the request.
 
-A real call is bounded in real time by the node's `timeoutMs` (default 10 seconds) and fails with `HTTP_TIMEOUT` when it runs out. Error codes are the engine's: `HTTP_TIMEOUT`, `HTTP_NETWORK`, `HTTP_<status>` (for example `HTTP_404`), and the codes of the `mcp`, `llm` and `route` nodes.
+A real call is bounded in real time by the node's `timeoutMs` (default 5 seconds) and fails with `HTTP_TIMEOUT` when it runs out. Error codes are the engine's: `HTTP_TIMEOUT`, `HTTP_NETWORK`, `HTTP_<status>` (for example `HTTP_404`), and the codes of the `mcp`, `llm` and `route` nodes.
 
 supertest sends a request into a server you own and checks the answer, so it tests your API and not your flow. It cannot see what the flow sends out. Use it for your backend, and start the same `app` on a port for the "your own server" way, so one app serves both kinds of test.
 

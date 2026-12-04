@@ -3,6 +3,8 @@
 # repository root, where package.json is; the flow files sit in flow-agent/.
 name: flow-tests
 on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
   flow-tests:
     runs-on: ubuntu-latest

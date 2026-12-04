@@ -23,6 +23,14 @@ export interface AgentTemplateDefinition {
   npmDependencies?: Record<string, string>;
   /** Dev-only npm dependencies for the customer workspace (exact pins). Not installed in the runtime image. */
   devDependencies?: Record<string, string>;
+  /**
+   * When true, `loadTemplateSources` keeps each file's folder relative to the
+   * template (`test/fake-invoices-api.ts`) instead of flattening to the
+   * basename. A registry path outside the template folder
+   * (`.github/workflows/flow-tests.yml`) is returned as is, relative to the
+   * project root. Off for the older templates, whose paths stay flat.
+   */
+  keepSourcePaths?: boolean;
   /** npm scripts added to the customer package.json. A fixed script with the same name wins. */
   scripts?: Record<string, string>;
 }
@@ -435,6 +443,7 @@ export const AGENT_TEMPLATES: readonly AgentTemplateDefinition[] = [
       "@modelcontextprotocol/sdk": "^1.32.2",
       ioredis: "^5.11.1",
     },
+    keepSourcePaths: true,
     devDependencies: {
       "@swc/core": "1.16.22",
       "@swc/jest": "0.2.39",

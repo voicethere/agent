@@ -1,0 +1,23 @@
+# Copy this file to .github/workflows/flow-tests.yml at the root of your
+# repository. It runs on every push and pull request and needs no secret: flow
+# tests use mock answers and local servers, never your production keys.
+# The paths assume the flow files sit in flow-agent/ and package.json at the root.
+name: flow-tests
+on: [push, pull_request]
+jobs:
+  flow-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx @voicethere/agent flow validate flow-agent/voicethere.flow.json
+      - run: npm test
+      - run: npx @voicethere/agent flow test --reporter junit --file flow-agent/voicethere.flow.tests.json --flow flow-agent/voicethere.flow.json --mocks flow-agent/voicethere.flow.mocks.json > flow-tests.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: flow-tests
+          path: flow-tests.xml

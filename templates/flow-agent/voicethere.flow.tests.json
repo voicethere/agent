@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "tests": [
+    {
+      "name": "an invoice question gets the invoice status",
+      "turns": [
+        {
+          "say": "I have a question about my invoice",
+          "expect": {
+            "said": "latest invoice is paid",
+            "visited": ["topic", "lookup", "billingReply"]
+          }
+        }
+      ],
+      "expect": {
+        "ended": "done",
+        "vars": { "invoiceAmount": "49.00" },
+        "errors": []
+      }
+    },
+    {
+      "name": "a 404 from the invoice API ends with the apology",
+      "cases": { "lookup": "missing" },
+      "turns": [
+        {
+          "say": "billing",
+          "expect": { "said": { "regex": "could not look up your invoice" } }
+        }
+      ],
+      "expect": {
+        "ended": "lookup_failed",
+        "errors": [{ "nodeId": "lookup", "code": "HTTP_404", "handled": true }]
+      }
+    },
+    {
+      "name": "silence makes the flow reprompt",
+      "turns": [
+        {
+          "silence": true,
+          "expect": {
+            "said": "did not catch that",
+            "visited": ["reprompt", "ask"]
+          }
+        }
+      ]
+    }
+  ]
+}

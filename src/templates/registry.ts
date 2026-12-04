@@ -418,6 +418,11 @@ export const AGENT_TEMPLATES: readonly AgentTemplateDefinition[] = [
       "flow-agent/voicethere.flow.json",
       "flow-agent/voicethere.flow.mocks.json",
       "flow-agent/tools.ts",
+      "flow-agent/voicethere.flow.tests.json",
+      "flow-agent/flow.test.ts",
+      "flow-agent/test/fake-invoices-api.ts",
+      "flow-agent/jest.config.js",
+      "flow-agent/.github/workflows/flow-tests.yml",
     ],
     npmDependencies: {
       openai: "^7.43.0",

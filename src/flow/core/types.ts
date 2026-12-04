@@ -148,7 +148,62 @@ export interface FlowEndNode extends FlowNodeBase {
   text?: string;
 }
 
+export interface FlowSubflowInput extends FlowVariable {
+  required?: boolean;
+}
+
+export interface FlowSubflow {
+  label?: string;
+  description?: string;
+  start: string;
+  nodes: FlowNode[];
+  /** Run in the caller's variables (caller must be the main flow or another shared sub-flow). */
+  shareVariables?: boolean;
+  /** Isolated only. */
+  inputs?: Record<string, FlowSubflowInput>;
+  /** Isolated only: locals. */
+  variables?: Record<string, FlowVariable>;
+  /** Isolated only: names of inputs/variables returned to the caller. */
+  outputs?: string[];
+  /** Node id inside this sub-flow. */
+  onError?: string;
+}
+
+export interface FlowSubflowNode extends FlowNodeBase {
+  type: "subflow";
+  flow: string;
+  /** Templates allowed in strings. */
+  inputs?: Record<string, string | number | boolean>;
+  /** Caller variable -> sub-flow output name. */
+  outputs?: Record<string, string>;
+  next: string;
+  onError?: string;
+}
+
+export interface FlowExitNode extends FlowNodeBase {
+  type: "exit";
+}
+
+export const FLOW_LOOP_MAX = 100;
+
+export interface FlowLoopNode extends FlowNodeBase {
+  type: "loop";
+  flow: string;
+  /** 1..FLOW_LOOP_MAX, or "{{var}}" (number variable). */
+  times: number | string;
+  /** Checked after each pass, in the caller scope. */
+  until?: FlowRuleGroup;
+  inputs?: Record<string, string | number | boolean>;
+  /** Copied back after every pass. */
+  outputs?: Record<string, string>;
+  next: string;
+  onError?: string;
+}
+
 export type FlowNode =
+  | FlowSubflowNode
+  | FlowExitNode
+  | FlowLoopNode
   | FlowSpeakNode
   | FlowListenNode
   | FlowWaitNode
@@ -174,6 +229,10 @@ export interface FlowDocument {
   nodes: FlowNode[];
   /** Error target for nodes without their own onError. */
   onError?: string;
+  /** Reusable sub-flows, called by `subflow` and `loop` nodes. */
+  subflows?: Record<string, FlowSubflow>;
+  /** Sub-flow that runs when an error has no other handler. Ends with `end`. */
+  errorSubflow?: string;
   /** Editor-only data; ignored by compile. */
   ui?: Record<string, unknown>;
 }

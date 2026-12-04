@@ -327,6 +327,11 @@ export function compileFlow(flow: FlowDocument): CompiledFlow {
           reason: n.reason,
           text: n.text === undefined ? undefined : parseTemplate(n.text),
         };
+      case "subflow":
+      case "loop":
+      case "exit":
+        // Compiled in the sub-flow runtime chunk.
+        throw new Error(`node type "${n.type}" is not compiled yet`);
     }
   };
 

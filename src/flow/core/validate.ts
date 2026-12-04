@@ -2,17 +2,22 @@ import { isPrivateHostLiteral } from "./host.js";
 import {
   FLOW_DOC_SHELL_SCHEMA,
   FLOW_LIMITS,
+  FLOW_SUBFLOW_NAME_PATTERN,
   FLOW_JSON_SCHEMA,
   FLOW_NODE_SCHEMAS,
   type JsonSchema,
 } from "./schema.js";
+import { FLOW_LOOP_MAX } from "./types.js";
 import { parseTemplate, templateVars } from "./template.js";
 import type {
   FlowDocument,
   FlowIssue,
+  FlowLoopNode,
   FlowNode,
   FlowRule,
   FlowRuleGroup,
+  FlowSubflow,
+  FlowSubflowNode,
   FlowValidationContext,
   FlowValidationResult,
 } from "./types.js";
@@ -30,6 +35,10 @@ const BUILTINS = new Set([
   "last.utteranceId",
   "session.id",
   "session.channel",
+  "error.code",
+  "error.node",
+  "loop.index",
+  "loop.count",
 ]);
 
 const DEFS = (FLOW_JSON_SCHEMA as { $defs: Record<string, JsonSchema> }).$defs;
@@ -128,8 +137,7 @@ function checkSchema(
   }
 }
 
-function targetsOf(n: FlowNode, i: number): { path: string; target: string }[] {
-  const b = `/nodes/${i}`;
+function targetsOf(n: FlowNode, b: string): { path: string; target: string }[] {
   const out: { path: string; target: string }[] = [];
   const add = (key: string, v: unknown): void => {
     if (typeof v === "string") out.push({ path: `${b}/${key}`, target: v });
@@ -147,6 +155,8 @@ function targetsOf(n: FlowNode, i: number): { path: string; target: string }[] {
     case "http":
     case "mcp":
     case "llm":
+    case "subflow":
+    case "loop":
       add("next", n.next);
       add("onError", n.onError);
       break;
@@ -164,6 +174,7 @@ function targetsOf(n: FlowNode, i: number): { path: string; target: string }[] {
       add("onError", n.onError);
       break;
     case "end":
+    case "exit":
       break;
   }
   return out;
@@ -185,10 +196,9 @@ function deepStrings(
 
 function templatesOf(
   n: FlowNode,
-  i: number,
+  b: string,
   cb: (path: string, s: string) => void,
 ): void {
-  const b = `/nodes/${i}`;
   switch (n.type) {
     case "speak":
       cb(`${b}/text`, n.text);
@@ -218,6 +228,12 @@ function templatesOf(
       break;
     case "end":
       if (n.text !== undefined) cb(`${b}/text`, n.text);
+      break;
+    case "subflow":
+    case "loop":
+      for (const [k, v] of Object.entries(n.inputs ?? {})) {
+        if (typeof v === "string") cb(`${b}/inputs/${esc(k)}`, v);
+      }
       break;
     default:
       break;
@@ -300,7 +316,18 @@ export function validateFlow(
   const warnings: FlowIssue[] = [];
   const rawNodes: unknown[] =
     isObj(input) && Array.isArray(input.nodes) ? input.nodes : [];
+  const rawSubs: Rec =
+    isObj(input) && isObj(input.subflows) ? input.subflows : {};
   const nodeIdAt = (path: string): string | undefined => {
+    const sm = /^\/subflows\/([^/]+)\/nodes\/(\d+)(\/|$)/.exec(path);
+    if (sm) {
+      const sub = rawSubs[sm[1]!.replace(/~1/g, "/").replace(/~0/g, "~")];
+      const sn = isObj(sub) && Array.isArray(sub.nodes) ? sub.nodes : [];
+      const node = sn[Number(sm[2])];
+      return isObj(node) && typeof node.id === "string"
+        ? `${sm[1]}/${node.id}`
+        : undefined;
+    }
     const m = /^\/nodes\/(\d+)(\/|$)/.exec(path);
     if (!m) return undefined;
     const n = rawNodes[Number(m[1])];
@@ -355,84 +382,114 @@ export function validateFlow(
   const shape = (path: string, message: string): void =>
     err("FLOW_SCHEMA", message, path);
   checkSchema(FLOW_DOC_SHELL_SCHEMA, input, "", shape);
-  rawNodes.forEach((n, i) => {
-    const p = `/nodes/${i}`;
+  const checkNode = (n: unknown, p: string): void => {
     if (!isObj(n)) return shape(p, "must be an object");
     const schema =
       typeof n.type === "string" ? FLOW_NODE_SCHEMAS[n.type] : undefined;
     if (!schema) return shape(`${p}/type`, "must be a known node type");
     checkSchema(schema, n, p, shape);
-  });
+  };
+  rawNodes.forEach((n, i) => checkNode(n, `/nodes/${i}`));
+  for (const [name, sub] of Object.entries(rawSubs)) {
+    const sp = `/subflows/${esc(name)}`;
+    if (!new RegExp(FLOW_SUBFLOW_NAME_PATTERN).test(name)) {
+      shape(sp, `name must match ${FLOW_SUBFLOW_NAME_PATTERN}`);
+    }
+    if (!isObj(sub) || !Array.isArray(sub.nodes)) continue;
+    sub.nodes.forEach((n, i) => checkNode(n, `${sp}/nodes/${i}`));
+  }
   if (errors.length > 0) return finish();
 
   const flow = input as unknown as FlowDocument;
-  const nodes = flow.nodes;
+  const subs: Record<string, FlowSubflow> = flow.subflows ?? {};
+  const subNames = Object.keys(subs);
 
-  // ids, start
-  const byId = new Map<string, number>();
-  nodes.forEach((n, i) => {
-    if (byId.has(n.id)) {
-      err(
-        "FLOW_DUPLICATE_ID",
-        `Duplicate node id "${n.id}"`,
-        `/nodes/${i}/id`,
-        n.id,
-      );
-    } else byId.set(n.id, i);
-  });
-  if (!byId.has(flow.start)) {
-    err(
-      "FLOW_START_MISSING",
-      `Start node "${flow.start}" does not exist`,
-      "/start",
-    );
+  interface Scope {
+    name?: string;
+    base: string;
+    nodes: FlowNode[];
+    start: string;
+    onError?: string;
+    sub?: FlowSubflow;
   }
+  const scopes: Scope[] = [
+    { base: "", nodes: flow.nodes, start: flow.start, onError: flow.onError },
+    ...subNames.map((name) => ({
+      name,
+      base: `/subflows/${esc(name)}`,
+      nodes: subs[name]!.nodes,
+      start: subs[name]!.start,
+      ...(subs[name]!.onError !== undefined
+        ? { onError: subs[name]!.onError }
+        : {}),
+      sub: subs[name]!,
+    })),
+  ];
+  const isIsolated = (sc: Scope): boolean =>
+    sc.sub !== undefined && sc.sub.shareVariables !== true;
+  const qidOf = (sc: Scope, id: string): string =>
+    sc.name === undefined ? id : `${sc.name}/${id}`;
 
-  // targets and graph
-  const adj: number[][] = nodes.map(() => []);
-  nodes.forEach((n, i) => {
-    for (const t of targetsOf(n, i)) {
-      const to = byId.get(t.target);
-      if (to === undefined) {
-        err(
-          "FLOW_UNKNOWN_TARGET",
-          `Node "${t.target}" does not exist`,
-          t.path,
-          n.id,
-        );
-      } else adj[i]!.push(to);
+  // variables a scope can see
+  const writesOf = (ns: FlowNode[], into: Set<string>): void => {
+    for (const n of ns) {
+      if (n.type === "set") for (const k of Object.keys(n.assign)) into.add(k);
+      if (n.type === "http") {
+        for (const k of Object.keys(n.map ?? {})) into.add(k);
+        into.add(`${n.id}.status`);
+      }
+      if (n.type === "mcp") {
+        for (const k of Object.keys(n.map ?? {})) into.add(k);
+        into.add(`${n.id}.result`);
+      }
+      if (n.type === "llm" && n.saveAs) into.add(n.saveAs);
     }
-  });
-  // flow-wide error handler: unknown id, missing target, reachability
-  const docOnError = flow.onError;
-  const docOnErrorIdx =
-    typeof docOnError === "string" ? byId.get(docOnError) : undefined;
-  if (typeof docOnError === "string" && docOnErrorIdx === undefined) {
-    err(
-      "FLOW_UNKNOWN_TARGET",
-      `Node "${docOnError}" does not exist`,
-      "/onError",
-    );
+  };
+  const rootWritten = new Set<string>(Object.keys(flow.variables ?? {}));
+  writesOf(flow.nodes, rootWritten);
+  for (const name of subNames) {
+    if (!isIsolated({ base: "", nodes: [], start: "", sub: subs[name]! })) {
+      writesOf(subs[name]!.nodes, rootWritten);
+    }
   }
-  nodes.forEach((n, i) => {
-    if (
-      n.type !== "route" &&
-      n.type !== "http" &&
-      n.type !== "mcp" &&
-      n.type !== "llm"
-    )
-      return;
-    if (n.onError !== undefined) return;
-    if (docOnError === undefined) {
-      err(
-        "FLOW_MISSING_ERROR_TARGET",
-        "Set an error target on this node or a flow-wide error handler.",
-        `/nodes/${i}/onError`,
-        n.id,
+  const writtenOf = (sc: Scope): Set<string> => {
+    if (!isIsolated(sc)) return rootWritten;
+    const w = new Set<string>([
+      ...Object.keys(sc.sub!.inputs ?? {}),
+      ...Object.keys(sc.sub!.variables ?? {}),
+    ]);
+    writesOf(sc.nodes, w);
+    return w;
+  };
+  /** Declared variable type in a scope, or undefined when not declared. */
+  const declType = (sc: Scope, name: string): string | undefined => {
+    if (isIsolated(sc)) {
+      return (
+        sc.sub!.inputs?.[name]?.type ??
+        sc.sub!.variables?.[name]?.type ??
+        undefined
       );
-    } else if (docOnErrorIdx !== undefined) adj[i]!.push(docOnErrorIdx);
-  });
-  // regex rules
+    }
+    return flow.variables?.[name]?.type;
+  };
+
+  interface Entry {
+    n: FlowNode;
+    sc: Scope;
+    path: string;
+    qid: string;
+  }
+  const entries: Entry[] = [];
+  const calls: { from: Scope; to: string }[] = [];
+  const errorCapable = new Set([
+    "route",
+    "http",
+    "mcp",
+    "llm",
+    "subflow",
+    "loop",
+  ]);
+
   const checkRules = (
     g: FlowRule | FlowRuleGroup,
     path: string,
@@ -468,159 +525,430 @@ export function validateFlow(
     const list = "all" in g ? g.all : g.any;
     list.forEach((r, k) => checkRules(r, `${path}/${key}/${k}`, nodeId));
   };
-  nodes.forEach((n, i) => {
-    if (n.type === "condition") checkRules(n.rules, `/nodes/${i}/rules`, n.id);
-    if (n.type === "decision") {
-      const seenIds = new Set<string>();
-      n.branches.forEach((b, j) => {
-        checkRules(b.rules, `/nodes/${i}/branches/${j}/rules`, n.id);
-        if (seenIds.has(b.id)) {
-          err(
-            "FLOW_DUPLICATE_BRANCH_ID",
-            `Branch id "${b.id}" is used twice in this decision`,
-            `/nodes/${i}/branches/${j}/id`,
-            n.id,
-          );
-        }
-        if (b.id === "default") {
-          err(
-            "FLOW_RESERVED_BRANCH_ID",
-            'Branch id "default" is reserved for the default path.',
-            `/nodes/${i}/branches/${j}/id`,
-            n.id,
-          );
-        }
-        seenIds.add(b.id);
-      });
-    }
-  });
-  const startIdx = byId.get(flow.start);
-  if (startIdx !== undefined) {
-    const seen = new Array<boolean>(nodes.length).fill(false);
-    const queue = [startIdx];
-    seen[startIdx] = true;
-    while (queue.length > 0) {
-      for (const w of adj[queue.shift()!]!) {
-        if (!seen[w]) {
-          seen[w] = true;
-          queue.push(w);
-        }
+
+  const checkCall = (e: Entry, n: FlowSubflowNode | FlowLoopNode): void => {
+    const { sc, path, qid } = e;
+    calls.push({ from: sc, to: n.flow });
+    if (n.type === "loop") {
+      const t = n.times;
+      let ok = false;
+      if (typeof t === "number") {
+        ok = Number.isInteger(t) && t >= 1 && t <= FLOW_LOOP_MAX;
+      } else {
+        const parts = parseTemplate(t);
+        const only = parts.length === 1 ? parts[0]! : undefined;
+        ok = only?.kind === "var" && declType(sc, only.name) === "number";
       }
-    }
-    nodes.forEach((n, i) => {
-      if (!seen[i]) {
+      if (!ok) {
         err(
-          "FLOW_UNREACHABLE",
-          `Node "${n.id}" cannot be reached from start`,
-          `/nodes/${i}`,
-          n.id,
+          "FLOW_LOOP_TIMES",
+          `Loop count must be a whole number from 1 to ${FLOW_LOOP_MAX}, or one {{variable}} that is a declared number`,
+          `${path}/times`,
+          qid,
         );
       }
-    });
-  }
-  for (const comp of sccs(adj)) {
-    const cyclic = comp.length > 1 || adj[comp[0]!]!.includes(comp[0]!);
-    if (!cyclic) continue;
-    if (
-      comp.some((i) => nodes[i]!.type === "listen" || nodes[i]!.type === "wait")
-    )
-      continue;
-    const first = Math.min(...comp);
-    err(
-      "FLOW_BUSY_LOOP",
-      `Nodes ${comp.map((i) => `"${nodes[i]!.id}"`).join(", ")} loop without a listen or wait node`,
-      `/nodes/${first}`,
-      nodes[first]!.id,
-    );
-  }
-
-  // routes
-  nodes.forEach((n, i) => {
-    if (n.type !== "route") return;
-    if (n.paths.length === 0) {
+    }
+    const callee = subs[n.flow];
+    if (!callee) {
       err(
-        "FLOW_ROUTE_NO_PATHS",
-        "Route needs at least one path",
-        `/nodes/${i}/paths`,
-        n.id,
+        "FLOW_SUBFLOW_UNKNOWN",
+        `Sub-flow "${n.flow}" does not exist`,
+        `${path}/flow`,
+        qid,
+      );
+      return;
+    }
+    if (callee.shareVariables === true) {
+      if (isIsolated(sc)) {
+        err(
+          "FLOW_SUBFLOW_SHARED_CALLER",
+          `Shared sub-flow "${n.flow}" can only be called from the main flow or another shared sub-flow`,
+          `${path}/flow`,
+          qid,
+        );
+      }
+      for (const key of ["inputs", "outputs"] as const) {
+        if (n[key] !== undefined) {
+          err(
+            "FLOW_SUBFLOW_SHARED_FIELDS",
+            `Shared sub-flow "${n.flow}" uses the caller's variables; remove ${key} from this call`,
+            `${path}/${key}`,
+            qid,
+          );
+        }
+      }
+      return;
+    }
+    const declared = callee.inputs ?? {};
+    for (const k of Object.keys(n.inputs ?? {})) {
+      if (!(k in declared)) {
+        err(
+          "FLOW_SUBFLOW_INPUT_UNKNOWN",
+          `Sub-flow "${n.flow}" has no input "${k}"`,
+          `${path}/inputs/${esc(k)}`,
+          qid,
+        );
+      }
+    }
+    for (const [k, v] of Object.entries(declared)) {
+      if (v.required === true && v.default === undefined) {
+        if (!(k in (n.inputs ?? {}))) {
+          err(
+            "FLOW_SUBFLOW_INPUT_MISSING",
+            `Sub-flow "${n.flow}" needs input "${k}"`,
+            `${path}/inputs`,
+            qid,
+          );
+        }
+      }
+    }
+    for (const [callerVar, out] of Object.entries(n.outputs ?? {})) {
+      const op = `${path}/outputs/${esc(callerVar)}`;
+      if (!(callee.outputs ?? []).includes(out)) {
+        err(
+          "FLOW_SUBFLOW_OUTPUT_UNKNOWN",
+          `Sub-flow "${n.flow}" has no output "${out}"`,
+          op,
+          qid,
+        );
+      } else if (declType(sc, callerVar) === undefined) {
+        err(
+          "FLOW_SUBFLOW_OUTPUT_UNKNOWN",
+          `Variable "${callerVar}" is not declared in the calling flow`,
+          op,
+          qid,
+        );
+      }
+    }
+  };
+
+  const checkScope = (sc: Scope): void => {
+    const { base, nodes } = sc;
+    const qid = (id: string): string => qidOf(sc, id);
+    const byId = new Map<string, number>();
+    nodes.forEach((n, i) => {
+      if (byId.has(n.id)) {
+        err(
+          "FLOW_DUPLICATE_ID",
+          `Duplicate node id "${n.id}"`,
+          `${base}/nodes/${i}/id`,
+          qid(n.id),
+        );
+      } else byId.set(n.id, i);
+      entries.push({ n, sc, path: `${base}/nodes/${i}`, qid: qid(n.id) });
+    });
+    if (!byId.has(sc.start)) {
+      err(
+        "FLOW_START_MISSING",
+        `Start node "${sc.start}" does not exist`,
+        `${base}/start`,
       );
     }
-    const ids = new Set<string>();
-    n.paths.forEach((p, j) => {
-      const pp = `/nodes/${i}/paths/${j}`;
-      if (p.examples.length === 0) {
-        err(
-          "FLOW_ROUTE_NO_EXAMPLES",
-          `Path "${p.id}" needs at least one example`,
-          `${pp}/examples`,
-          n.id,
-        );
-      }
-      if (p.id === "none" || ids.has(p.id)) {
-        err(
-          "FLOW_DUPLICATE_PATH",
-          p.id === "none"
-            ? 'Path id "none" is reserved'
-            : `Duplicate path id "${p.id}"`,
-          `${pp}/id`,
-          n.id,
-        );
-      }
-      ids.add(p.id);
-    });
-  });
 
-  // variables
-  const written = new Set<string>(Object.keys(flow.variables ?? {}));
-  for (const n of nodes) {
-    if (n.type === "set") for (const k of Object.keys(n.assign)) written.add(k);
-    if (n.type === "http") {
-      for (const k of Object.keys(n.map ?? {})) written.add(k);
-      written.add(`${n.id}.status`);
-    }
-    if (n.type === "mcp") {
-      for (const k of Object.keys(n.map ?? {})) written.add(k);
-      written.add(`${n.id}.result`);
-    }
-    if (n.type === "llm" && n.saveAs) written.add(n.saveAs);
-  }
-  const known = (name: string): boolean => {
-    if (BUILTINS.has(name) || written.has(name)) return true;
-    const dot = name.indexOf(".");
-    if (dot > 0) {
-      const head = name.slice(0, dot);
-      const tail = name.slice(dot + 1);
-      if (head === "route")
-        return nodes.some((n) => n.type === "route" && n.id === tail);
-      if (head === "error") return byId.has(tail);
-    }
-    const parts = name.split(".");
-    for (let k = parts.length - 1; k >= 1; k--) {
-      if (written.has(parts.slice(0, k).join("."))) return true;
-    }
-    return false;
-  };
-  nodes.forEach((n, i) => {
-    templatesOf(n, i, (path, s) => {
-      for (const v of templateVars(parseTemplate(s))) {
-        if (!known(v)) {
+    // targets and graph
+    const adj: number[][] = nodes.map(() => []);
+    nodes.forEach((n, i) => {
+      for (const t of targetsOf(n, `${base}/nodes/${i}`)) {
+        const to = byId.get(t.target);
+        if (to === undefined) {
           err(
-            "FLOW_UNKNOWN_VARIABLE",
-            `Variable "${v}" is not defined`,
-            path,
+            "FLOW_UNKNOWN_TARGET",
+            `Node "${t.target}" does not exist`,
+            t.path,
+            qid(n.id),
+          );
+        } else adj[i]!.push(to);
+      }
+    });
+    // scope-wide error handler: unknown id, missing target, reachability
+    const scopeOnError = sc.onError;
+    const scopeOnErrorIdx =
+      typeof scopeOnError === "string" ? byId.get(scopeOnError) : undefined;
+    if (typeof scopeOnError === "string" && scopeOnErrorIdx === undefined) {
+      err(
+        "FLOW_UNKNOWN_TARGET",
+        `Node "${scopeOnError}" does not exist`,
+        `${base}/onError`,
+      );
+    }
+    nodes.forEach((n, i) => {
+      if (!errorCapable.has(n.type)) return;
+      const own = (n as { onError?: string }).onError;
+      if (own !== undefined) return;
+      const mainCall = n.type === "subflow" || n.type === "loop";
+      if (sc.name === undefined && !mainCall) {
+        if (scopeOnError === undefined && flow.errorSubflow === undefined) {
+          err(
+            "FLOW_MISSING_ERROR_TARGET",
+            "Set an error target on this node or a flow-wide error handler.",
+            `${base}/nodes/${i}/onError`,
             n.id,
           );
         }
+      } else if (
+        sc.name === undefined &&
+        scopeOnError === undefined &&
+        flow.errorSubflow === undefined
+      ) {
+        issue(
+          warnings,
+          "FLOW_ERROR_UNHANDLED",
+          "An error in this call has no handler and ends the session.",
+          `${base}/nodes/${i}/onError`,
+          n.id,
+        );
+      }
+      if (scopeOnErrorIdx !== undefined) adj[i]!.push(scopeOnErrorIdx);
+    });
+    // regex rules
+    nodes.forEach((n, i) => {
+      const np = `${base}/nodes/${i}`;
+      if (n.type === "condition") checkRules(n.rules, `${np}/rules`, qid(n.id));
+      if (n.type === "loop" && n.until)
+        checkRules(n.until, `${np}/until`, qid(n.id));
+      if (n.type === "decision") {
+        const seenIds = new Set<string>();
+        n.branches.forEach((b, j) => {
+          checkRules(b.rules, `${np}/branches/${j}/rules`, qid(n.id));
+          if (seenIds.has(b.id)) {
+            err(
+              "FLOW_DUPLICATE_BRANCH_ID",
+              `Branch id "${b.id}" is used twice in this decision`,
+              `${np}/branches/${j}/id`,
+              qid(n.id),
+            );
+          }
+          if (b.id === "default") {
+            err(
+              "FLOW_RESERVED_BRANCH_ID",
+              'Branch id "default" is reserved for the default path.',
+              `${np}/branches/${j}/id`,
+              qid(n.id),
+            );
+          }
+          seenIds.add(b.id);
+        });
       }
     });
-  });
+    const startIdx = byId.get(sc.start);
+    if (startIdx !== undefined) {
+      const seen = new Array<boolean>(nodes.length).fill(false);
+      const queue = [startIdx];
+      seen[startIdx] = true;
+      while (queue.length > 0) {
+        for (const w of adj[queue.shift()!]!) {
+          if (!seen[w]) {
+            seen[w] = true;
+            queue.push(w);
+          }
+        }
+      }
+      nodes.forEach((n, i) => {
+        if (!seen[i]) {
+          err(
+            "FLOW_UNREACHABLE",
+            `Node "${n.id}" cannot be reached from start`,
+            `${base}/nodes/${i}`,
+            qid(n.id),
+          );
+        }
+      });
+    }
+    for (const comp of sccs(adj)) {
+      const cyclic = comp.length > 1 || adj[comp[0]!]!.includes(comp[0]!);
+      if (!cyclic) continue;
+      if (
+        comp.some(
+          (i) => nodes[i]!.type === "listen" || nodes[i]!.type === "wait",
+        )
+      )
+        continue;
+      const first = Math.min(...comp);
+      err(
+        "FLOW_BUSY_LOOP",
+        `Nodes ${comp.map((i) => `"${nodes[i]!.id}"`).join(", ")} loop without a listen or wait node`,
+        `${base}/nodes/${first}`,
+        qid(nodes[first]!.id),
+      );
+    }
+
+    // routes
+    nodes.forEach((n, i) => {
+      if (n.type !== "route") return;
+      const np = `${base}/nodes/${i}`;
+      if (n.paths.length === 0) {
+        err(
+          "FLOW_ROUTE_NO_PATHS",
+          "Route needs at least one path",
+          `${np}/paths`,
+          qid(n.id),
+        );
+      }
+      const ids = new Set<string>();
+      n.paths.forEach((p, j) => {
+        const pp = `${np}/paths/${j}`;
+        if (p.examples.length === 0) {
+          err(
+            "FLOW_ROUTE_NO_EXAMPLES",
+            `Path "${p.id}" needs at least one example`,
+            `${pp}/examples`,
+            qid(n.id),
+          );
+        }
+        if (p.id === "none" || ids.has(p.id)) {
+          err(
+            "FLOW_DUPLICATE_PATH",
+            p.id === "none"
+              ? 'Path id "none" is reserved'
+              : `Duplicate path id "${p.id}"`,
+            `${pp}/id`,
+            qid(n.id),
+          );
+        }
+        ids.add(p.id);
+      });
+    });
+
+    // variables
+    const written = writtenOf(sc);
+    const known = (name: string): boolean => {
+      if (BUILTINS.has(name) || written.has(name)) return true;
+      const dot = name.indexOf(".");
+      if (dot > 0) {
+        const head = name.slice(0, dot);
+        const tail = name.slice(dot + 1);
+        if (head === "route")
+          return nodes.some((n) => n.type === "route" && n.id === tail);
+        if (head === "error") return byId.has(tail);
+      }
+      const parts = name.split(".");
+      for (let k = parts.length - 1; k >= 1; k--) {
+        if (written.has(parts.slice(0, k).join("."))) return true;
+      }
+      return false;
+    };
+    nodes.forEach((n, i) => {
+      templatesOf(n, `${base}/nodes/${i}`, (path, s) => {
+        for (const v of templateVars(parseTemplate(s))) {
+          if (!known(v)) {
+            err(
+              "FLOW_UNKNOWN_VARIABLE",
+              `Variable "${v}" is not defined`,
+              path,
+              qid(n.id),
+            );
+          }
+        }
+      });
+    });
+  };
+  for (const sc of scopes) checkScope(sc);
+
+  // sub-flows: shape, calls, graph
+  for (const sc of scopes) {
+    if (sc.sub === undefined) continue;
+    if (sc.sub.shareVariables === true) {
+      for (const key of ["inputs", "variables", "outputs"] as const) {
+        if (sc.sub[key] !== undefined) {
+          err(
+            "FLOW_SUBFLOW_SHARED_FIELDS",
+            `Shared sub-flow "${sc.name}" uses the caller's variables; remove ${key}`,
+            `${sc.base}/${key}`,
+          );
+        }
+      }
+    }
+  }
+  for (const e of entries) {
+    if (e.n.type === "exit" && e.sc.name === undefined) {
+      err(
+        "FLOW_EXIT_IN_MAIN",
+        "Exit returns to a caller; the main flow has none. Use End call.",
+        e.path,
+        e.qid,
+      );
+    }
+    if (e.n.type === "subflow" || e.n.type === "loop") checkCall(e, e.n);
+  }
+  const ix = new Map(subNames.map((n, i) => [n, i]));
+  const callAdj: number[][] = subNames.map(() => []);
+  for (const c of calls) {
+    if (c.from.name === undefined) continue;
+    const to = ix.get(c.to);
+    if (to !== undefined) callAdj[ix.get(c.from.name)!]!.push(to);
+  }
+  for (const comp of sccs(callAdj)) {
+    if (comp.length === 1 && !callAdj[comp[0]!]!.includes(comp[0]!)) continue;
+    const name = subNames[Math.min(...comp)]!;
+    err(
+      "FLOW_SUBFLOW_CYCLE",
+      `Sub-flows ${comp.map((i) => `"${subNames[i]}"`).join(", ")} call each other in a cycle. Use a loop node to repeat.`,
+      `/subflows/${esc(name)}`,
+    );
+  }
+  const errSub =
+    flow.errorSubflow !== undefined ? subs[flow.errorSubflow] : undefined;
+  if (flow.errorSubflow !== undefined) {
+    if (!errSub) {
+      err(
+        "FLOW_SUBFLOW_UNKNOWN",
+        `Sub-flow "${flow.errorSubflow}" does not exist`,
+        "/errorSubflow",
+      );
+    } else {
+      for (const e of entries) {
+        if (e.sc.name === flow.errorSubflow && e.n.type === "exit") {
+          err(
+            "FLOW_ERROR_SUBFLOW_EXIT",
+            "The error-handler sub-flow must finish with End call, not Return",
+            e.path,
+            e.qid,
+          );
+        }
+      }
+      for (const [k, v] of Object.entries(errSub.inputs ?? {})) {
+        if (v.required === true && v.default === undefined) {
+          err(
+            "FLOW_ERROR_SUBFLOW_INPUTS",
+            `The error-handler sub-flow cannot have a required input without a default ("${k}")`,
+            "/errorSubflow",
+          );
+        }
+      }
+    }
+  }
+  // unused sub-flows
+  const used = new Set<string>();
+  const queue: string[] = [];
+  const use = (n: string): void => {
+    if (n in subs && !used.has(n)) {
+      used.add(n);
+      queue.push(n);
+    }
+  };
+  for (const c of calls) if (c.from.name === undefined) use(c.to);
+  if (flow.errorSubflow !== undefined) use(flow.errorSubflow);
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    for (const c of calls) if (c.from.name === cur) use(c.to);
+  }
+  for (const name of subNames) {
+    if (!used.has(name)) {
+      issue(
+        warnings,
+        "FLOW_SUBFLOW_UNUSED",
+        `Sub-flow "${name}" is never called`,
+        `/subflows/${esc(name)}`,
+      );
+    }
+  }
 
   // URLs
-  nodes.forEach((n, i) => {
-    if (n.type !== "http") return;
-    const p = urlProblem(n.url);
-    if (p) err(p.code, p.message, `/nodes/${i}/url`, n.id);
-  });
+  for (const e of entries) {
+    if (e.n.type !== "http") continue;
+    const p = urlProblem(e.n.url);
+    if (p) err(p.code, p.message, `${e.path}/url`, e.qid);
+  }
   (flow.tools?.toolSources ?? []).forEach((s, i) => {
     if (s.kind !== "mcp") return;
     const p = urlProblem(s.url);
@@ -648,22 +976,22 @@ export function validateFlow(
       refs.push({ name: s.auth.secret, path });
     }
   });
-  nodes.forEach((n, i) => {
-    if (n.type !== "http") return;
-    for (const [h, v] of Object.entries(n.headers ?? {})) {
+  for (const e of entries) {
+    if (e.n.type !== "http") continue;
+    for (const [h, v] of Object.entries(e.n.headers ?? {})) {
       if (typeof v === "string") continue;
-      const path = `/nodes/${i}/headers/${esc(h)}/secret`;
+      const path = `${e.path}/headers/${esc(h)}/secret`;
       if (!declared.has(v.secret)) {
         err(
           "FLOW_SECRET_UNDECLARED",
           `Secret "${v.secret}" is not listed in secrets`,
           path,
-          n.id,
+          e.qid,
         );
       }
       refs.push({ name: v.secret, path });
     }
-  });
+  }
   for (const r of refs) {
     if (!r.name.startsWith("AGENT_")) {
       err(
@@ -699,8 +1027,8 @@ export function validateFlow(
       }
     }
   }
-  nodes.forEach((n, i) => {
-    if (n.type !== "route" && n.type !== "llm") return;
+  for (const { n, path, qid } of entries) {
+    if (n.type !== "route" && n.type !== "llm") continue;
     const name = n.model ?? (n.type === "route" ? "classifier" : "default");
     // A route without its own model falls back to the flow's default model.
     const resolves =
@@ -710,34 +1038,34 @@ export function validateFlow(
       err(
         "FLOW_MODEL_UNKNOWN",
         `Model "${name}" is not defined in models`,
-        `/nodes/${i}/model`,
-        n.id,
+        `${path}/model`,
+        qid,
       );
     }
-  });
+  }
 
   // MCP sources and tools
   const mcpNames = new Set<string>();
   for (const s of flow.tools?.toolSources ?? [])
     if (s.kind === "mcp") mcpNames.add(s.name);
   const toolNames = ctx?.toolNames ? new Set(ctx.toolNames) : undefined;
-  nodes.forEach((n, i) => {
+  for (const { n, path, qid } of entries) {
     if (n.type === "mcp") {
       if (n.source === "service") {
         if (ctx?.hasService === false) {
           err(
             "FLOW_SERVICE_MISSING",
             "This project has no service tool source",
-            `/nodes/${i}/source`,
-            n.id,
+            `${path}/source`,
+            qid,
           );
         }
       } else if (!mcpNames.has(n.source)) {
         err(
           "FLOW_MCP_SOURCE_UNKNOWN",
           `MCP source "${n.source}" is not defined in tools.toolSources`,
-          `/nodes/${i}/source`,
-          n.id,
+          `${path}/source`,
+          qid,
         );
       }
       if (toolNames && !toolNames.has(n.tool)) {
@@ -745,8 +1073,8 @@ export function validateFlow(
           warnings,
           "FLOW_TOOL_UNKNOWN",
           `Tool "${n.tool}" was not found`,
-          `/nodes/${i}/tool`,
-          n.id,
+          `${path}/tool`,
+          qid,
         );
       }
     }
@@ -757,13 +1085,13 @@ export function validateFlow(
             warnings,
             "FLOW_TOOL_UNKNOWN",
             `Tool "${t}" was not found`,
-            `/nodes/${i}/tools/${j}`,
-            n.id,
+            `${path}/tools/${j}`,
+            qid,
           );
         }
       });
     }
-  });
+  }
 
   return finish();
 }

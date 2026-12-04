@@ -70,7 +70,7 @@ export type CompiledHeader =
 
 export type CompiledNode = CompiledNodeBody & {
   /** Name of the sub-flow that holds the node; `id` is then `<flow>/<id>`. */
-  flow?: string;
+  scope?: string;
 };
 
 type CompiledNodeBody =
@@ -432,7 +432,7 @@ export function compileFlow(flow: FlowDocument): CompiledFlow {
       const c = compileNode(n, scope);
       return scope === undefined
         ? c
-        : { ...c, id: `${scope}/${n.id}`, flow: scope };
+        : { ...c, id: `${scope}/${n.id}`, scope };
     });
 
   const subflows: Record<string, CompiledSubflow> = {};

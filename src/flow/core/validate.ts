@@ -1043,6 +1043,23 @@ export function validateFlow(
     }
   }
 
+  // Main flow and shared sub-flows write the same root keys (error.<id>,
+  // <id>.status, <id>.result, route.<id>), so those node ids must not clash.
+  const rootIds = new Map<string, string>();
+  for (const e of entries) {
+    if (e.sc.sub !== undefined && e.sc.sub.shareVariables !== true) continue;
+    if (!["http", "mcp", "route", "llm"].includes(e.n.type)) continue;
+    const first = rootIds.get(e.n.id);
+    if (first === undefined) rootIds.set(e.n.id, e.qid);
+    else
+      err(
+        "FLOW_SUBFLOW_ID_CLASH",
+        `Node id "${e.n.id}" is also used by "${first}", and both write the same variables; rename one`,
+        `${e.path}/id`,
+        e.qid,
+      );
+  }
+
   // URLs
   for (const e of entries) {
     if (e.n.type !== "http") continue;

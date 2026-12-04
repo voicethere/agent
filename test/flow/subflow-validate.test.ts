@@ -614,3 +614,50 @@ describe("sub-flow validation", () => {
     expect(validateFlow(f).errors).toEqual([]);
   });
 });
+
+describe("FLOW_SUBFLOW_ID_CLASH", () => {
+  const httpNode = (id: string, next = "back"): any => ({
+    id,
+    type: "http",
+    method: "GET",
+    url: "https://api.example.com/x",
+    next,
+    onError: next,
+  });
+  const withMainHttp = (): any => {
+    const f = subFlow();
+    f.nodes.splice(1, 0, { ...httpNode("fetch", "collect") });
+    f.nodes[0].next = "fetch";
+    return f;
+  };
+
+  it("a shared sub-flow reusing a main id is an error at its node", () => {
+    const f = withMainHttp();
+    f.subflows.common.nodes.splice(0, 1, httpNode("fetch"));
+    f.subflows.common.start = "fetch";
+    const r = validateFlow(f);
+    const hit = r.errors.find((e) => e.code === "FLOW_SUBFLOW_ID_CLASH");
+    expect(hit?.nodeId).toBe("common/fetch");
+    expect(hit?.path).toBe("/subflows/common/nodes/0/id");
+  });
+
+  it("an isolated sub-flow may reuse a main id", () => {
+    const f = withMainHttp();
+    f.subflows.collectAddress.nodes.splice(1, 0, httpNode("fetch", "keep"));
+    f.subflows.collectAddress.nodes[0].next = "fetch";
+    const r = validateFlow(f);
+    expect(r.errors).toEqual([]);
+  });
+
+  it("two shared sub-flows with the same id is an error", () => {
+    const f = subFlow();
+    f.subflows.common.nodes.splice(0, 1, httpNode("dup"));
+    f.subflows.common.start = "dup";
+    f.subflows.step.nodes.splice(0, 1, httpNode("dup"));
+    f.subflows.step.start = "dup";
+    const r = validateFlow(f);
+    expect(
+      r.errors.filter((e) => e.code === "FLOW_SUBFLOW_ID_CLASH").length,
+    ).toBe(1);
+  });
+});

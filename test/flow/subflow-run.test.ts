@@ -400,3 +400,113 @@ describe("loop", () => {
     expect(lp.at(-1)?.error).toBe("HTTP_NETWORK");
   });
 });
+
+describe("scope fixes", () => {
+  it("nested isolated call inside a shared sub-flow keeps its own scope", async () => {
+    const d = doc(
+      {
+        variables: { z: { type: "string" } },
+        subflows: {
+          A: {
+            start: "cb",
+            shareVariables: true,
+            nodes: [
+              {
+                id: "cb",
+                type: "subflow",
+                flow: "B",
+                outputs: { z: "r" },
+                next: "ea",
+              },
+              { id: "ea", type: "exit" },
+            ],
+          },
+          B: {
+            start: "sb",
+            variables: { r: { type: "string" }, z: { type: "string" } },
+            outputs: ["r"],
+            nodes: [
+              {
+                id: "sb",
+                type: "set",
+                assign: { z: "LEAK", r: "fromB" },
+                next: "eb",
+              },
+              { id: "eb", type: "exit" },
+            ],
+          },
+        },
+      },
+      [
+        { id: "callA", type: "subflow", flow: "A", next: "fin" },
+        { id: "fin", type: "end", reason: "done" },
+      ],
+    );
+    const { h, s } = await run(d);
+    expect(s.variables["z"]).toBe("fromB");
+    expect("r" in s.variables).toBe(false);
+    expect(
+      h.traces
+        .filter((e) => e.nodeId === "callA")
+        .every((e) => e.flow === undefined),
+    ).toBe(true);
+  });
+
+  it("caller error.<id> is not visible in an isolated frame", async () => {
+    const http500 = (id: string): any => ({
+      id,
+      type: "http",
+      method: "GET",
+      url: "https://api.example.com/x",
+      next: "call",
+      onError: "call",
+    });
+    const d = doc(
+      {
+        subflows: {
+          sub: {
+            start: "fetch",
+            nodes: [
+              {
+                id: "fetch",
+                type: "http",
+                method: "GET",
+                url: "https://api.example.com/y",
+                next: "say",
+                onError: "say",
+              },
+              {
+                id: "say",
+                type: "speak",
+                text: "[{{error.fetch}}]",
+                next: "back",
+              },
+              { id: "back", type: "exit" },
+            ],
+          },
+        },
+      },
+      [
+        http500("fetch"),
+        { id: "call", type: "subflow", flow: "sub", next: "fin" },
+        { id: "fin", type: "end", reason: "done" },
+      ],
+    );
+    const h = makeHarness();
+    h.effects.http = (req: any) =>
+      Promise.resolve(
+        req.url.endsWith("/x")
+          ? { status: 500, body: {} }
+          : { status: 200, body: {} },
+      );
+    const v = validateFlow(d, {} as any);
+    expect(v.errors ?? []).toEqual([]);
+    const s = new FlowSession(compileFlow(d), h.effects, {
+      sessionId: "s1",
+      channel: "voice",
+    });
+    await s.start();
+    await flush();
+    expect(h.speaks.map((x) => x.text)).toEqual(["[]"]);
+  });
+});

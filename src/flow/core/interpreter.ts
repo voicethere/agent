@@ -63,7 +63,7 @@ interface Frame {
   loop?: { index: number; count: number };
 }
 
-const ROOT_PREFIXES = ["last.", "session.", "error.", "lastError."];
+const ROOT_PREFIXES = ["last.", "session.", "lastError."];
 
 export class FlowSession {
   private readonly compiled: CompiledFlow;
@@ -216,9 +216,9 @@ export class FlowSession {
 
   /** Node id without the sub-flow prefix (used in variable names). */
   private bare(node: CompiledNode): string {
-    return node.flow === undefined
+    return node.scope === undefined
       ? node.id
-      : node.id.slice(node.flow.length + 1);
+      : node.id.slice(node.scope.length + 1);
   }
 
   private render(parts: TemplatePart[]): string {
@@ -237,7 +237,7 @@ export class FlowSession {
       nodeId: node.id,
       type: node.type,
       phase,
-      ...(node.flow !== undefined ? { flow: node.flow } : {}),
+      ...(node.scope !== undefined ? { flow: node.scope } : {}),
       ...extra,
     };
     if (phase === "exit" && this.opts.includeValuesInTrace)

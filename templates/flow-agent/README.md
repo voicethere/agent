@@ -18,6 +18,8 @@ To use another provider, change `provider`, `model` and `apiKeySecret` in the `m
 
 ## Test it locally
 
+Run these commands from the `flow-agent/` folder, where `voicethere.flow.json` lives. From the project root, pass the file instead: `npx @voicethere/agent flow validate flow-agent/voicethere.flow.json`.
+
 Check the flow file:
 
 ```bash

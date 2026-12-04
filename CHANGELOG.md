@@ -6,6 +6,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+## [0.41.0] - 2026-12-04
+
 ### Added
 
 - `@voicethere/agent/flow/testing`: `createFlowTestRun` runs a flow through the real engine on text, with mock cases, inline overrides, a virtual clock and `silence()` for the listen no-input path. A run exposes `replies`, `path`, `vars`, `ended`, `errors` and `trace`.

@@ -15,6 +15,10 @@ export interface FlowTraceEvent {
   /** Present only with includeValuesInTrace. */
   vars?: Record<string, unknown>;
   error?: string;
+  /** Non-fatal condition (e.g. `FLOW_LOOP_CAPPED`). */
+  warning?: string;
+  /** Sub-flow that holds the node; `nodeId` is then `<flow>/<id>`. */
+  flow?: string;
   /** seq of the parent event (tool calls inside an llm node). */
   parent?: number;
   tool?: string;

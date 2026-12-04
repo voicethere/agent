@@ -49,6 +49,14 @@ function kindOf(node: FlowNode): MockKind | undefined {
     : undefined;
 }
 
+/** Every node with its mock key: bare id in the main flow, `<sub>/<id>` in a sub-flow. */
+export function flowNodesQualified(flow: FlowDocument): [string, FlowNode][] {
+  const out: [string, FlowNode][] = flow.nodes.map((n) => [n.id, n]);
+  for (const [name, sf] of Object.entries(flow.subflows ?? {}))
+    for (const n of sf.nodes) out.push([`${name}/${n.id}`, n]);
+  return out;
+}
+
 /** Checks a parsed `voicethere.flow.mocks.json` against its flow. */
 export function validateMocks(
   input: unknown,
@@ -70,7 +78,7 @@ export function validateMocks(
     return { ok: false, errors };
   }
   const byId = new Map<string, FlowNode>();
-  for (const n of flow.nodes) byId.set(n.id, n);
+  for (const [id, n] of flowNodesQualified(flow)) byId.set(id, n);
 
   for (const [nodeId, cases] of Object.entries(nodesIn)) {
     const base = `/nodes/${nodeId.replace(/~/g, "~0").replace(/\//g, "~1")}`;

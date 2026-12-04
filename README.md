@@ -750,7 +750,7 @@ When a node fails, the flow looks for a handler in this order and uses the first
 5. The top-level `errorSubflow`.
 6. Otherwise the call ends with the reason `flow_error`.
 
-Set `errorSubflow` to the name of a sub-flow that handles any failure nothing else caught, for example to apologize and end the call. It runs with `lastError.code` (the error code) and `lastError.node` (the id of the failing node) set in the root variables. A variable you declare with the name `lastError` is rejected with `FLOW_VARIABLE_RESERVED`. The handler sub-flow must finish with an `end` node. An `exit` node in it is `FLOW_ERROR_SUBFLOW_EXIT`, and a required input without a default is `FLOW_ERROR_SUBFLOW_INPUTS`. If the handler itself fails and nothing inside it catches the error, the call ends with `flow_error`. It does not run a second time.
+Set `errorSubflow` to the name of a sub-flow that handles any failure nothing else caught, for example to apologize and end the call. It runs with `lastError.code` (the error code) and `lastError.node` (the id of the failing node, qualified as `<sub-flow>/<node id>` when the node is inside a sub-flow) set in the root variables. A variable you declare with the name `lastError` is rejected with `FLOW_VARIABLE_RESERVED`. The handler sub-flow must finish with an `end` node. An `exit` node in it is `FLOW_ERROR_SUBFLOW_EXIT`, and a required input without a default is `FLOW_ERROR_SUBFLOW_INPUTS`. If the handler itself fails and nothing inside it catches the error, the call ends with `flow_error`. It does not run a second time.
 
 A main-flow node that has an error path no longer needs its own `onError` when the flow sets `onError` or `errorSubflow`. A `subflow` or `loop` node in the main flow with none of the three gets the warning `FLOW_ERROR_UNHANDLED`. Inside a sub-flow an unhandled error is always valid, because it leaves to the caller.
 
@@ -758,7 +758,7 @@ A main-flow node that has an error path no longer needs its own `onError` when t
 
 A node inside a sub-flow is named `<sub-flow>/<node id>` everywhere that identifies a node: the trace `nodeId`, the `flow_step` log and the keys of `voicethere.flow.mocks.json`. Main-flow ids stay as they are. A trace event for a sub-flow node also carries `flow` with the sub-flow name. The exit of a `subflow` node reports the first node of the sub-flow as `edge`, and a `loop` node reports `pass:<n>`. A call that fails and leaves the sub-flow reports the error code on the call node's exit.
 
-Mock cases for a node in a sub-flow must use the qualified key, and mock validation rejects an unqualified one. `flow mock generate` writes qualified keys.
+Mock cases for a node in a sub-flow must use the qualified key. An unqualified key applies to the main-flow node with that id, or fails validation with `MOCK_UNKNOWN_NODE` when there is none. `flow mock generate` writes qualified keys.
 
 #### Complete example
 

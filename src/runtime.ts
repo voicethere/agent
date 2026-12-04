@@ -210,6 +210,8 @@ export interface WebhookContext {
 }
 
 export interface AgentHandlers {
+  /** Set by `createFlowAgent` only: the `session_start_ack` then carries `flow: true`. */
+  flow?: true;
   /**
    * Runs once when the child registers handlers — before any session IPC is handled.
    * Use for process-wide setup (e.g. connect `ioredis` via `process.env.AGENT_REDIS_URL`).
@@ -1744,6 +1746,7 @@ async function handleParentMessage(
       sendParentMessage({
         type: "session_start_ack",
         sessionId: message.sessionId,
+        ...(handlers.flow ? { flow: true as const } : {}),
       });
       break;
     case "user_identified": {
@@ -3716,6 +3719,24 @@ export function recordReply(
     ...(o?.turnId ? { turnId: o.turnId } : {}),
   });
   return true;
+}
+
+/**
+ * Report one flow node error to the runner (typed IPC, not an agent log line).
+ * Used by the flow effects; codes only.
+ */
+export function reportFlowError(
+  sessionId: string,
+  e: { nodeId: string; flow?: string; code: string; handled: boolean },
+): void {
+  sendParentMessage({
+    type: "flow_error",
+    sessionId,
+    nodeId: e.nodeId,
+    ...(e.flow !== undefined ? { flow: e.flow } : {}),
+    code: e.code,
+    handled: e.handled,
+  });
 }
 
 /** Send a JSON payload to the browser peer via the runner parent. */

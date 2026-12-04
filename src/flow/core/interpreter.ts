@@ -395,23 +395,34 @@ export class FlowSession {
    * call node has an error target, then try the error-handler sub-flow, then
    * end the session.
    */
-  private unwind(code: string): void {
+  private unwind(code: string, nodeId: string, flowName?: string): void {
+    const report = (handled: boolean): void =>
+      this.fx.flowError?.({
+        nodeId,
+        ...(flowName !== undefined ? { flow: flowName } : {}),
+        code,
+        handled,
+      });
     for (;;) {
       const fr = this.frames.at(-1);
       if (!fr) break;
       if (fr.isErrorHandler) {
+        report(false);
         this.endWith("flow_error");
         return;
       }
       this.frames.pop();
       this.emit(this.compiled.nodes[fr.callNode]!, "exit", { error: code });
       if (fr.onError !== undefined) {
+        // A call node's own onError handles it; its scope default does not.
+        report(!this.compiled.defaultedError.has(fr.callNode));
         this.nodeIndex = fr.onError;
         return;
       }
     }
     const name = this.compiled.errorSubflow;
     const sf = name === undefined ? undefined : this.compiled.subflows[name];
+    report(false);
     if (name === undefined || !sf) {
       this.endWith("flow_error");
       return;
@@ -540,11 +551,17 @@ export class FlowSession {
           "onError" in node &&
           node.onError !== undefined
         ) {
+          this.fx.flowError?.({
+            nodeId: node.id,
+            ...(node.scope !== undefined ? { flow: node.scope } : {}),
+            code,
+            handled: !this.compiled.defaultedError.has(index),
+          });
           done(node.onError, { error: code, ...extra });
           return;
         }
         done(undefined, { error: code, ...extra });
-        this.unwind(code);
+        this.unwind(code, node.id, node.scope);
       };
 
       switch (node.type) {

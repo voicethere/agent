@@ -144,6 +144,7 @@ export function createFlowAgent(opts: CreateFlowAgentOptions): AgentHandlers {
   }
 
   return {
+    flow: true,
     onAgentStart() {
       if (!opts.provider && !opts.effectsFactory && !mocks) {
         // Fail the deploy load check early, not on the first caller turn.

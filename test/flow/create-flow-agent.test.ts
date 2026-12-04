@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { recordReply } from "../../src/index.js";
+import { createNodeEffects } from "../../src/flow/effects-node.js";
 import { createFlowAgent } from "../../src/flow/create-flow-agent.js";
 import { openai } from "../../src/llm/openai.js";
 import {
@@ -125,6 +126,50 @@ describe("createFlowAgent", () => {
       status: "played",
       playedMs: 100,
     });
+
+  it("the session_start_ack of a flow agent carries flow: true", async () => {
+    boot();
+    await vi.waitFor(() => expect(sent("session_start_ack")).toHaveLength(1));
+    expect(sent("session_start_ack")[0]).toMatchObject({
+      sessionId: SESSION,
+      flow: true,
+    });
+  });
+
+  it("the session_start_ack of a non-flow agent has no flow field", async () => {
+    defineAgent({});
+    capture.emit({
+      type: "session_start",
+      sessionId: SESSION,
+      env: { SESSION_ID: SESSION },
+    });
+    await vi.waitFor(() => expect(sent("session_start_ack")).toHaveLength(1));
+    expect(sent("session_start_ack")[0]).not.toHaveProperty("flow");
+  });
+
+  it("flow effects send a typed flow_error IPC message with codes only", () => {
+    const fx = createNodeEffects({
+      sessionId: SESSION,
+      env: {},
+      providerFor: () => fakeProvider as never,
+    });
+    fx.flowError?.({
+      nodeId: "sub/call",
+      flow: "sub",
+      code: "HTTP_STATUS",
+      handled: false,
+    });
+    expect(sent("flow_error")).toEqual([
+      {
+        type: "flow_error",
+        sessionId: SESSION,
+        nodeId: "sub/call",
+        flow: "sub",
+        code: "HTTP_STATUS",
+        handled: false,
+      },
+    ]);
+  });
 
   it("package entry exports recordReply", () => {
     expect(recordReply("unknown-session", "hi")).toBe(false);

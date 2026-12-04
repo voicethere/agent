@@ -2,14 +2,43 @@
   "version": 1,
   "nodes": {
     "topic": [
-      { "name": "billing", "route": { "path": "billing" } },
-      { "name": "support", "route": { "path": "support" } }
+      {
+        "name": "billing",
+        "route": {
+          "path": "billing"
+        }
+      },
+      {
+        "name": "support",
+        "route": {
+          "path": "support"
+        }
+      }
     ],
     "supportHelp": [
       {
         "name": "answer",
         "llm": {
           "text": "Try restarting the app. If that does not help, I will send you the setup guide."
+        }
+      }
+    ],
+    "lookup": [
+      {
+        "name": "found",
+        "http": {
+          "status": 200,
+          "body": {
+            "status": "paid",
+            "amount": "49.00"
+          }
+        }
+      },
+      {
+        "name": "missing",
+        "http": {
+          "status": 404,
+          "body": {}
         }
       }
     ]

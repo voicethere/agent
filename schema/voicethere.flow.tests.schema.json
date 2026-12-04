@@ -1,0 +1,182 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "VoiceThere flow tests",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "tests"],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "const": 1
+    },
+    "tests": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "turns"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "cases": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "override": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object"
+            }
+          },
+          "vars": {
+            "type": "object"
+          },
+          "channel": {
+            "enum": ["voice", "chat"]
+          },
+          "turns": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "say": {
+                  "type": "string"
+                },
+                "silence": {
+                  "const": true
+                },
+                "language": {
+                  "type": "string"
+                },
+                "expect": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "said": {
+                      "oneOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": ["regex"],
+                          "properties": {
+                            "regex": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "visited": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "ended": {
+                      "type": "string"
+                    },
+                    "vars": {
+                      "type": "object"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["nodeId"],
+                        "properties": {
+                          "nodeId": {
+                            "type": "string"
+                          },
+                          "code": {
+                            "type": "string"
+                          },
+                          "handled": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "oneOf": [
+                {
+                  "required": ["say"]
+                },
+                {
+                  "required": ["silence"]
+                }
+              ]
+            }
+          },
+          "expect": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "said": {
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["regex"],
+                    "properties": {
+                      "regex": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              },
+              "visited": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "ended": {
+                "type": "string"
+              },
+              "vars": {
+                "type": "object"
+              },
+              "errors": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["nodeId"],
+                  "properties": {
+                    "nodeId": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "handled": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

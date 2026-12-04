@@ -24,6 +24,14 @@ function readAgentPackageVersion(): string {
   return pkg.version;
 }
 
+/** Fixed scripts win: a template script with the same name is dropped. */
+export function mergeScripts(
+  fixed: Record<string, string>,
+  templateScripts: Record<string, string> | undefined,
+): Record<string, string> {
+  return { ...templateScripts, ...fixed };
+}
+
 export function buildCustomerPackageJson(
   options: BuildCustomerPackageJsonOptions,
 ): string {
@@ -39,15 +47,21 @@ export function buildCustomerPackageJson(
     private: true,
     type: "module",
     dependencies,
-    scripts: {
-      build: `npx @voicethere/agent build --entry ${template.entry} --outfile dist/agent.js`,
-      verify: `npx @voicethere/agent verify --entry ${template.entry} --outfile dist/agent.js`,
-      "verify:start": `npx @voicethere/agent verify-start --entry ${template.entry} --outfile dist/agent.js`,
-      upload: "voicethere build upload",
-      deploy: "voicethere deploy --wait",
-      "source:push": "voicethere source push",
-      "source:pull": "voicethere source pull",
-    },
+    ...(template.devDependencies
+      ? { devDependencies: { ...template.devDependencies } }
+      : {}),
+    scripts: mergeScripts(
+      {
+        build: `npx @voicethere/agent build --entry ${template.entry} --outfile dist/agent.js`,
+        verify: `npx @voicethere/agent verify --entry ${template.entry} --outfile dist/agent.js`,
+        "verify:start": `npx @voicethere/agent verify-start --entry ${template.entry} --outfile dist/agent.js`,
+        upload: "voicethere build upload",
+        deploy: "voicethere deploy --wait",
+        "source:push": "voicethere source push",
+        "source:pull": "voicethere source pull",
+      },
+      template.scripts,
+    ),
   };
 
   return `${JSON.stringify(pkg, null, 2)}\n`;

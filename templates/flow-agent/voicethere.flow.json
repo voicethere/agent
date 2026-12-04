@@ -7,7 +7,9 @@
       "model": "anthropic/claude-haiku-5.5",
       "apiKeySecret": "AGENT_OPENROUTER_API_KEY"
     },
-    "classifier": { "use": "default" }
+    "classifier": {
+      "use": "default"
+    }
   },
   "nodes": [
     {
@@ -42,7 +44,7 @@
             "why was I charged twice",
             "billing"
           ],
-          "next": "billingReply"
+          "next": "lookup"
         },
         {
           "id": "support",
@@ -59,10 +61,34 @@
       "timeoutMs": 3000
     },
     {
+      "id": "lookup",
+      "type": "http",
+      "method": "GET",
+      "url": "https://api.example.com/invoices/latest",
+      "map": {
+        "invoiceStatus": "/status",
+        "invoiceAmount": "/amount"
+      },
+      "timeoutMs": 5000,
+      "next": "billingReply",
+      "onError": "lookupFailed"
+    },
+    {
       "id": "billingReply",
       "type": "speak",
-      "text": "Thanks. A billing specialist will follow up on your invoice by email.",
+      "text": "Thanks. Your latest invoice is {{invoiceStatus}}. A billing specialist will follow up by email.",
       "next": "end"
+    },
+    {
+      "id": "lookupFailed",
+      "type": "speak",
+      "text": "I could not look up your invoice just now. A billing specialist will follow up by email.",
+      "next": "lookupEnd"
+    },
+    {
+      "id": "lookupEnd",
+      "type": "end",
+      "reason": "lookup_failed"
     },
     {
       "id": "supportHelp",
@@ -75,6 +101,10 @@
       "next": "end",
       "onError": "reprompt"
     },
-    { "id": "end", "type": "end", "reason": "done" }
+    {
+      "id": "end",
+      "type": "end",
+      "reason": "done"
+    }
   ]
 }

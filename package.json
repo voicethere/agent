@@ -1,6 +1,6 @@
 {
   "name": "@voicethere/agent",
-  "version": "0.40.0",
+  "version": "0.41.0",
   "description": "VoiceThere customer agent SDK — IPC types and runtime helpers for sandboxed child bundles",
   "type": "module",
   "exports": {
@@ -57,6 +57,29 @@
       "import": "./dist/flow/core/index.js",
       "require": "./dist/flow/core/index.js",
       "default": "./dist/flow/core/index.js"
+    },
+    "./flow/testing": {
+      "types": "./dist/flow/testing/index.d.ts",
+      "import": "./dist/flow/testing/index.js",
+      "require": "./dist/flow/testing/index.js",
+      "default": "./dist/flow/testing/index.js"
+    },
+    "./flow/testing/node": {
+      "types": "./dist/flow/testing/node.d.ts",
+      "import": "./dist/flow/testing/node.js",
+      "require": "./dist/flow/testing/node.js",
+      "default": "./dist/flow/testing/node.js"
+    },
+    "./flow/testing/jest": {
+      "types": "./dist/flow/testing/jest.d.ts",
+      "import": "./dist/flow/testing/jest.js",
+      "require": "./dist/flow/testing/jest.js",
+      "default": "./dist/flow/testing/jest.js"
+    },
+    "./flow/tests-schema.json": {
+      "import": "./schema/voicethere.flow.tests.schema.json",
+      "require": "./schema/voicethere.flow.tests.schema.json",
+      "default": "./schema/voicethere.flow.tests.schema.json"
     },
     "./llm/schema.json": {
       "import": "./schema/voicethere.llm.schema.json",
@@ -199,8 +222,11 @@
     "@node-webrtc-rust/sdk": "0.9.9",
     "@node-webrtc-rust/signaling": "0.9.9",
     "@types/node": "22.20.1",
+    "ajv": "8.20.0",
+    "expect": "29.7.0",
     "http-server": "14.1.1",
     "ioredis": "5.11.1",
+    "nock": "14.0.10",
     "openai": "7.43.0",
     "prettier": "3.9.10",
     "recheck": "4.6.2",

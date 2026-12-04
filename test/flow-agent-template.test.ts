@@ -13,6 +13,13 @@ import {
   resetAgentIpcStateForTests,
 } from "../src/runtime.js";
 import { validateFlow, validateMocks } from "../src/flow/core/index.js";
+import {
+  runFlowTests,
+  validateTestsFile,
+  type FlowTestsFile,
+} from "../src/flow/testing/index.js";
+import { loadTemplateWorkspaceSources } from "../src/templates/index.js";
+import { existsSync } from "node:fs";
 import { LLM_PROVIDERS } from "../src/llm/catalog.js";
 import { installProcessMessageCapture } from "./helpers/process-mock.js";
 
@@ -68,6 +75,43 @@ describe("flow-agent template", () => {
         providers: [openai],
       }),
     ).not.toThrow();
+  });
+
+  it("ships the test files, and every registered source file exists", () => {
+    const paths = loadTemplateWorkspaceSources("flow-agent").map((f) => f.path);
+    for (const p of [
+      "flow-agent/flow.test.ts",
+      "flow-agent/jest.config.js",
+      "flow-agent/test/fake-invoices-api.ts",
+      "flow-agent/voicethere.flow.tests.json",
+      // project-root path, not under flow-agent/
+      ".github/workflows/flow-tests.yml",
+    ]) {
+      expect(paths, p).toContain(p);
+      expect(existsSync(join(root, "templates", p)), p).toBe(true);
+    }
+  });
+
+  it("the shipped voicethere.flow.tests.json is valid and every scenario passes", async () => {
+    const file = read("voicethere.flow.tests.json");
+    const v = validateTestsFile(file);
+    expect(v.ok).toBe(true);
+    const results = await runFlowTests(
+      file as FlowTestsFile,
+      read("voicethere.flow.json"),
+      { mocks: read("voicethere.flow.mocks.json") as never },
+    );
+    expect(results.length).toBeGreaterThanOrEqual(3);
+    expect(results.filter((r) => !r.ok)).toEqual([]);
+  });
+
+  it("the CI workflow needs no secret", () => {
+    const yml = readFileSync(
+      join(root, "templates", ".github", "workflows", "flow-tests.yml"),
+      "utf8",
+    );
+    expect(yml).not.toMatch(/secrets\./);
+    expect(yml).toContain("flow test --reporter junit");
   });
 
   describe("voice session on the template mocks", () => {
@@ -139,7 +183,7 @@ describe("flow-agent template", () => {
       });
       await vi.waitFor(() => expect(speaks()).toHaveLength(2));
       expect(speaks()[1]!.text).toBe(
-        "Thanks. A billing specialist will follow up on your invoice by email.",
+        "Thanks. Your latest invoice is paid. A billing specialist will follow up by email.",
       );
     });
   });

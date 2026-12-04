@@ -11,6 +11,7 @@ import {
   loadTemplateWorkspaceSources,
   stripImageProvidedNpmDependencies,
 } from "../src/templates/index.js";
+import { mergeScripts } from "../src/templates/package-json.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = join(__dirname, "..");
@@ -88,6 +89,55 @@ describe("loadTemplateProjectWorkspace", () => {
       dependencies: Record<string, string>;
     };
     expect(parsed.dependencies.ioredis).toBeUndefined();
+  });
+});
+
+describe("template devDependencies and scripts", () => {
+  const pkgOf = (id: string) =>
+    JSON.parse(buildCustomerPackageJson({ templateId: id })) as {
+      dependencies: Record<string, string>;
+      devDependencies?: Record<string, string>;
+      scripts: Record<string, string>;
+    };
+
+  it("flow-agent gets the Jest dev dependencies (exact pins) and a test script", () => {
+    const pkg = pkgOf("flow-agent");
+    expect(pkg.devDependencies).toEqual({
+      "@swc/core": "1.16.22",
+      "@swc/jest": "0.2.39",
+      express: "5.3.0",
+      jest: "30.5.2",
+      nock: "14.0.10",
+      supertest: "7.3.2",
+    });
+    expect(pkg.scripts.test).toBe(
+      "node --experimental-vm-modules node_modules/jest/bin/jest.js --config flow-agent/jest.config.js",
+    );
+    // runtime dependencies are unchanged: no test tooling in them
+    for (const name of Object.keys(pkg.devDependencies!)) {
+      expect(pkg.dependencies[name]).toBeUndefined();
+    }
+    expect(pkg.scripts.build).toContain("flow-agent/agent.ts");
+  });
+
+  it("another template has no devDependencies and no test script", () => {
+    const pkg = pkgOf("echo");
+    expect(pkg.devDependencies).toBeUndefined();
+    expect(pkg.scripts.test).toBeUndefined();
+  });
+
+  it("a fixed script wins over a template script with the same name", () => {
+    expect(
+      mergeScripts(
+        { build: "fixed-build", deploy: "fixed-deploy" },
+        { build: "template-build", test: "template-test" },
+      ),
+    ).toEqual({
+      build: "fixed-build",
+      deploy: "fixed-deploy",
+      test: "template-test",
+    });
+    expect(mergeScripts({ build: "b" }, undefined)).toEqual({ build: "b" });
   });
 });
 

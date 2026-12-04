@@ -21,6 +21,18 @@ export interface AgentTemplateDefinition {
   sourceFiles: string[];
   /** Extra npm dependencies for customer template workspaces (caret semver specs). */
   npmDependencies?: Record<string, string>;
+  /** Dev-only npm dependencies for the customer workspace (exact pins). Not installed in the runtime image. */
+  devDependencies?: Record<string, string>;
+  /**
+   * When true, `loadTemplateSources` keeps each file's folder relative to the
+   * template (`test/fake-invoices-api.ts`) instead of flattening to the
+   * basename. A registry path outside the template folder
+   * (`.github/workflows/flow-tests.yml`) is returned as is, relative to the
+   * project root. Off for the older templates, whose paths stay flat.
+   */
+  keepSourcePaths?: boolean;
+  /** npm scripts added to the customer package.json. A fixed script with the same name wins. */
+  scripts?: Record<string, string>;
 }
 
 export const AGENT_TEMPLATES: readonly AgentTemplateDefinition[] = [
@@ -418,6 +430,11 @@ export const AGENT_TEMPLATES: readonly AgentTemplateDefinition[] = [
       "flow-agent/voicethere.flow.json",
       "flow-agent/voicethere.flow.mocks.json",
       "flow-agent/tools.ts",
+      "flow-agent/voicethere.flow.tests.json",
+      "flow-agent/flow.test.ts",
+      "flow-agent/test/fake-invoices-api.ts",
+      "flow-agent/jest.config.js",
+      ".github/workflows/flow-tests.yml",
     ],
     npmDependencies: {
       openai: "^7.43.0",
@@ -425,6 +442,18 @@ export const AGENT_TEMPLATES: readonly AgentTemplateDefinition[] = [
       "@google/genai": "^2.31.0",
       "@modelcontextprotocol/sdk": "^1.32.2",
       ioredis: "^5.11.1",
+    },
+    keepSourcePaths: true,
+    devDependencies: {
+      "@swc/core": "1.16.22",
+      "@swc/jest": "0.2.39",
+      express: "5.3.0",
+      jest: "30.5.2",
+      nock: "14.0.10",
+      supertest: "7.3.2",
+    },
+    scripts: {
+      test: "node --experimental-vm-modules node_modules/jest/bin/jest.js --config flow-agent/jest.config.js",
     },
   },
   {

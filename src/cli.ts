@@ -25,13 +25,13 @@ Usage:
   npx @voicethere/agent build [options]
   npx @voicethere/agent verify [options]
   npx @voicethere/agent verify-start [options]
-  npx @voicethere/agent flow <validate|migrate|mock generate|run> [options]
+  npx @voicethere/agent flow <validate|migrate|mock generate|test|run> [options]
 
 Commands:
   build    Bundle agent source to a single ESM file
   verify   Build (optional) and run static bundle checks
   verify-start  Start bundle in sandbox with restricted Node flags and verify startup
-  flow     Validate, migrate, mock and run a voicethere.flow.json (see \`flow --help\`)
+  flow     Validate, migrate, mock, test and run a voicethere.flow.json (see \`flow --help\`)
 
 Build options:
   --entry, -e <path>     Agent entry file (default: ${DEFAULT_ENTRY})

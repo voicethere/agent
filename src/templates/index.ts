@@ -46,7 +46,16 @@ const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
 const PACKAGE_ROOT = join(MODULE_DIR, "..", "..");
 const TEMPLATES_DIR = join(PACKAGE_ROOT, "templates");
 
-function toProjectRelativeSourcePath(sourceFile: string): string {
+function toProjectRelativeSourcePath(
+  sourceFile: string,
+  template: AgentTemplateDefinition,
+): string {
+  if (template.keepSourcePaths) {
+    const prefix = `${template.id}/`;
+    return sourceFile.startsWith(prefix)
+      ? sourceFile.slice(prefix.length)
+      : sourceFile;
+  }
   if (sourceFile.includes("/")) {
     return sourceFile.split("/").pop() ?? sourceFile;
   }
@@ -75,6 +84,12 @@ export function resolveTemplateEntryPath(id: string): string {
   return resolve(entryPath);
 }
 
+/**
+ * Source files with project-relative paths. Paths are the basename for most
+ * templates. A template with `keepSourcePaths` (flow-agent) keeps its folders
+ * (`test/fake-invoices-api.ts`), and a root-level registry path such as
+ * `.github/workflows/flow-tests.yml` comes back unchanged.
+ */
 export function loadTemplateSources(id: string): TemplateSourceFile[] {
   const template = getTemplateById(id);
   return template.sourceFiles.map((sourceFile) => {
@@ -83,7 +98,7 @@ export function loadTemplateSources(id: string): TemplateSourceFile[] {
       throw new Error(`Template source not found for ${id}: ${absolutePath}`);
     }
     return {
-      path: toProjectRelativeSourcePath(sourceFile),
+      path: toProjectRelativeSourcePath(sourceFile, template),
       content: readFileSync(absolutePath, "utf8"),
     };
   });

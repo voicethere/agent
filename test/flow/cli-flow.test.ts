@@ -87,7 +87,7 @@ describe("flow run --mock", () => {
     expect(lines).toContain("agent> Hi! Is this about billing or support?");
     expect(r.stdout).toContain("[topic] → billing");
     expect(r.stdout).toContain(
-      "agent> Thanks. A billing specialist will follow up on your invoice by email.",
+      "agent> Thanks. Your latest invoice is paid. A billing specialist will follow up by email.",
     );
     const trace = JSON.parse(readFileSync(join(dir, "trace.json"), "utf8"));
     expect(Array.isArray(trace)).toBe(true);

@@ -104,6 +104,31 @@ describe("agent template registry", () => {
     }
   });
 
+  it("keeps the flattened paths of every template that does not opt in", () => {
+    // The path list loadTemplateSources returned before keepSourcePaths existed.
+    const legacy = (f: string) => (f.includes("/") ? f.split("/").pop()! : f);
+    for (const template of AGENT_TEMPLATES) {
+      if (template.keepSourcePaths) continue;
+      expect(
+        loadTemplateSources(template.id).map((s) => s.path),
+        template.id,
+      ).toEqual(template.sourceFiles.map(legacy));
+    }
+    expect(
+      AGENT_TEMPLATES.filter((t) => t.keepSourcePaths).map((t) => t.id),
+    ).toEqual(["flow-agent"]);
+  });
+
+  it("flow-agent keeps its folders and the root-level workflow path", () => {
+    const paths = loadTemplateSources("flow-agent").map((s) => s.path);
+    expect(paths).toContain("test/fake-invoices-api.ts");
+    expect(paths).not.toContain("fake-invoices-api.ts");
+    expect(paths).toContain(".github/workflows/flow-tests.yml");
+    expect(paths).not.toContain("flow-tests.yml");
+    expect(paths).toContain("agent.ts");
+    expect(paths).toContain("flow.test.ts");
+  });
+
   it("loads non-empty sources for every template", () => {
     for (const template of AGENT_TEMPLATES) {
       const sources = loadTemplateSources(template.id);

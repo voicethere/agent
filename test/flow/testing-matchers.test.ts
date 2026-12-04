@@ -1,4 +1,6 @@
+import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
+import { Ajv } from "ajv";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -135,6 +137,22 @@ describe("matchers", () => {
     expect(matchEndedWith(bad.ended, "apology").pass).toBe(true);
   });
 
+  it("jest adapter: typings cover global and @jest/globals expect", () => {
+    const root = join(import.meta.dirname, "../..");
+    const r = spawnSync(
+      process.execPath,
+      [
+        join(root, "node_modules/typescript/bin/tsc"),
+        "--noEmit",
+        "-p",
+        join(root, "tsconfig.test.json"),
+      ],
+      { cwd: root, encoding: "utf8" },
+    );
+    expect(r.stdout + r.stderr).not.toMatch(/jest-typing/);
+    expect(r.status, r.stdout).toBe(0);
+  }, 120_000);
+
   it("jest adapter: extends expect and works with a real run", async () => {
     const added: Record<string, unknown>[] = [];
     registerFlowMatchers({ extend: (m) => added.push(m as never) });
@@ -241,6 +259,39 @@ describe("tests file", () => {
         ],
       })[0],
     ).toContain("duplicate");
+  });
+
+  it("schema and validateTestsFile agree on every fixture", () => {
+    // Validator-only checks (not expressible in the schema): `said.regex` must
+    // compile, and test names must be unique.
+    const root = join(import.meta.dirname, "../..");
+    const schema = JSON.parse(
+      readFileSync(
+        join(root, "schema/voicethere.flow.tests.schema.json"),
+        "utf8",
+      ),
+    );
+    const ajv = new Ajv({ allErrors: true });
+    const validate = ajv.compile(schema);
+    const t = (over: object) => ({
+      version: 1,
+      tests: [{ name: "a", turns: [{ say: "x" }], ...over }],
+    });
+    const fixtures: unknown[] = [
+      good,
+      { version: 2, tests: [] },
+      { version: 1, tests: [{ name: "a", turns: [{}] }] },
+      t({ extra: 1 }),
+      t({ turns: [{ say: "x", silence: true }] }),
+      t({ turns: [{ say: "x", expect: { said: { regex: 1 } } }] }),
+      t({ turns: [{ say: "x", expect: { errors: [{ code: "X" }] } }] }),
+      t({ channel: "sms" }),
+      t({ turns: [] }),
+      t({ turns: [{ silence: true }] }),
+    ];
+    for (const f of fixtures)
+      expect(validate(f), JSON.stringify(f)).toBe(validateTestsFile(f).ok);
+    expect(validate(good)).toBe(true);
   });
 
   it("runs scenarios: one passes, one fails with a readable message", async () => {
@@ -368,10 +419,13 @@ describe("flow test (CLI)", () => {
     expect(out).toContain("1 passed, 1 failed");
   });
 
-  it("--filter runs one scenario; no match exits 0 with a note", async () => {
+  it("--filter runs one scenario; no match exits 1 with a note", async () => {
     w("voicethere.flow.tests.json", passing);
-    expect(await cli("--filter", "zzz")).toBe(0);
-    expect(err).toContain('no test name contains "zzz"');
+    expect(await cli("--filter", "zzz")).toBe(1);
+    expect(err).toContain("no tests matched --filter zzz");
+    err = "";
+    expect(await cli("--filter", "book")).toBe(0);
+    expect(err).toBe("");
   });
 
   it("exit 2 for a missing, non-JSON or invalid tests file", async () => {

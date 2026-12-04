@@ -4,6 +4,7 @@
  * without globals, call `registerFlowMatchers(expect)` with the imported `expect`.
  * In the matcher message for `.not`, the text says what was not expected.
  */
+import type {} from "expect";
 import type {} from "vitest";
 import {
   matchEndedWith,
@@ -80,6 +81,12 @@ declare global {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     interface Matchers<R, T = {}> extends FlowMatchers<R> {}
   }
+}
+
+// Jest's documented form; covers `import { expect } from "@jest/globals"`.
+declare module "expect" {
+  interface AsymmetricMatchers extends FlowMatchers<void> {}
+  interface Matchers<R> extends FlowMatchers<R> {}
 }
 
 declare module "vitest" {

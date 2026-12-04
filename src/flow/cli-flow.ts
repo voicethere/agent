@@ -545,8 +545,10 @@ async function testCommand(argv: string[], io: FlowCliIo): Promise<number> {
     const bad = results.filter((r) => !r.ok).length;
     io.out(`${results.length - bad} passed, ${bad} failed\n`);
   }
-  if (results.length === 0 && filter !== undefined)
-    io.err(`no test name contains "${filter}"\n`);
+  if (results.length === 0 && filter !== undefined) {
+    io.err(`no tests matched --filter ${filter}\n`);
+    return 1;
+  }
   return results.some((r) => !r.ok) ? 1 : 0;
 }
 

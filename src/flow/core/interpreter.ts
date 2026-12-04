@@ -267,6 +267,19 @@ export class FlowSession {
     }
   }
 
+  private reportFlowError(e: {
+    nodeId: string;
+    flow?: string;
+    code: string;
+    handled: boolean;
+  }): void {
+    try {
+      this.fx.flowError?.(e);
+    } catch {
+      // reporting must not throw out of the drive loop
+    }
+  }
+
   private failEffect(): void {
     this.cancelCurrent?.();
     this.cancelCurrent = undefined;
@@ -277,6 +290,12 @@ export class FlowSession {
     try {
       const node = this.compiled.nodes[this.nodeIndex]!;
       this.emit(node, "exit", { error: "FLOW_EFFECT_ERROR" });
+      this.reportFlowError({
+        nodeId: node.id,
+        ...(node.scope !== undefined ? { flow: node.scope } : {}),
+        code: "FLOW_EFFECT_ERROR",
+        handled: false,
+      });
       this.fx.end("error");
     } catch {
       // reporting must not throw out of the drive loop
@@ -397,7 +416,7 @@ export class FlowSession {
    */
   private unwind(code: string, nodeId: string, flowName?: string): void {
     const report = (handled: boolean): void =>
-      this.fx.flowError?.({
+      this.reportFlowError({
         nodeId,
         ...(flowName !== undefined ? { flow: flowName } : {}),
         code,
@@ -511,6 +530,12 @@ export class FlowSession {
         const node = this.compiled.nodes[this.nodeIndex]!;
         this.stepSeq++;
         this.emit(node, "exit", { error: "FLOW_STEP_LIMIT" });
+        this.reportFlowError({
+          nodeId: node.id,
+          ...(node.scope !== undefined ? { flow: node.scope } : {}),
+          code: "FLOW_STEP_LIMIT",
+          handled: false,
+        });
         this._ended = true;
         this.fx.end("step_limit");
         return;
@@ -551,7 +576,7 @@ export class FlowSession {
           "onError" in node &&
           node.onError !== undefined
         ) {
-          this.fx.flowError?.({
+          this.reportFlowError({
             nodeId: node.id,
             ...(node.scope !== undefined ? { flow: node.scope } : {}),
             code,

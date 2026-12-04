@@ -171,6 +171,27 @@ describe("createFlowAgent", () => {
     ]);
   });
 
+  it("flow_error IPC sends only engine codes", () => {
+    const fx = createNodeEffects({
+      sessionId: SESSION,
+      env: {},
+      providerFor: () => fakeProvider as never,
+    });
+    const cases: [string, string][] = [
+      ["john@x.com", "EXTERNAL"],
+      ["rate_limit_exceeded", "EXTERNAL"],
+      ["SECRET_VALUE", "EXTERNAL"],
+      ["a".repeat(65), "EXTERNAL"],
+      ["HTTP_503", "HTTP_503"],
+      ["FLOW_LOOP_CAPPED", "FLOW_LOOP_CAPPED"],
+    ];
+    for (const [code] of cases)
+      fx.flowError?.({ nodeId: "n", code, handled: true });
+    expect(sent("flow_error").map((m) => m.code)).toEqual(
+      cases.map(([, out]) => out),
+    );
+  });
+
   it("package entry exports recordReply", () => {
     expect(recordReply("unknown-session", "hi")).toBe(false);
     expect(sent("record_reply")).toHaveLength(0);

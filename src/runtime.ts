@@ -3722,6 +3722,13 @@ export function recordReply(
 }
 
 /**
+ * Codes the flow engine itself produces (`FLOW_*`, `HTTP_<status>`, `HTTP_*`,
+ * `LLM_*`, `MCP_*`, `ROUTE_*`, `TOOL_*`). Any other code can come from a customer
+ * tool, a custom provider or a vendor SDK and may carry customer text.
+ */
+const FLOW_ERROR_CODE_RE = /^(FLOW|HTTP|MCP|LLM|ROUTE|TOOL)_[A-Z0-9_]{1,58}$/;
+
+/**
  * Report one flow node error to the runner (typed IPC, not an agent log line).
  * Used by the flow effects; codes only.
  */
@@ -3734,7 +3741,7 @@ export function reportFlowError(
     sessionId,
     nodeId: e.nodeId,
     ...(e.flow !== undefined ? { flow: e.flow } : {}),
-    code: e.code,
+    code: FLOW_ERROR_CODE_RE.test(e.code) ? e.code : "EXTERNAL",
     handled: e.handled,
   });
 }

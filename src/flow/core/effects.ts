@@ -26,6 +26,8 @@ export interface FlowLlmCall {
   timeoutMs?: number;
   /** Said once, marked as filler, when no sentence has arrived after `afterMs`. */
   filler?: { text: string; afterMs: number };
+  /** Current flow language (ISO 639-1); the reply is in this language. */
+  language?: string;
 }
 
 export type FlowLlmEvent =
@@ -49,6 +51,8 @@ export interface FlowClassifyCall {
   paths: { id: string; examples: string[] }[];
   history?: { role: "user" | "assistant"; text: string }[];
   timeoutMs: number;
+  /** Current flow language (ISO 639-1) the caller speaks. */
+  language?: string;
 }
 
 export interface FlowSpeakHandle {
@@ -83,6 +87,19 @@ export interface FlowEffects {
     signal: AbortSignal,
   ): Promise<{ path: string; tokens?: { input?: number; output?: number } }>;
   end(reason: string): void;
+  /** The session's current voice language (it can drift through LID auto-switch). */
+  getLanguage?(): string | undefined;
+  /** True when the runner can switch STT/TTS language for this session. */
+  voiceLanguageSwitchAvailable?: boolean;
+  /**
+   * Switch the session's voice language. `switched: false` means nothing
+   * changed (already in that language, or the session has no voice switch).
+   * Absent = the interpreter only updates `session.language`.
+   */
+  setLanguage?(
+    language: string,
+    signal: AbortSignal,
+  ): Promise<{ ok: true; switched: boolean } | { ok: false; message: string }>;
   /**
    * One call per error event, when the interpreter handles or escalates it
    * (never per trace line, never for a retry inside a node). `handled` is true

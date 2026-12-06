@@ -127,6 +127,87 @@ describe("createFlowAgent", () => {
       playedMs: 100,
     });
 
+  function langDoc(): any {
+    const d = flowDoc();
+    return {
+      ...d,
+      language: "en",
+      variables: { lang: { type: "string", default: "fr" } },
+      start: "c1",
+      nodes: [
+        { id: "c1", type: "subflow", flow: "say", language: "es", next: "c2" },
+        {
+          id: "c2",
+          type: "loop",
+          flow: "say",
+          times: 2,
+          language: "es",
+          next: "c3",
+        },
+        {
+          id: "c3",
+          type: "subflow",
+          flow: "say",
+          language: "{{lang}}",
+          next: "fin",
+        },
+        { id: "fin", type: "end", reason: "done" },
+      ],
+      subflows: { say: { start: "x", nodes: [{ id: "x", type: "exit" }] } },
+    };
+  }
+
+  function bootLang(available: boolean, mocks?: unknown) {
+    defineAgent(
+      createFlowAgent({
+        flow: langDoc(),
+        ...(mocks ? { mocks } : { provider: fakeProvider }),
+        env: () => ({}),
+      }),
+    );
+    capture.emit({
+      type: "session_start",
+      sessionId: SESSION,
+      env: { SESSION_ID: SESSION },
+      speakControlAvailable: true,
+      voiceLanguageSwitchAvailable: available,
+    });
+  }
+
+  it("warms literal call languages at session start", async () => {
+    bootLang(true);
+    await vi.waitFor(() =>
+      expect(sent("voice_language_prepare")).toHaveLength(1),
+    );
+    expect(sent("voice_language_prepare")[0]).toMatchObject({
+      sessionId: SESSION,
+      options: { language: "es" },
+    });
+    capture.emit({
+      type: "voice_language_prepare_result",
+      sessionId: SESSION,
+      requestId: sent("voice_language_prepare")[0]!.requestId,
+      ok: true,
+      ready: true,
+      reason: "ready",
+      language: "es",
+    });
+    await vi.waitFor(() => expect(sent("session_start_ack")).toHaveLength(1));
+    expect(sent("voice_language_prepare")).toHaveLength(1);
+  });
+
+  it("does not warm languages without the voice switch", async () => {
+    bootLang(false);
+    await vi.waitFor(() => expect(sent("session_start_ack")).toHaveLength(1));
+    expect(sent("voice_language_prepare")).toHaveLength(0);
+  });
+
+  it("does not warm languages with mocks", async () => {
+    bootLang(true, { version: 1, nodes: {} });
+    await vi.waitFor(() => expect(sent("session_start_ack")).toHaveLength(1));
+    expect(sent("voice_language_prepare")).toHaveLength(0);
+  });
+
   it("the session_start_ack of a flow agent carries flow: true", async () => {
     boot();
     await vi.waitFor(() => expect(sent("session_start_ack")).toHaveLength(1));

@@ -1,5 +1,6 @@
 import { ROUTE_TOOL_NAME, buildClassifyCall } from "./core/route.js";
 import type { FlowClassifyCall } from "./core/effects.js";
+import { languageName } from "./core/language.js";
 import {
   LlmProviderError,
   type LlmMessage,
@@ -33,7 +34,9 @@ export function createClassifier(
     let tokens: ClassifyResult["tokens"];
     for await (const ev of provider.stream({
       model: req.model.model,
-      system: prompt.system,
+      system: req.language
+        ? `The caller speaks ${languageName(req.language)}; the examples may be in another language.\n\n${prompt.system}`
+        : prompt.system,
       messages,
       tools: [prompt.tool],
       toolChoice: { name: ROUTE_TOOL_NAME },

@@ -1,4 +1,9 @@
-import { agentLog, parseChatText } from "../runtime.js";
+import {
+  agentLog,
+  isVoiceLanguageSwitchAvailable,
+  parseChatText,
+  prepareVoiceLanguage,
+} from "../runtime.js";
 import type { AgentHandlers, SessionContext } from "../runtime.js";
 import { LLM_AGENT_CONFIG_DEFAULTS } from "../llm/agent/config.js";
 import { buildToolRegistry } from "../llm/agent/build-tool-registry.js";
@@ -14,7 +19,8 @@ import { migrateFlow } from "./core/migrate.js";
 import { createMockEffects } from "./core/mock-effects.js";
 import { validateMocks } from "./core/mocks.js";
 import type { FlowMocks } from "./core/mocks.js";
-import type { FlowModel } from "./core/types.js";
+import { isIsoLanguage } from "./core/language.js";
+import type { FlowDocument, FlowModel } from "./core/types.js";
 import { validateFlow } from "./core/validate.js";
 import { createNodeEffects } from "./effects-node.js";
 import type { NodeEffectsOptions } from "./effects-node.js";
@@ -42,6 +48,22 @@ export interface CreateFlowAgentOptions {
    * template's `agent.ts` never passes it.
    */
   mocks?: unknown;
+}
+
+/** Literal ISO 639-1 `language` values of every sub-flow and loop node. */
+function literalCallLanguages(flow: FlowDocument): string[] {
+  const out = new Set<string>();
+  const nodes = [
+    ...flow.nodes,
+    ...Object.values(flow.subflows ?? {}).flatMap((sf) => sf.nodes),
+  ];
+  for (const n of nodes) {
+    if ((n.type === "subflow" || n.type === "loop") && n.language) {
+      const l = n.language.trim();
+      if (isIsoLanguage(l)) out.add(l);
+    }
+  }
+  return [...out];
 }
 
 function flowError(message: string, code: string): Error {
@@ -72,6 +94,7 @@ export function createFlowAgent(opts: CreateFlowAgentOptions): AgentHandlers {
   }
   const flow = validated.flow;
   const compiled = compileFlow(flow);
+  const callLanguages = literalCallLanguages(flow);
 
   let mocks: FlowMocks | undefined;
   if (opts.mocks !== undefined) {
@@ -187,6 +210,7 @@ export function createFlowAgent(opts: CreateFlowAgentOptions): AgentHandlers {
         providerFor,
         registry,
         beforeTools,
+        voiceLanguageSwitchAvailable: isVoiceLanguageSwitchAvailable(ctx),
       });
       const effects = mocks
         ? createMockEffects(baseEffects, mocks)
@@ -196,6 +220,29 @@ export function createFlowAgent(opts: CreateFlowAgentOptions): AgentHandlers {
         channel: "voice",
       });
       sessions.set(sessionId, session);
+      if (!mocks && isVoiceLanguageSwitchAvailable(ctx)) {
+        // Warm the pools of every literal call language; never blocks the start.
+        for (const language of callLanguages) {
+          prepareVoiceLanguage(sessionId, { language }).then(
+            (r) => {
+              if (!r.ok)
+                agentLog(
+                  "warn",
+                  "language_prepare_failed",
+                  { language },
+                  sessionId,
+                );
+            },
+            () =>
+              agentLog(
+                "warn",
+                "language_prepare_failed",
+                { language },
+                sessionId,
+              ),
+          );
+        }
+      }
       fire(sessionId, session.start());
     },
 

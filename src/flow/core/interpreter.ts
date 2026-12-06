@@ -7,6 +7,7 @@ import type {
   FlowSpeakHandle,
 } from "./effects.js";
 import { resolvePointer } from "./json-pointer.js";
+import { isIsoLanguage, pickText } from "./language.js";
 import { matchRule } from "./route.js";
 import { renderTemplate, type TemplatePart } from "./template.js";
 import type { FlowTraceEvent } from "./trace.js";
@@ -18,6 +19,8 @@ export interface FlowSessionOptions {
   initialVars?: Record<string, unknown>;
   includeValuesInTrace?: boolean;
   maxStepsPerTurn?: number;
+  /** Starting `session.language` (ISO 639-1), when known. */
+  language?: string;
 }
 
 export interface UserInputOptions {
@@ -60,7 +63,20 @@ interface Frame {
   /** Index of the subflow/loop node that pushed the frame (-1: error handler). */
   callNode: number;
   isErrorHandler: boolean;
+  /** True when the call switched the language; the frame then restores `prevLanguage` (maybe undefined) on exit. */
+  langSwitched?: boolean;
+  /** Language from before the call (undefined when it was not known). */
+  prevLanguage?: string;
   loop?: { index: number; count: number };
+}
+
+/** Template parts for `lang` when a translation exists, else the default parts. */
+function pickPart(
+  base: TemplatePart[],
+  translations: Record<string, TemplatePart[]> | undefined,
+  lang: unknown,
+): TemplatePart[] {
+  return pickText(base, translations, lang);
 }
 
 const ROOT_PREFIXES = ["last.", "session.", "lastError."];
@@ -88,6 +104,11 @@ export class FlowSession {
   private started = false;
   private _ended = false;
   private _staleDropped = 0;
+  /** Language to restore before the next node runs (after an error unwind). */
+  private pendingRestore:
+    | { to: string | undefined; callNode: number; from: string | undefined }
+    | undefined;
+  private warnedRestoreUnknown = false;
 
   constructor(
     compiled: CompiledFlow,
@@ -106,6 +127,9 @@ export class FlowSession {
       opts.initialVars ?? {},
       { "session.id": opts.sessionId, "session.channel": opts.channel },
     );
+    const startLang =
+      opts.language ?? this.fx.getLanguage?.() ?? compiled.language;
+    if (startLang !== undefined) this.vars["session.language"] = startLang;
   }
 
   get ended(): boolean {
@@ -344,6 +368,17 @@ export class FlowSession {
       this.vars["session.channel"] = input.source;
       changed.push("session.channel");
     }
+    // The runtime map also holds LID-detected languages, so it is trusted only
+    // with the voice switch available and outside a call that switched.
+    const drift =
+      this.fx.voiceLanguageSwitchAvailable === true &&
+      !this.frames.some((f) => f.langSwitched)
+        ? this.fx.getLanguage?.()
+        : undefined;
+    if (drift !== undefined && drift !== this.language) {
+      this.vars["session.language"] = drift;
+      changed.push("session.language");
+    }
     this.vars["last.transcript"] = input.text;
     changed.push("last.transcript");
     if (input.utteranceId !== undefined) {
@@ -422,6 +457,10 @@ export class FlowSession {
         code,
         handled,
       });
+    let restore: NonNullable<typeof this.pendingRestore> | undefined;
+    const queueRestore = (): void => {
+      if (restore !== undefined) this.pendingRestore = restore;
+    };
     for (;;) {
       const fr = this.frames.at(-1);
       if (!fr) break;
@@ -431,10 +470,17 @@ export class FlowSession {
         return;
       }
       this.frames.pop();
+      if (fr.langSwitched)
+        restore = {
+          to: fr.prevLanguage,
+          callNode: fr.callNode,
+          from: this.language,
+        };
       this.emit(this.compiled.nodes[fr.callNode]!, "exit", { error: code });
       if (fr.onError !== undefined) {
         // A call node's own onError handles it; its scope default does not.
         report(!this.compiled.defaultedError.has(fr.callNode));
+        queueRestore();
         this.nodeIndex = fr.onError;
         return;
       }
@@ -446,6 +492,7 @@ export class FlowSession {
       this.endWith("flow_error");
       return;
     }
+    queueRestore();
     this.frames.push({
       returnTo: -1,
       onError: undefined,
@@ -523,9 +570,133 @@ export class FlowSession {
     return false;
   }
 
+  /** Current flow language (`session.language`), if any. */
+  private get language(): string | undefined {
+    const l = this.vars["session.language"];
+    return typeof l === "string" && l !== "" ? l : undefined;
+  }
+
+  /**
+   * Switches the session language through the effect (state applied before the
+   * consumer runs). Updates `session.language` on success.
+   */
+  private async switchLanguage(
+    to: string,
+  ): Promise<{ k: "ok" } | { k: "failed" } | { k: "cancelled" }> {
+    const fx = this.fx;
+    if (fx.setLanguage) {
+      // No timer of our own: the runtime bounds the wait, and a cold pool can
+      // take minutes. stop() still cancels through the signal.
+      const ctl = new AbortController();
+      const r = await new Promise<
+        { k: "ok"; ok: boolean } | { k: "err" } | { k: "cancelled" }
+      >((resolve) => {
+        this.cancelCurrent = () => {
+          ctl.abort(cancelReason());
+          resolve({ k: "cancelled" });
+        };
+        try {
+          fx.setLanguage!(to, ctl.signal).then(
+            (v) => resolve({ k: "ok", ok: v.ok }),
+            () => resolve({ k: "err" }),
+          );
+        } catch {
+          resolve({ k: "err" });
+        }
+      });
+      this.cancelCurrent = undefined;
+      if (r.k === "cancelled") return { k: "cancelled" };
+      if (r.k !== "ok" || !r.ok) {
+        this.fx.log?.("warn", "language_switch_failed", { language: to });
+        return { k: "failed" };
+      }
+    }
+    this.vars["session.language"] = to;
+    return { k: "ok" };
+  }
+
+  /**
+   * Returns to the language from before a call. An unknown previous language
+   * leaves `session.language` as it is (warned once per session).
+   */
+  private async restoreLanguage(
+    to: string | undefined,
+    callNode: number,
+  ): Promise<{ k: "ok" } | { k: "failed" } | { k: "cancelled" }> {
+    const node = this.compiled.nodes[callNode]!;
+    const from = this.language;
+    if (to === undefined) {
+      if (!this.warnedRestoreUnknown) {
+        this.warnedRestoreUnknown = true;
+        this.fx.log?.("warn", "language_restore_unknown", {
+          nodeId: node.id,
+          ...(from !== undefined ? { language: from } : {}),
+        });
+      }
+      return { k: "ok" };
+    }
+    if (to === from) return { k: "ok" };
+    const r = await this.switchLanguage(to);
+    if (r.k === "ok")
+      this.emit(node, "exit", {
+        language: {
+          ...(from !== undefined ? { from } : {}),
+          to,
+          restore: true,
+        },
+      });
+    return r;
+  }
+
+  /**
+   * Resolves a call node's `language` and switches before the frame is
+   * pushed. `prev` is set only when the language changed.
+   */
+  private async enterLanguage(
+    parts: TemplatePart[] | undefined,
+    seq: number,
+  ): Promise<
+    | {
+        k: "ok";
+        switched?: true;
+        prev?: string;
+        trace: Partial<FlowTraceEvent>;
+      }
+    | { k: "failed"; code: string }
+    | { k: "stale" }
+  > {
+    if (parts === undefined) return { k: "ok", trace: {} };
+    const to = this.render(parts).trim();
+    if (to === "") return { k: "ok", trace: {} };
+    if (!isIsoLanguage(to))
+      return { k: "failed", code: "FLOW_LANGUAGE_INVALID" };
+    const from = this.language;
+    if (to === from) return { k: "ok", trace: {} };
+    const r = await this.switchLanguage(to);
+    if (this.stale(seq)) return { k: "stale" };
+    if (r.k !== "ok") return { k: "failed", code: "LANGUAGE_SWITCH_FAILED" };
+    return {
+      k: "ok",
+      switched: true,
+      ...(from !== undefined ? { prev: from } : {}),
+      trace: { language: { ...(from !== undefined ? { from } : {}), to } },
+    };
+  }
+
   private async loop(): Promise<void> {
     while (!this._ended) {
       if (this.waiting) return;
+      if (this.pendingRestore !== undefined) {
+        const back = this.pendingRestore;
+        this.pendingRestore = undefined;
+        const gate = this.stepSeq;
+        const r = await this.restoreLanguage(back.to, back.callNode);
+        if (this._ended || this.stepSeq !== gate) return;
+        if (r.k === "failed")
+          this.fx.log?.("warn", "language_restore_failed", {
+            language: back.to,
+          });
+      }
       if (this.stepsThisTurn >= this.maxSteps) {
         const node = this.compiled.nodes[this.nodeIndex]!;
         this.stepSeq++;
@@ -591,7 +762,9 @@ export class FlowSession {
 
       switch (node.type) {
         case "speak": {
-          const text = this.render(node.text);
+          const text = this.render(
+            pickPart(node.text, node.translations, this.language),
+          );
           this.history.push({ role: "assistant", text });
           if (this.channel === "chat") {
             this.pushChatSpeech(this.fx.chat?.(text, { turnId: this.turnId }));
@@ -676,7 +849,9 @@ export class FlowSession {
         }
         case "end": {
           if (node.text) {
-            const text = this.render(node.text);
+            const text = this.render(
+              pickPart(node.text, node.translations, this.language),
+            );
             this.history.push({ role: "assistant", text });
             if (this.channel === "chat") {
               this.pushChatSpeech(
@@ -699,8 +874,19 @@ export class FlowSession {
           return;
         }
         case "subflow": {
-          this.frames.push(this.makeFrame(index));
-          done(node.start);
+          const sw = await this.enterLanguage(node.language, seq);
+          if (sw.k === "stale") return;
+          if (sw.k === "failed") {
+            fail(sw.code);
+            break;
+          }
+          const frame = this.makeFrame(index);
+          if (sw.switched) {
+            frame.langSwitched = true;
+            if (sw.prev !== undefined) frame.prevLanguage = sw.prev;
+          }
+          this.frames.push(frame);
+          done(node.start, sw.trace);
           break;
         }
         case "loop": {
@@ -714,8 +900,20 @@ export class FlowSession {
           }
           const n = Math.trunc(raw);
           const count = Math.min(Math.max(n, 1), FLOW_LOOP_MAX);
-          this.frames.push(this.makeFrame(index, { index: 0, count }));
+          const sw = await this.enterLanguage(node.language, seq);
+          if (sw.k === "stale") return;
+          if (sw.k === "failed") {
+            fail(sw.code);
+            break;
+          }
+          const frame = this.makeFrame(index, { index: 0, count });
+          if (sw.switched) {
+            frame.langSwitched = true;
+            if (sw.prev !== undefined) frame.prevLanguage = sw.prev;
+          }
+          this.frames.push(frame);
           done(node.start, {
+            ...sw.trace,
             edge: "pass:1",
             ...(count !== n ? { warning: "FLOW_LOOP_CAPPED" } : {}),
           });
@@ -741,16 +939,31 @@ export class FlowSession {
           if (fr.loop && call.type === "loop") {
             const next = fr.loop.index + 1;
             if (next < fr.loop.count && !call.until?.(this.lookup)) {
-              this.frames.push(
-                this.makeFrame(fr.callNode, {
-                  index: next,
-                  count: fr.loop.count,
-                }),
-              );
+              const again = this.makeFrame(fr.callNode, {
+                index: next,
+                count: fr.loop.count,
+              });
+              if (fr.langSwitched) {
+                again.langSwitched = true;
+                if (fr.prevLanguage !== undefined)
+                  again.prevLanguage = fr.prevLanguage;
+              }
+              this.frames.push(again);
               this.emit(call, "exit", { edge: `pass:${next + 1}` });
               done(call.start, { varsChanged: changed });
               break;
             }
+          }
+          if (fr.langSwitched) {
+            const back = await this.restoreLanguage(
+              fr.prevLanguage,
+              fr.callNode,
+            );
+            if (back.k === "cancelled" && this.stale(seq)) return;
+            if (back.k === "failed")
+              this.fx.log?.("warn", "language_restore_failed", {
+                language: fr.prevLanguage,
+              });
           }
           done(fr.returnTo, { varsChanged: changed });
           break;
@@ -802,6 +1015,9 @@ export class FlowSession {
                         }
                       : {}),
                     timeoutMs: node.timeoutMs,
+                    ...(this.language !== undefined
+                      ? { language: this.language }
+                      : {}),
                   },
                   ctl.signal,
                 );
@@ -983,6 +1199,9 @@ export class FlowSession {
                   speak: node.speak,
                   maxRounds: node.maxRounds,
                   ...(node.filler ? { filler: node.filler } : {}),
+                  ...(this.language !== undefined
+                    ? { language: this.language }
+                    : {}),
                 },
                 ctl.signal,
               )

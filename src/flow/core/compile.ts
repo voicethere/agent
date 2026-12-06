@@ -78,6 +78,7 @@ type CompiledNodeBody =
       type: "speak";
       id: string;
       text: TemplatePart[];
+      translations: Record<string, TemplatePart[]> | undefined;
       interruptible: boolean;
       next: number;
     }
@@ -167,11 +168,13 @@ type CompiledNodeBody =
       id: string;
       reason: string;
       text: TemplatePart[] | undefined;
+      translations: Record<string, TemplatePart[]> | undefined;
     }
   | {
       type: "subflow";
       id: string;
       flow: string;
+      language: TemplatePart[] | undefined;
       start: number;
       inputs: [string, CompiledValue][];
       outputs: [string, string][];
@@ -182,6 +185,7 @@ type CompiledNodeBody =
       type: "loop";
       id: string;
       flow: string;
+      language: TemplatePart[] | undefined;
       start: number;
       times: number | TemplatePart[];
       until: ((lookup: FlowLookup) => boolean) | undefined;
@@ -209,6 +213,8 @@ export interface CompiledFlow {
   defaults: Record<string, unknown>;
   subflows: Record<string, CompiledSubflow>;
   errorSubflow?: string;
+  /** Base language of the flow (ISO 639-1), if declared. */
+  language?: string;
   /**
    * Indices of nodes whose `onError` is their scope's default (the flow-wide
    * or the sub-flow's `onError`), not an error target of their own.
@@ -272,6 +278,14 @@ export function compileFlow(flow: FlowDocument): CompiledFlow {
       if (i === undefined) throw new Error(`unknown node "${key}"`);
       return i;
     };
+    const compileTranslations = (
+      m: Record<string, string> | undefined,
+    ): Record<string, TemplatePart[]> | undefined =>
+      m === undefined
+        ? undefined
+        : Object.fromEntries(
+            Object.entries(m).map(([k, v]) => [k, parseTemplate(v)]),
+          );
     const fallback =
       scope === undefined ? flow.onError : flow.subflows?.[scope]?.onError;
     const errTarget = (id: string | undefined): number | undefined => {
@@ -289,6 +303,7 @@ export function compileFlow(flow: FlowDocument): CompiledFlow {
           type: "speak",
           id: n.id,
           text: parseTemplate(n.text),
+          translations: compileTranslations(n.translations),
           interruptible: n.interruptible ?? true,
           next: ix(n.next),
         };
@@ -403,12 +418,15 @@ export function compileFlow(flow: FlowDocument): CompiledFlow {
           id: n.id,
           reason: n.reason,
           text: n.text === undefined ? undefined : parseTemplate(n.text),
+          translations: compileTranslations(n.translations),
         };
       case "subflow":
         return {
           type: "subflow",
           id: n.id,
           flow: n.flow,
+          language:
+            n.language === undefined ? undefined : parseTemplate(n.language),
           start: subflowStart(n.flow),
           inputs: callInputs(n.inputs),
           outputs: pairs(n.outputs),
@@ -420,6 +438,8 @@ export function compileFlow(flow: FlowDocument): CompiledFlow {
           type: "loop",
           id: n.id,
           flow: n.flow,
+          language:
+            n.language === undefined ? undefined : parseTemplate(n.language),
           start: subflowStart(n.flow),
           times: typeof n.times === "number" ? n.times : parseTemplate(n.times),
           until: n.until === undefined ? undefined : compileRuleGroup(n.until),
@@ -484,6 +504,7 @@ export function compileFlow(flow: FlowDocument): CompiledFlow {
     defaults,
     subflows,
     defaultedError,
+    ...(flow.language !== undefined ? { language: flow.language } : {}),
     ...(flow.errorSubflow !== undefined
       ? { errorSubflow: flow.errorSubflow }
       : {}),

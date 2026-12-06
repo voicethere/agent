@@ -22,6 +22,8 @@ export interface FlowTraceEvent {
   /** seq of the parent event (tool calls inside an llm node). */
   parent?: number;
   tool?: string;
+  /** A language switch around a sub-flow call: from -> to. */
+  language?: { from?: string; to: string; restore?: true };
   /** Token counts of a classifier or llm call. Counts only. */
   tokens?: { input?: number; output?: number };
 }

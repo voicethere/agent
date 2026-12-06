@@ -350,3 +350,93 @@ describe("createFlowAgent({ mocks })", () => {
     h2.onSessionEnd!({ sessionId: "s9" } as any);
   });
 });
+
+describe("call node language mocks", () => {
+  const callDoc = (): any => ({
+    version: 1,
+    language: "en",
+    start: "c",
+    models: { default: model },
+    nodes: [
+      {
+        id: "c",
+        type: "subflow",
+        flow: "say",
+        language: "es",
+        next: "fin",
+        onError: "bad",
+      },
+      { id: "fin", type: "end", reason: "ok" },
+      { id: "bad", type: "end", reason: "bad" },
+    ],
+    subflows: {
+      say: {
+        start: "back",
+        nodes: [{ id: "back", type: "exit" }],
+      },
+    },
+  });
+
+  it("languageFails on a call node fails the switch", async () => {
+    const mocks: FlowMocks = {
+      version: 1,
+      nodes: { c: [{ name: "f", languageFails: true }] },
+    };
+    const flow = flowOf(callDoc());
+    expect(validateMocks(mocks, flow).ok).toBe(true);
+    const h = makeHarness();
+    const s = new FlowSession(
+      compileFlow(flow),
+      createMockEffects(h.effects, mocks),
+      { sessionId: "s1", channel: "voice" },
+    );
+    await s.start();
+    await flush();
+    expect(h.ends).toEqual(["bad"]);
+    expect(s.variables["lastError.code"]).toBe("LANGUAGE_SWITCH_FAILED");
+  });
+
+  it("a call node mock with route data is rejected", () => {
+    const r = validateMocks(
+      {
+        version: 1,
+        nodes: { c: [{ name: "x", route: { path: "one" } }] },
+      } as any,
+      flowOf(callDoc()),
+    );
+    expect(r.errors.map((e) => e.code)).toEqual(["MOCK_KIND_MISMATCH"]);
+  });
+
+  it("a non-boolean languageFails is MOCKS_SHAPE", () => {
+    const r = validateMocks(
+      {
+        version: 1,
+        nodes: { c: [{ name: "x", languageFails: "yes" }] },
+      } as any,
+      flowOf(callDoc()),
+    );
+    expect(r.errors.map((e) => e.code)).toEqual(["MOCKS_SHAPE"]);
+  });
+
+  it("call node mocks forward getLanguage", async () => {
+    const d = {
+      version: 1,
+      start: "s",
+      models: { default: model },
+      nodes: [
+        { id: "s", type: "speak", text: "L {{session.language}}", next: "e" },
+        { id: "e", type: "end", reason: "ok" },
+      ],
+    };
+    const h = makeHarness();
+    const base = { ...h.effects, getLanguage: () => "fr" };
+    const session = new FlowSession(
+      compileFlow(flowOf(d)),
+      createMockEffects(base, { version: 1, nodes: {} }),
+      { sessionId: "s1", channel: "voice" },
+    );
+    await session.start();
+    await flush();
+    expect(h.speaks.map((x) => x.text)).toEqual(["L fr"]);
+  });
+});

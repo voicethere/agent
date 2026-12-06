@@ -1,0 +1,679 @@
+{
+  "version": 1,
+  "language": "en",
+  "start": "greet",
+  "models": {
+    "default": {
+      "provider": "openrouter",
+      "model": "anthropic/claude-haiku-5.5",
+      "apiKeySecret": "AGENT_OPENROUTER_API_KEY"
+    },
+    "classifier": {
+      "use": "default"
+    }
+  },
+  "variables": {
+    "lang": {
+      "type": "string",
+      "default": "en"
+    }
+  },
+  "errorSubflow": "sorry",
+  "nodes": [
+    {
+      "id": "greet",
+      "type": "speak",
+      "text": "Welcome to Skyline Air support. Say English or español.",
+      "translations": {
+        "es": "Bienvenido al servicio de atención al cliente de Skyline Air. Diga English o español."
+      },
+      "next": "hear_lang",
+      "interruptible": true
+    },
+    {
+      "id": "hear_lang",
+      "type": "listen",
+      "timeoutMs": 8000,
+      "next": "pick_lang",
+      "onNoInput": "reprompt"
+    },
+    {
+      "id": "reprompt",
+      "type": "speak",
+      "text": "Sorry, I did not catch that. Please say English or español.",
+      "translations": {
+        "es": "Disculpe, no le entendí. Diga English o español."
+      },
+      "next": "hear_lang"
+    },
+    {
+      "id": "pick_lang",
+      "type": "route",
+      "input": "{{last.transcript}}",
+      "timeoutMs": 3000,
+      "paths": [
+        {
+          "id": "es",
+          "examples": [
+            "español",
+            "hablo español",
+            "en español, por favor",
+            "Spanish please"
+          ],
+          "keywords": ["español", "espanol", "spanish", "castellano"],
+          "next": "set_es"
+        },
+        {
+          "id": "en",
+          "examples": [
+            "English",
+            "I speak English",
+            "English please",
+            "inglés"
+          ],
+          "keywords": ["english", "inglés", "ingles"],
+          "next": "set_en"
+        }
+      ],
+      "onNone": "lid",
+      "onError": "lid"
+    },
+    {
+      "id": "lid",
+      "type": "decision",
+      "branches": [
+        {
+          "id": "spanish",
+          "label": "The caller's speech was Spanish",
+          "rules": {
+            "all": [
+              {
+                "var": "last.language",
+                "op": "eq",
+                "value": "es"
+              }
+            ]
+          },
+          "next": "set_es"
+        }
+      ],
+      "default": "set_en"
+    },
+    {
+      "id": "set_es",
+      "type": "set",
+      "assign": {
+        "lang": "es"
+      },
+      "next": "menu"
+    },
+    {
+      "id": "set_en",
+      "type": "set",
+      "assign": {
+        "lang": "en"
+      },
+      "next": "menu"
+    },
+    {
+      "id": "menu",
+      "type": "subflow",
+      "flow": "desk",
+      "language": "{{lang}}",
+      "inputs": {
+        "lang": "{{lang}}"
+      },
+      "next": "bye"
+    },
+    {
+      "id": "bye",
+      "type": "end",
+      "reason": "done"
+    }
+  ],
+  "subflows": {
+    "desk": {
+      "label": "Support desk",
+      "description": "The menu in the caller's language: baggage, rebooking, refunds, a person, or a general question.",
+      "inputs": {
+        "lang": {
+          "type": "string",
+          "required": true
+        }
+      },
+      "start": "ask",
+      "nodes": [
+        {
+          "id": "ask",
+          "type": "speak",
+          "text": "How can I help you? You can ask about your baggage, changing a flight, a refund, or speaking to an agent.",
+          "translations": {
+            "es": "¿En qué puedo ayudarle? Puede preguntar por su equipaje, un cambio de vuelo, un reembolso o hablar con un agente."
+          },
+          "next": "hear"
+        },
+        {
+          "id": "hear",
+          "type": "listen",
+          "timeoutMs": 8000,
+          "next": "intent",
+          "onNoInput": "reprompt"
+        },
+        {
+          "id": "reprompt",
+          "type": "speak",
+          "text": "Sorry, I did not catch that.",
+          "translations": {
+            "es": "Disculpe, no le entendí."
+          },
+          "next": "hear"
+        },
+        {
+          "id": "intent",
+          "type": "route",
+          "input": "{{last.transcript}}",
+          "timeoutMs": 3000,
+          "paths": [
+            {
+              "id": "baggage",
+              "examples": [
+                "where is my bag",
+                "my luggage is missing",
+                "dónde está mi maleta",
+                "mi equipaje no llegó"
+              ],
+              "keywords": [
+                "bag",
+                "bags",
+                "baggage",
+                "luggage",
+                "equipaje",
+                "maleta",
+                "maletas"
+              ],
+              "next": "call_baggage"
+            },
+            {
+              "id": "rebook",
+              "examples": [
+                "I want to change my flight",
+                "can I rebook",
+                "quiero cambiar mi vuelo",
+                "necesito otro vuelo"
+              ],
+              "keywords": ["change", "rebook", "cambiar", "vuelo"],
+              "next": "call_rebook"
+            },
+            {
+              "id": "refund",
+              "examples": [
+                "I want a refund",
+                "can I get my money back",
+                "quiero un reembolso",
+                "quiero cancelar y que me devuelvan el dinero"
+              ],
+              "keywords": ["refund", "reembolso"],
+              "next": "call_refund"
+            },
+            {
+              "id": "human",
+              "examples": [
+                "let me talk to an agent",
+                "I want to speak to a person",
+                "quiero hablar con un agente",
+                "páseme con una persona"
+              ],
+              "keywords": ["agent", "person", "agente", "persona"],
+              "next": "call_human"
+            }
+          ],
+          "onNone": "faq",
+          "onError": "faq"
+        },
+        {
+          "id": "faq",
+          "type": "llm",
+          "instructions": "You answer general questions for Skyline Air support: carry-on is one bag of 8 kg plus a personal item, a checked bag is 23 kg, check-in opens 24 hours before departure and closes 60 minutes before. Answer in at most two short sentences a caller can hear. If you do not know, say so and offer to connect the caller to an agent.",
+          "send": "message",
+          "message": "{{last.transcript}}",
+          "tools": "none",
+          "speak": true,
+          "next": "ask",
+          "onError": "reprompt"
+        },
+        {
+          "id": "call_baggage",
+          "type": "subflow",
+          "flow": "baggage",
+          "next": "anything_else"
+        },
+        {
+          "id": "call_rebook",
+          "type": "subflow",
+          "flow": "rebook",
+          "next": "anything_else"
+        },
+        {
+          "id": "call_refund",
+          "type": "subflow",
+          "flow": "refund",
+          "next": "anything_else"
+        },
+        {
+          "id": "call_human",
+          "type": "subflow",
+          "flow": "human",
+          "next": "anything_else"
+        },
+        {
+          "id": "anything_else",
+          "type": "speak",
+          "text": "Is there anything else I can help you with?",
+          "translations": {
+            "es": "¿Puedo ayudarle con algo más?"
+          },
+          "next": "hear_more"
+        },
+        {
+          "id": "hear_more",
+          "type": "listen",
+          "timeoutMs": 8000,
+          "next": "more",
+          "onNoInput": "farewell"
+        },
+        {
+          "id": "more",
+          "type": "route",
+          "input": "{{last.transcript}}",
+          "timeoutMs": 3000,
+          "paths": [
+            {
+              "id": "yes",
+              "examples": ["yes", "yes please", "sí", "sí, por favor"],
+              "keywords": ["yes", "yeah", "sure", "sí", "si", "claro"],
+              "next": "ask"
+            },
+            {
+              "id": "no",
+              "examples": ["no", "no thanks", "no, gracias"],
+              "keywords": ["no", "nope"],
+              "next": "farewell"
+            }
+          ],
+          "onNone": "ask",
+          "onError": "farewell"
+        },
+        {
+          "id": "farewell",
+          "type": "speak",
+          "text": "Thank you for flying with Skyline Air. Goodbye.",
+          "translations": {
+            "es": "Gracias por volar con Skyline Air. Hasta luego."
+          },
+          "next": "leave"
+        },
+        {
+          "id": "leave",
+          "type": "exit"
+        }
+      ]
+    },
+    "baggage": {
+      "label": "Baggage status",
+      "description": "Asks for the booking code and reports where the bags are.",
+      "variables": {
+        "ref": {
+          "type": "string"
+        },
+        "answer": {
+          "type": "string"
+        }
+      },
+      "start": "ask_ref",
+      "nodes": [
+        {
+          "id": "ask_ref",
+          "type": "speak",
+          "text": "What is your booking reference?",
+          "translations": {
+            "es": "¿Cuál es su código de reserva?"
+          },
+          "next": "hear_ref"
+        },
+        {
+          "id": "hear_ref",
+          "type": "listen",
+          "timeoutMs": 8000,
+          "next": "set_ref",
+          "onNoInput": "ask_ref"
+        },
+        {
+          "id": "set_ref",
+          "type": "set",
+          "assign": {
+            "ref": "{{last.transcript}}"
+          },
+          "next": "check"
+        },
+        {
+          "id": "check",
+          "type": "llm",
+          "instructions": "You check where a passenger's checked bags are with the bag_status tool. Call the tool with the reference. If the tool says the booking was not found, answer exactly NOT_FOUND and nothing else. Otherwise answer with one short sentence a caller can hear, with no lists and no markup.",
+          "send": "message",
+          "message": "Booking reference: {{ref}}. Answer in the language whose ISO 639-1 code is {{session.language}}, except for NOT_FOUND.",
+          "tools": ["bag_status"],
+          "maxRounds": 3,
+          "saveAs": "answer",
+          "speak": false,
+          "next": "found",
+          "onError": "unavailable"
+        },
+        {
+          "id": "found",
+          "type": "decision",
+          "branches": [
+            {
+              "id": "missing",
+              "label": "No such booking",
+              "rules": {
+                "all": [
+                  {
+                    "var": "answer",
+                    "op": "matches",
+                    "value": "^\\s*NOT_FOUND\\s*$",
+                    "flags": "i"
+                  }
+                ]
+              },
+              "next": "not_found"
+            }
+          ],
+          "default": "say_result"
+        },
+        {
+          "id": "not_found",
+          "type": "speak",
+          "text": "I could not find booking {{ref}}. Please check the code and try again.",
+          "translations": {
+            "es": "No encontré la reserva {{ref}}. Revise el código e inténtelo de nuevo."
+          },
+          "next": "done"
+        },
+        {
+          "id": "say_result",
+          "type": "speak",
+          "text": "Here is what I found: {{answer}}",
+          "translations": {
+            "es": "Esto es lo que encontré: {{answer}}"
+          },
+          "next": "done"
+        },
+        {
+          "id": "unavailable",
+          "type": "speak",
+          "text": "I cannot reach that system right now.",
+          "translations": {
+            "es": "En este momento no puedo consultar ese sistema."
+          },
+          "next": "done"
+        },
+        {
+          "id": "done",
+          "type": "exit"
+        }
+      ]
+    },
+    "rebook": {
+      "label": "Change a flight",
+      "description": "Asks for the booking code and lists the flights it can move to.",
+      "variables": {
+        "ref": {
+          "type": "string"
+        },
+        "answer": {
+          "type": "string"
+        }
+      },
+      "start": "ask_ref",
+      "nodes": [
+        {
+          "id": "ask_ref",
+          "type": "speak",
+          "text": "What is your booking reference?",
+          "translations": {
+            "es": "¿Cuál es su código de reserva?"
+          },
+          "next": "hear_ref"
+        },
+        {
+          "id": "hear_ref",
+          "type": "listen",
+          "timeoutMs": 8000,
+          "next": "set_ref",
+          "onNoInput": "ask_ref"
+        },
+        {
+          "id": "set_ref",
+          "type": "set",
+          "assign": {
+            "ref": "{{last.transcript}}"
+          },
+          "next": "check"
+        },
+        {
+          "id": "check",
+          "type": "llm",
+          "instructions": "You list the flights a booking can move to with the rebook_options tool. Say whether a change is allowed and name at most two alternatives. Call the tool with the reference. If the tool says the booking was not found, answer exactly NOT_FOUND and nothing else. Otherwise answer with one short sentence a caller can hear, with no lists and no markup.",
+          "send": "message",
+          "message": "Booking reference: {{ref}}. Answer in the language whose ISO 639-1 code is {{session.language}}, except for NOT_FOUND.",
+          "tools": ["rebook_options"],
+          "maxRounds": 3,
+          "saveAs": "answer",
+          "speak": false,
+          "next": "found",
+          "onError": "unavailable"
+        },
+        {
+          "id": "found",
+          "type": "decision",
+          "branches": [
+            {
+              "id": "missing",
+              "label": "No such booking",
+              "rules": {
+                "all": [
+                  {
+                    "var": "answer",
+                    "op": "matches",
+                    "value": "^\\s*NOT_FOUND\\s*$",
+                    "flags": "i"
+                  }
+                ]
+              },
+              "next": "not_found"
+            }
+          ],
+          "default": "say_result"
+        },
+        {
+          "id": "not_found",
+          "type": "speak",
+          "text": "I could not find booking {{ref}}. Please check the code and try again.",
+          "translations": {
+            "es": "No encontré la reserva {{ref}}. Revise el código e inténtelo de nuevo."
+          },
+          "next": "done"
+        },
+        {
+          "id": "say_result",
+          "type": "speak",
+          "text": "Here is what I found: {{answer}}",
+          "translations": {
+            "es": "Esto es lo que encontré: {{answer}}"
+          },
+          "next": "done"
+        },
+        {
+          "id": "unavailable",
+          "type": "speak",
+          "text": "I cannot reach that system right now.",
+          "translations": {
+            "es": "En este momento no puedo consultar ese sistema."
+          },
+          "next": "done"
+        },
+        {
+          "id": "done",
+          "type": "exit"
+        }
+      ]
+    },
+    "refund": {
+      "label": "Refund",
+      "description": "Asks for the booking code and says whether it can be refunded.",
+      "variables": {
+        "ref": {
+          "type": "string"
+        },
+        "answer": {
+          "type": "string"
+        }
+      },
+      "start": "ask_ref",
+      "nodes": [
+        {
+          "id": "ask_ref",
+          "type": "speak",
+          "text": "What is your booking reference?",
+          "translations": {
+            "es": "¿Cuál es su código de reserva?"
+          },
+          "next": "hear_ref"
+        },
+        {
+          "id": "hear_ref",
+          "type": "listen",
+          "timeoutMs": 8000,
+          "next": "set_ref",
+          "onNoInput": "ask_ref"
+        },
+        {
+          "id": "set_ref",
+          "type": "set",
+          "assign": {
+            "ref": "{{last.transcript}}"
+          },
+          "next": "check"
+        },
+        {
+          "id": "check",
+          "type": "llm",
+          "instructions": "You tell a passenger whether a booking can be refunded with the refund_eligibility tool, and the amount in euros. Call the tool with the reference. If the tool says the booking was not found, answer exactly NOT_FOUND and nothing else. Otherwise answer with one short sentence a caller can hear, with no lists and no markup.",
+          "send": "message",
+          "message": "Booking reference: {{ref}}. Answer in the language whose ISO 639-1 code is {{session.language}}, except for NOT_FOUND.",
+          "tools": ["refund_eligibility"],
+          "maxRounds": 3,
+          "saveAs": "answer",
+          "speak": false,
+          "next": "found",
+          "onError": "unavailable"
+        },
+        {
+          "id": "found",
+          "type": "decision",
+          "branches": [
+            {
+              "id": "missing",
+              "label": "No such booking",
+              "rules": {
+                "all": [
+                  {
+                    "var": "answer",
+                    "op": "matches",
+                    "value": "^\\s*NOT_FOUND\\s*$",
+                    "flags": "i"
+                  }
+                ]
+              },
+              "next": "not_found"
+            }
+          ],
+          "default": "say_result"
+        },
+        {
+          "id": "not_found",
+          "type": "speak",
+          "text": "I could not find booking {{ref}}. Please check the code and try again.",
+          "translations": {
+            "es": "No encontré la reserva {{ref}}. Revise el código e inténtelo de nuevo."
+          },
+          "next": "done"
+        },
+        {
+          "id": "say_result",
+          "type": "speak",
+          "text": "Here is what I found: {{answer}}",
+          "translations": {
+            "es": "Esto es lo que encontré: {{answer}}"
+          },
+          "next": "done"
+        },
+        {
+          "id": "unavailable",
+          "type": "speak",
+          "text": "I cannot reach that system right now.",
+          "translations": {
+            "es": "En este momento no puedo consultar ese sistema."
+          },
+          "next": "done"
+        },
+        {
+          "id": "done",
+          "type": "exit"
+        }
+      ]
+    },
+    "human": {
+      "label": "Hand off to an agent",
+      "description": "Tells the caller an agent is taking over and ends the call.",
+      "start": "handoff_say",
+      "nodes": [
+        {
+          "id": "handoff_say",
+          "type": "speak",
+          "text": "One moment, I am passing you to an agent. Please stay on the line.",
+          "translations": {
+            "es": "Un momento, le paso con un agente. Por favor, no cuelgue."
+          },
+          "next": "handoff"
+        },
+        {
+          "id": "handoff",
+          "type": "end",
+          "reason": "handoff"
+        }
+      ]
+    },
+    "sorry": {
+      "label": "Apology",
+      "description": "Runs when an error has no other handler.",
+      "start": "apology",
+      "nodes": [
+        {
+          "id": "apology",
+          "type": "speak",
+          "text": "Sorry, something went wrong on our side. Please call again in a few minutes.",
+          "translations": {
+            "es": "Lo sentimos, algo salió mal de nuestra parte. Por favor, vuelva a llamar en unos minutos."
+          },
+          "next": "stop"
+        },
+        {
+          "id": "stop",
+          "type": "end",
+          "reason": "flow_error"
+        }
+      ]
+    }
+  }
+}

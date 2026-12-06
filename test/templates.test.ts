@@ -50,6 +50,7 @@ describe("agent template registry", () => {
         .sort(),
     ).toEqual(
       [
+        "airline-support",
         "crash",
         "echo",
         "echo-dc",
@@ -85,7 +86,7 @@ describe("agent template registry", () => {
   it("filters templates by kind", () => {
     const product = listTemplates({ kind: "product" });
     expect(product.every((template) => template.kind === "product")).toBe(true);
-    expect(product).toHaveLength(23);
+    expect(product).toHaveLength(24);
 
     const e2e = listTemplates({ kind: "e2e" });
     expect(e2e.every((template) => template.kind === "e2e")).toBe(true);
@@ -116,7 +117,7 @@ describe("agent template registry", () => {
     }
     expect(
       AGENT_TEMPLATES.filter((t) => t.keepSourcePaths).map((t) => t.id),
-    ).toEqual(["flow-agent"]);
+    ).toEqual(["flow-agent", "airline-support"]);
   });
 
   it("flow-agent keeps its folders and the root-level workflow path", () => {
@@ -219,6 +220,7 @@ describe("seed template bundles", () => {
   it("marks only product templates as seedOnCreate", () => {
     expect(seedIds.sort()).toEqual(
       [
+        "airline-support",
         "echo",
         "echo-dc",
         "flow-agent",

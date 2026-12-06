@@ -64,6 +64,7 @@ describe("src/flow/core stays portable", () => {
       "index.ts",
       "interpreter.ts",
       "json-pointer.ts",
+      "language.ts",
       "migrate.ts",
       "mock-effects.ts",
       "mocks.ts",

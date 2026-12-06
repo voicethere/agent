@@ -2,7 +2,7 @@
  * `voicethere.flow.tests.json`: scenarios run through `createFlowTestRun`
  * without a test framework. Browser-safe (the editor runs it too).
  */
-import type { FlowMocks } from "../core/index.js";
+import type { FlowMocks, FlowTraceEvent } from "../core/index.js";
 import {
   matchEndedWith,
   matchSaid,
@@ -33,6 +33,11 @@ export interface FlowTestExpect {
   vars?: Record<string, unknown>;
   /** `[]`: no error at all. Otherwise each entry must match an error of the run. */
   errors?: { nodeId: string; code?: string; handled?: boolean }[];
+  /**
+   * Ordered language switches of the run: the target of every successful
+   * switch around a sub-flow call, restores included. `[]`: no switch at all.
+   */
+  languages?: string[];
 }
 
 export interface FlowTestTurnSpec {
@@ -82,6 +87,7 @@ const EXPECT_SCHEMA = {
     visited: { type: "array", items: { type: "string" } },
     ended: { type: "string" },
     vars: { type: "object" },
+    languages: { type: "array", items: { type: "string" } },
     errors: {
       type: "array",
       items: {
@@ -160,7 +166,12 @@ function checkKeys(
 
 function checkExpect(v: unknown, at: string, errs: string[]): void {
   if (!isObj(v)) return void errs.push(`${at}: must be an object`);
-  checkKeys(v, ["said", "visited", "ended", "vars", "errors"], at, errs);
+  checkKeys(
+    v,
+    ["said", "visited", "ended", "vars", "errors", "languages"],
+    at,
+    errs,
+  );
   if (v.said !== undefined) {
     const s = v.said;
     if (isObj(s)) {
@@ -185,6 +196,14 @@ function checkExpect(v: unknown, at: string, errs: string[]): void {
     errs.push(`${at}/ended: must be a string`);
   if (v.vars !== undefined && !isObj(v.vars))
     errs.push(`${at}/vars: must be an object`);
+  if (
+    v.languages !== undefined &&
+    !(
+      Array.isArray(v.languages) &&
+      v.languages.every((x) => typeof x === "string")
+    )
+  )
+    errs.push(`${at}/languages: must be an array of language codes`);
   if (v.errors !== undefined) {
     if (!Array.isArray(v.errors)) errs.push(`${at}/errors: must be an array`);
     else
@@ -277,8 +296,8 @@ const said = (s: FlowTestSaid): string | RegExp =>
 
 function check(
   e: FlowTestExpect,
-  scope: { replies: string[]; path: string[] },
-  run: MatcherRun,
+  scope: { replies: string[]; path: string[]; trace: FlowTraceEvent[] },
+  run: MatcherRun & Pick<FlowTestRun, "trace">,
   label: string,
   failures: string[],
 ): void {
@@ -293,6 +312,15 @@ function check(
       failures.push(
         `${label}: expected variable \`${k}\` to equal ${JSON.stringify(v)}, got ${JSON.stringify(run.vars[k]) ?? "undefined"}`,
       );
+  if (e.languages !== undefined) {
+    const have = scope.trace.flatMap((x) =>
+      x.language ? [x.language.to] : [],
+    );
+    if (JSON.stringify(have) !== JSON.stringify(e.languages))
+      failures.push(
+        `${label}: expected language switches [${e.languages.join(", ")}], got [${have.join(", ")}]`,
+      );
+  }
   if (e.errors !== undefined) {
     const have = run.errors;
     const show = have.length
@@ -351,11 +379,19 @@ export async function runFlowTests(
       });
       await run.start();
       for (const [i, u] of t.turns.entries()) {
+        const before = run.trace.length;
         const turn =
           u.silence === true
             ? await run.silence()
             : await run.say(u.say!, u.language ? { language: u.language } : {});
-        if (u.expect) check(u.expect, turn, run, `turn ${i + 1}`, failures);
+        if (u.expect)
+          check(
+            u.expect,
+            { ...turn, trace: run.trace.slice(before) },
+            run,
+            `turn ${i + 1}`,
+            failures,
+          );
       }
       if (t.expect) check(t.expect, run, run, "test", failures);
     } catch (e) {

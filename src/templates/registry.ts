@@ -457,6 +457,45 @@ export const AGENT_TEMPLATES: readonly AgentTemplateDefinition[] = [
     },
   },
   {
+    id: "airline-support",
+    entry: "airline-support/agent.ts",
+    kind: "product",
+    seedOnCreate: true,
+    title: "Airline support hotline",
+    summary:
+      "Bilingual (English/Spanish) airline support desk built from reusable sub-flows.",
+    category: "voice-data",
+    description:
+      "A conversation flow that asks the caller for English or Spanish, then runs a support desk sub-flow in that language. The desk calls sub-flows for baggage, rebooking, refunds and a hand-off, and answers other questions with an LLM. Local tools over an in-memory sample stand in for your reservation system.",
+    sourceFiles: [
+      "airline-support/agent.ts",
+      "airline-support/voicethere.flow.json",
+      "airline-support/voicethere.flow.mocks.json",
+      "airline-support/tools.ts",
+      "airline-support/voicethere.flow.tests.json",
+      "airline-support/flow.test.ts",
+      "airline-support/jest.config.js",
+      // Its own workflow: the shared one points at flow-agent/.
+      "airline-support/.github/workflows/flow-tests.yml",
+    ],
+    npmDependencies: {
+      openai: "^7.43.0",
+      "@anthropic-ai/sdk": "^1.3.0",
+      "@google/genai": "^2.31.0",
+      "@modelcontextprotocol/sdk": "^1.32.2",
+      ioredis: "^5.11.1",
+    },
+    keepSourcePaths: true,
+    devDependencies: {
+      "@swc/core": "1.16.22",
+      "@swc/jest": "0.2.39",
+      jest: "30.5.2",
+    },
+    scripts: {
+      test: "node --experimental-vm-modules node_modules/jest/bin/jest.js --config airline-support/jest.config.js",
+    },
+  },
+  {
     id: "llm-docs-rag",
     entry: "llm-docs-rag/agent.ts",
     kind: "product",

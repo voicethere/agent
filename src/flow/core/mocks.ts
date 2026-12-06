@@ -16,6 +16,8 @@ export interface FlowMockCase {
     | { text: string; toolCalls?: { name: string; input: unknown }[] }
     | { error: string };
   route?: { path: string } | { error: string };
+  /** On a sub-flow or loop call node: the language switch fails (`LANGUAGE_SWITCH_FAILED`). */
+  languageFails?: boolean;
 }
 
 export interface FlowMocks {
@@ -88,6 +90,40 @@ export function validateMocks(
       continue;
     }
     const want = kindOf(node);
+    const isCall = node.type === "subflow" || node.type === "loop";
+    if (!want && isCall) {
+      if (!Array.isArray(cases)) {
+        add("MOCKS_SHAPE", "cases must be an array", base, nodeId);
+        continue;
+      }
+      cases.forEach((c: unknown, i) => {
+        const cp = `${base}/${i}`;
+        if (!isObj(c) || typeof c["name"] !== "string" || c["name"] === "") {
+          add("MOCKS_SHAPE", "a case needs a name", cp, nodeId);
+          return;
+        }
+        for (const k of KINDS) {
+          if (c[k] !== undefined)
+            add(
+              "MOCK_KIND_MISMATCH",
+              `case ${c["name"]} has ${k} data but node ${nodeId} is ${node.type}`,
+              `${cp}/${k}`,
+              nodeId,
+            );
+        }
+        if (
+          c["languageFails"] !== undefined &&
+          typeof c["languageFails"] !== "boolean"
+        )
+          add(
+            "MOCKS_SHAPE",
+            "languageFails must be a boolean",
+            `${cp}/languageFails`,
+            nodeId,
+          );
+      });
+      continue;
+    }
     if (!want) {
       add(
         "MOCK_KIND_MISMATCH",

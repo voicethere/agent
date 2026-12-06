@@ -7,7 +7,7 @@ import { openai } from "../../src/llm/openai.js";
 import { gemini } from "../../src/llm/gemini.js";
 import { anthropic } from "../../src/llm/anthropic.js";
 import { LlmProviderError } from "../../src/llm/types.js";
-import type { LlmEmbedder } from "../../src/llm/types.js";
+import type { LlmEmbedder, LlmProviderModule } from "../../src/llm/types.js";
 
 interface Reply {
   status?: number;
@@ -202,6 +202,23 @@ describe("embeddings", () => {
 
   it("timeout: 3 attempts then LLM_TIMEOUT", async () => {
     mock = await startServer(() => ({ hang: true }));
+    // Attempts are counted where withEmbedBounds starts them, not at the
+    // server: a starved worker can hit the 50 ms bound before the request
+    // body reaches the mock, so the server-side count is timing-dependent.
+    let attempts = 0;
+    const counted: LlmProviderModule = {
+      ...openai,
+      createEmbedder: (o) => {
+        const inner = openai.createEmbedder!(o);
+        return {
+          id: inner.id,
+          embed: (r) => {
+            attempts++;
+            return inner.embed(r);
+          },
+        };
+      },
+    };
     const e = createLlmEmbedder(
       {
         provider: "openai",
@@ -209,12 +226,13 @@ describe("embeddings", () => {
         baseUrl: mock.baseUrl,
         embedBounds: { timeoutMs: 50, retries: 2, retryDelayMs: 1 },
       },
-      [openai],
+      [counted],
     );
     await expect(e.embed({ model: "m", inputs: ["x"] })).rejects.toMatchObject({
       code: "LLM_TIMEOUT",
     });
-    expect(mock.requests).toHaveLength(3);
+    expect(attempts).toBe(3);
+    expect(mock.requests.length).toBeLessThanOrEqual(3);
   });
 
   it("caller abort: LLM_ABORTED after 1 attempt, no retry", async () => {

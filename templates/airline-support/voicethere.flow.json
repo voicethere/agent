@@ -325,7 +325,10 @@
         "ref": {
           "type": "string"
         },
-        "answer": {
+        "found": {
+          "type": "boolean"
+        },
+        "bagStatus": {
           "type": "string"
         }
       },
@@ -357,14 +360,15 @@
         },
         {
           "id": "check",
-          "type": "llm",
-          "instructions": "You check where a passenger's checked bags are with the bag_status tool. Call the tool with the reference. If the tool says the booking was not found, answer exactly NOT_FOUND and nothing else. Otherwise answer with one short sentence a caller can hear, with no lists and no markup.",
-          "send": "message",
-          "message": "Booking reference: {{ref}}. Answer in the language whose ISO 639-1 code is {{session.language}}, except for NOT_FOUND.",
-          "tools": ["bag_status"],
-          "maxRounds": 3,
-          "saveAs": "answer",
-          "speak": false,
+          "type": "tool",
+          "tool": "bag_status",
+          "args": {
+            "ref": "{{ref}}"
+          },
+          "map": {
+            "found": "/found",
+            "bagStatus": "/status"
+          },
           "next": "found",
           "onError": "unavailable"
         },
@@ -373,22 +377,60 @@
           "type": "decision",
           "branches": [
             {
-              "id": "missing",
-              "label": "No such booking",
+              "id": "yes",
+              "label": "The booking exists",
               "rules": {
                 "all": [
                   {
-                    "var": "answer",
-                    "op": "matches",
-                    "value": "^\\s*NOT_FOUND\\s*$",
-                    "flags": "i"
+                    "var": "found",
+                    "op": "eq",
+                    "value": true
                   }
                 ]
               },
-              "next": "not_found"
+              "next": "where"
             }
           ],
-          "default": "say_result"
+          "default": "not_found"
+        },
+        {
+          "id": "where",
+          "type": "decision",
+          "branches": [
+            {
+              "id": "yes",
+              "label": "The bags are on the aircraft",
+              "rules": {
+                "all": [
+                  {
+                    "var": "bagStatus",
+                    "op": "eq",
+                    "value": "loaded"
+                  }
+                ]
+              },
+              "next": "say_loaded"
+            }
+          ],
+          "default": "say_waiting"
+        },
+        {
+          "id": "say_loaded",
+          "type": "speak",
+          "text": "Your checked bags are loaded on the aircraft.",
+          "translations": {
+            "es": "Su equipaje facturado ya está cargado en el avión."
+          },
+          "next": "done"
+        },
+        {
+          "id": "say_waiting",
+          "type": "speak",
+          "text": "Your checked bags are still waiting at the check-in belt.",
+          "translations": {
+            "es": "Su equipaje facturado sigue esperando en la cinta de facturación."
+          },
+          "next": "done"
         },
         {
           "id": "not_found",
@@ -396,15 +438,6 @@
           "text": "I could not find booking {{ref}}. Please check the code and try again.",
           "translations": {
             "es": "No encontré la reserva {{ref}}. Revise el código e inténtelo de nuevo."
-          },
-          "next": "done"
-        },
-        {
-          "id": "say_result",
-          "type": "speak",
-          "text": "Here is what I found: {{answer}}",
-          "translations": {
-            "es": "Esto es lo que encontré: {{answer}}"
           },
           "next": "done"
         },
@@ -430,7 +463,19 @@
         "ref": {
           "type": "string"
         },
-        "answer": {
+        "found": {
+          "type": "boolean"
+        },
+        "allowed": {
+          "type": "boolean"
+        },
+        "altFlight": {
+          "type": "string"
+        },
+        "altDate": {
+          "type": "string"
+        },
+        "altTime": {
           "type": "string"
         }
       },
@@ -462,14 +507,18 @@
         },
         {
           "id": "check",
-          "type": "llm",
-          "instructions": "You list the flights a booking can move to with the rebook_options tool. Say whether a change is allowed and name at most two alternatives. Call the tool with the reference. If the tool says the booking was not found, answer exactly NOT_FOUND and nothing else. Otherwise answer with one short sentence a caller can hear, with no lists and no markup.",
-          "send": "message",
-          "message": "Booking reference: {{ref}}. Answer in the language whose ISO 639-1 code is {{session.language}}, except for NOT_FOUND.",
-          "tools": ["rebook_options"],
-          "maxRounds": 3,
-          "saveAs": "answer",
-          "speak": false,
+          "type": "tool",
+          "tool": "rebook_options",
+          "args": {
+            "ref": "{{ref}}"
+          },
+          "map": {
+            "found": "/found",
+            "allowed": "/changeAllowed",
+            "altFlight": "/alternatives/0/flight",
+            "altDate": "/alternatives/0/date",
+            "altTime": "/alternatives/0/time"
+          },
           "next": "found",
           "onError": "unavailable"
         },
@@ -478,22 +527,60 @@
           "type": "decision",
           "branches": [
             {
-              "id": "missing",
-              "label": "No such booking",
+              "id": "yes",
+              "label": "The booking exists",
               "rules": {
                 "all": [
                   {
-                    "var": "answer",
-                    "op": "matches",
-                    "value": "^\\s*NOT_FOUND\\s*$",
-                    "flags": "i"
+                    "var": "found",
+                    "op": "eq",
+                    "value": true
                   }
                 ]
               },
-              "next": "not_found"
+              "next": "changeable"
             }
           ],
-          "default": "say_result"
+          "default": "not_found"
+        },
+        {
+          "id": "changeable",
+          "type": "decision",
+          "branches": [
+            {
+              "id": "yes",
+              "label": "The fare can be changed",
+              "rules": {
+                "all": [
+                  {
+                    "var": "allowed",
+                    "op": "eq",
+                    "value": true
+                  }
+                ]
+              },
+              "next": "say_options"
+            }
+          ],
+          "default": "say_no_change"
+        },
+        {
+          "id": "say_options",
+          "type": "speak",
+          "text": "You can move to flight {{altFlight}} on {{altDate}} at {{altTime}}.",
+          "translations": {
+            "es": "Puede cambiarse al vuelo {{altFlight}} del {{altDate}} a las {{altTime}}."
+          },
+          "next": "done"
+        },
+        {
+          "id": "say_no_change",
+          "type": "speak",
+          "text": "This fare cannot be changed.",
+          "translations": {
+            "es": "Esta tarifa no admite cambios."
+          },
+          "next": "done"
         },
         {
           "id": "not_found",
@@ -501,15 +588,6 @@
           "text": "I could not find booking {{ref}}. Please check the code and try again.",
           "translations": {
             "es": "No encontré la reserva {{ref}}. Revise el código e inténtelo de nuevo."
-          },
-          "next": "done"
-        },
-        {
-          "id": "say_result",
-          "type": "speak",
-          "text": "Here is what I found: {{answer}}",
-          "translations": {
-            "es": "Esto es lo que encontré: {{answer}}"
           },
           "next": "done"
         },
@@ -535,8 +613,14 @@
         "ref": {
           "type": "string"
         },
-        "answer": {
-          "type": "string"
+        "found": {
+          "type": "boolean"
+        },
+        "eligible": {
+          "type": "boolean"
+        },
+        "amountEur": {
+          "type": "number"
         }
       },
       "start": "ask_ref",
@@ -567,14 +651,16 @@
         },
         {
           "id": "check",
-          "type": "llm",
-          "instructions": "You tell a passenger whether a booking can be refunded with the refund_eligibility tool, and the amount in euros. Call the tool with the reference. If the tool says the booking was not found, answer exactly NOT_FOUND and nothing else. Otherwise answer with one short sentence a caller can hear, with no lists and no markup.",
-          "send": "message",
-          "message": "Booking reference: {{ref}}. Answer in the language whose ISO 639-1 code is {{session.language}}, except for NOT_FOUND.",
-          "tools": ["refund_eligibility"],
-          "maxRounds": 3,
-          "saveAs": "answer",
-          "speak": false,
+          "type": "tool",
+          "tool": "refund_eligibility",
+          "args": {
+            "ref": "{{ref}}"
+          },
+          "map": {
+            "found": "/found",
+            "eligible": "/eligible",
+            "amountEur": "/amountEur"
+          },
           "next": "found",
           "onError": "unavailable"
         },
@@ -583,22 +669,60 @@
           "type": "decision",
           "branches": [
             {
-              "id": "missing",
-              "label": "No such booking",
+              "id": "yes",
+              "label": "The booking exists",
               "rules": {
                 "all": [
                   {
-                    "var": "answer",
-                    "op": "matches",
-                    "value": "^\\s*NOT_FOUND\\s*$",
-                    "flags": "i"
+                    "var": "found",
+                    "op": "eq",
+                    "value": true
                   }
                 ]
               },
-              "next": "not_found"
+              "next": "refundable"
             }
           ],
-          "default": "say_result"
+          "default": "not_found"
+        },
+        {
+          "id": "refundable",
+          "type": "decision",
+          "branches": [
+            {
+              "id": "yes",
+              "label": "The fare is refundable",
+              "rules": {
+                "all": [
+                  {
+                    "var": "eligible",
+                    "op": "eq",
+                    "value": true
+                  }
+                ]
+              },
+              "next": "say_refund"
+            }
+          ],
+          "default": "say_no_refund"
+        },
+        {
+          "id": "say_refund",
+          "type": "speak",
+          "text": "This booking is fully refundable: {{amountEur}} euros.",
+          "translations": {
+            "es": "Esta reserva es totalmente reembolsable: {{amountEur}} euros."
+          },
+          "next": "done"
+        },
+        {
+          "id": "say_no_refund",
+          "type": "speak",
+          "text": "This fare is not refundable.",
+          "translations": {
+            "es": "Esta tarifa no es reembolsable."
+          },
+          "next": "done"
         },
         {
           "id": "not_found",
@@ -606,15 +730,6 @@
           "text": "I could not find booking {{ref}}. Please check the code and try again.",
           "translations": {
             "es": "No encontré la reserva {{ref}}. Revise el código e inténtelo de nuevo."
-          },
-          "next": "done"
-        },
-        {
-          "id": "say_result",
-          "type": "speak",
-          "text": "Here is what I found: {{answer}}",
-          "translations": {
-            "es": "Esto es lo que encontré: {{answer}}"
           },
           "next": "done"
         },

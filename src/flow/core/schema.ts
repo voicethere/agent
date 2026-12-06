@@ -238,6 +238,20 @@ export const FLOW_NODE_SCHEMAS: Record<string, JsonSchema> = {
     next: TARGET,
     onError: TARGET,
   }),
+  tool: node("tool", ["tool", "next"], {
+    tool: STR,
+    args: {
+      type: "object",
+      additionalProperties: {
+        oneOf: [TEXT, { type: "number" }, { type: "boolean" }],
+      },
+    },
+    map: STR_MAP,
+    saveAs: STR,
+    timeoutMs: INT_MIN1,
+    next: TARGET,
+    onError: TARGET,
+  }),
   llm: node("llm", ["instructions", "send", "next"], {
     instructions: TEXT,
     send: { enum: ["conversation", "message"] },

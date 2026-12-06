@@ -154,6 +154,7 @@ function targetsOf(n: FlowNode, b: string): { path: string; target: string }[] {
       break;
     case "http":
     case "mcp":
+    case "tool":
     case "llm":
     case "subflow":
     case "loop":
@@ -221,6 +222,7 @@ function templatesOf(
       deepStrings(n.body, `${b}/body`, cb);
       break;
     case "mcp":
+    case "tool":
       deepStrings(n.args, `${b}/args`, cb);
       break;
     case "llm":
@@ -447,6 +449,12 @@ export function validateFlow(
         for (const k of Object.keys(n.map ?? {})) into.add(k);
         into.add(`${n.id}.result`);
       }
+      if (n.type === "tool") {
+        for (const k of Object.keys(n.map ?? {})) into.add(k);
+        if (n.saveAs) into.add(n.saveAs);
+        if (!n.saveAs && Object.keys(n.map ?? {}).length === 0)
+          into.add(`${n.id}.result`);
+      }
       if (n.type === "llm" && n.saveAs) into.add(n.saveAs);
     }
   };
@@ -491,6 +499,7 @@ export function validateFlow(
     "route",
     "http",
     "mcp",
+    "tool",
     "llm",
     "subflow",
     "loop",
@@ -1115,7 +1124,7 @@ export function validateFlow(
   const rootIds = new Map<string, string>();
   for (const e of entries) {
     if (e.sc.sub !== undefined && e.sc.sub.shareVariables !== true) continue;
-    if (!["http", "mcp", "route", "llm"].includes(e.n.type)) continue;
+    if (!["http", "mcp", "tool", "route", "llm"].includes(e.n.type)) continue;
     const first = rootIds.get(e.n.id);
     if (first === undefined) rootIds.set(e.n.id, e.qid);
     else
@@ -1135,6 +1144,15 @@ export function validateFlow(
   }
   (flow.tools?.toolSources ?? []).forEach((s, i) => {
     if (s.kind !== "mcp") return;
+    // "custom" is the owner name of the project's own tools: the `tool` node,
+    // mocks and recordings tell the two apart by it.
+    if (s.name === "custom") {
+      err(
+        "FLOW_MCP_SOURCE_RESERVED",
+        'MCP source name "custom" is reserved for custom tools',
+        `/tools/toolSources/${i}/name`,
+      );
+    }
     const p = urlProblem(s.url);
     if (p) err(p.code, p.message, `/tools/toolSources/${i}/url`);
   });
@@ -1257,6 +1275,26 @@ export function validateFlow(
           warnings,
           "FLOW_TOOL_UNKNOWN",
           `Tool "${n.tool}" was not found`,
+          `${path}/tool`,
+          qid,
+        );
+      }
+    }
+    if (n.type === "tool") {
+      Object.entries(n.map ?? {}).forEach(([k, ptr]) => {
+        if (ptr !== "" && !ptr.startsWith("/")) {
+          err(
+            "FLOW_MAP_POINTER",
+            `Map "${k}": "${ptr}" is not a JSON Pointer (use "" or a path starting with "/")`,
+            `${path}/map/${esc(k)}`,
+            qid,
+          );
+        }
+      });
+      if (toolNames && !toolNames.has(n.tool)) {
+        err(
+          "FLOW_TOOL_NODE_UNKNOWN",
+          `Custom tool "${n.tool}" was not found`,
           `${path}/tool`,
           qid,
         );

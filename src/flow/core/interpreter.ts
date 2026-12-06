@@ -519,10 +519,16 @@ export class FlowSession {
     map: [string, string][],
     body: unknown,
     changed: string[],
+    nullOnMiss = false,
   ): void {
     for (const [name, pointer] of map) {
       const v = resolvePointer(body, pointer);
-      if (v === undefined) continue;
+      if (v === undefined) {
+        if (!nullOnMiss) continue;
+        this.scope[name] = null;
+        changed.push(name);
+        continue;
+      }
       this.scope[name] = v;
       changed.push(name);
     }
@@ -1139,6 +1145,51 @@ export class FlowSession {
               else {
                 this.scope[`${this.bare(node)}.result`] =
                   structured ?? out.v.content;
+                changed.push(`${this.bare(node)}.result`);
+              }
+            }
+          }
+          if (code !== undefined) {
+            this.setError(node, code, changed);
+            fail(code, { varsChanged: changed });
+          } else {
+            this.clearError(node, changed);
+            done(node.next, { varsChanged: changed });
+          }
+          break;
+        }
+        case "tool": {
+          const args =
+            node.args === undefined
+              ? {}
+              : renderValue(node.args, (p) => this.render(p));
+          const out = await this.bounded(node.timeoutMs, (sig) =>
+            this.fx.tool("custom", node.tool, args, sig, {
+              timeoutMs: node.timeoutMs,
+            }),
+          );
+          if (this.stale(seq)) return;
+          const changed: string[] = [];
+          let code: string | undefined;
+          if (out.k === "timeout") code = "TOOL_TIMEOUT";
+          else if (out.k === "err") code = errorCode(out.err, "TOOL_ERROR");
+          else if (out.k === "ok") {
+            if (out.v.isError) code = "TOOL_FAILED";
+            else {
+              const parsed = parseJson(out.v.content);
+              const structured =
+                parsed !== null && typeof parsed === "object"
+                  ? parsed
+                  : undefined;
+              const whole = structured ?? out.v.content;
+              if (node.map.length > 0)
+                this.applyMap(node.map, whole, changed, true);
+              if (node.saveAs !== undefined) {
+                this.scope[node.saveAs] = whole;
+                changed.push(node.saveAs);
+              }
+              if (node.map.length === 0 && node.saveAs === undefined) {
+                this.scope[`${this.bare(node)}.result`] = whole;
                 changed.push(`${this.bare(node)}.result`);
               }
             }

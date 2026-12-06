@@ -37,6 +37,9 @@ export const FLOW_ENGINE_ERROR_CODES: ReadonlySet<string> = new Set([
   "MCP_TIMEOUT",
   "MCP_ERROR",
   "MCP_TOOL_ERROR",
+  "TOOL_TIMEOUT",
+  "TOOL_ERROR",
+  "TOOL_FAILED",
 ]);
 
 /** The code to report for a node error: the engine's own, else `EXTERNAL`. */

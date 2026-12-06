@@ -12,6 +12,8 @@ export interface FlowMockCase {
   name: string;
   http?: FlowMockHttp;
   mcp?: FlowMockMcp;
+  /** Answer of a `tool` node (a custom tool): same shape as `mcp`. */
+  tool?: FlowMockMcp;
   llm?:
     | { text: string; toolCalls?: { name: string; input: unknown }[] }
     | { error: string };
@@ -39,7 +41,7 @@ export interface FlowMocksValidation {
   errors: FlowMockIssue[];
 }
 
-const KINDS = ["http", "mcp", "llm", "route"] as const;
+const KINDS = ["http", "mcp", "tool", "llm", "route"] as const;
 type MockKind = (typeof KINDS)[number];
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
@@ -152,7 +154,7 @@ export function validateMocks(
             nodeId,
           );
       }
-      for (const k of ["mcp", "llm", "route"] as const) {
+      for (const k of ["mcp", "tool", "llm", "route"] as const) {
         const d = c[k];
         if (isObj(d) && d["error"] !== undefined) {
           const e = d["error"];

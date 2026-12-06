@@ -696,9 +696,32 @@ A rule with `"op": "matches"` tests a string variable against a regular expressi
 { "var": "last.transcript", "op": "matches", "value": "^(yes|yeah)\\b", "flags": "i" }
 ```
 
+#### Tool node
+
+A `tool` node calls one of your own tools, the ones you define with `defineTool` and pass to `createFlowAgent({ flow, tools })`, by name. No model is involved: the node runs the tool, parses its JSON result and saves fields of it into variables. Use it for lookups whose answer a later `decision` branches on. An `mcp` node reaches MCP sources only; use `tool` for a custom tool.
+
+```json
+{
+  "id": "check",
+  "type": "tool",
+  "tool": "refund_eligibility",
+  "args": { "ref": "{{ref}}" },
+  "map": { "found": "/found", "eligible": "/eligible", "amountEur": "/amountEur" },
+  "next": "found",
+  "onError": "unavailable"
+}
+```
+
+- `tool` is the custom tool's name. `args` holds strings (templates allowed), numbers and booleans, and is sent as the tool's input object.
+- `map` copies fields of the JSON result into variables, as on an `http` node: variable name to JSON Pointer. A pointer that does not resolve sets its variable to `null`, so a second call never keeps a value from the first (unlike `http`, which leaves the variable as it is). Validation rejects a pointer that is neither `""` nor starts with `/` (`FLOW_MAP_POINTER`). `saveAs` stores the whole result in one variable. With neither, the result is saved as `<id>.result`. A result that is not a JSON object or array is kept as text.
+- `timeoutMs` bounds the call (default 15 seconds).
+- A tool that is slow, fails or returns an error sets `error.<id>` to `TOOL_TIMEOUT` (slower than `timeoutMs`), `TOOL_FAILED` (the tool threw, reported an error, or no custom tool has that name) or `TOOL_ERROR` (the call could not be made at all, for example the tool runtime failed to start), and takes `onError`.
+- When you pass the project's tool names to `validateFlow` (`toolNames`), a `tool` that is not among them is the error `FLOW_TOOL_NODE_UNKNOWN`. Without the list the check does not run, and an unknown name fails at run time with `TOOL_FAILED`.
+- In tests, a `tool` node is answered by a `tool` mock case, with the same shapes as `mcp`: `{ "tool": { "result": { "found": true } } }`, `{ "tool": { "isError": true, "content": "..." } }` or `{ "tool": { "error": "TOOL_ERROR" } }`.
+
 #### Flow-wide error handler
 
-Set `onError` at the top level of the flow to the id of a node that handles failures. Any `route`, `http`, `mcp` or `llm` node without its own `onError` continues there when it fails. A node's own `onError` takes precedence. If a node has an error path and neither it nor the flow sets a target, validation reports `FLOW_MISSING_ERROR_TARGET`.
+Set `onError` at the top level of the flow to the id of a node that handles failures. Any `route`, `http`, `mcp`, `tool` or `llm` node without its own `onError` continues there when it fails. A node's own `onError` takes precedence. If a node has an error path and neither it nor the flow sets a target, validation reports `FLOW_MISSING_ERROR_TARGET`.
 
 ```json
 { "version": 1, "start": "greet", "onError": "sorry", "models": {}, "nodes": [] }
@@ -729,7 +752,7 @@ Sub-flow names match `^[A-Za-z][A-Za-z0-9_-]{0,63}$`. A sub-flow has its own `st
 
 **Scopes.** An isolated sub-flow runs in its own variables: its inputs plus its `variables`. It cannot read the caller's variables. The only names it sees from the root are the prefixes `last.`, `session.` and `lastError.`. Variables set inside it are discarded on return, except the ones you map through `outputs`. With `"shareVariables": true` a sub-flow runs directly in the caller's variables and has no `inputs`, `variables` or `outputs` (`FLOW_SUBFLOW_SHARED_FIELDS`). A shared sub-flow can only be called from the main flow or from another shared sub-flow (`FLOW_SUBFLOW_SHARED_CALLER`), and it checks its references against the flow-level `variables`.
 
-**Node ids.** Ids are unique inside the main flow and inside each sub-flow. An `http`, `mcp`, `route` or `llm` node writes `error.<nodeId>` variables, so two such nodes with the same id, one in the main flow and one in a shared sub-flow (or in two shared sub-flows), would overwrite each other. Validation rejects this with `FLOW_SUBFLOW_ID_CLASH`. Isolated sub-flows may reuse ids, because their variables are separate.
+**Node ids.** Ids are unique inside the main flow and inside each sub-flow. An `http`, `mcp`, `tool`, `route` or `llm` node writes `error.<nodeId>` variables, so two such nodes with the same id, one in the main flow and one in a shared sub-flow (or in two shared sub-flows), would overwrite each other. Validation rejects this with `FLOW_SUBFLOW_ID_CLASH`. Isolated sub-flows may reuse ids, because their variables are separate.
 
 **Cycles.** A sub-flow cannot call itself, directly or through other sub-flows (`FLOW_SUBFLOW_CYCLE`). A sub-flow that nothing calls produces the warning `FLOW_SUBFLOW_UNUSED`.
 
@@ -901,11 +924,11 @@ Matchers: `toHaveVisited(id | ids)` (in order, other nodes may sit between), `to
 
 **Outside calls, three ways.**
 
-- Mock answers: `http` (`{ status, body }` or `{ error: "HTTP_TIMEOUT" | "HTTP_NETWORK" }`), `mcp`, `llm` and `route` nodes answer from the mocks file or from `override`.
+- Mock answers: `http` (`{ status, body }` or `{ error: "HTTP_TIMEOUT" | "HTTP_NETWORK" }`), `mcp`, `tool` (a custom tool, same shape as `mcp`), `llm` and `route` nodes answer from the mocks file or from `override`.
 - Your own server: `realHttp({ only: ["lookup"], baseUrl: { "https://api.example.com": base } })` makes the `lookup` node call for real. A request to exactly that origin is sent to `base` (for example an Express app listening on port 0) with its path and query kept. Other `http` nodes keep their mocks. Without `only`, every `http` node calls out.
 - nock or msw: `realHttp({ only: ["lookup"] })` uses the global `fetch`, so nock 14 or later and msw can answer the call and check the request.
 
-A real call is bounded in real time by the node's `timeoutMs` (default 5 seconds) and fails with `HTTP_TIMEOUT` when it runs out. Error codes are the engine's: `HTTP_TIMEOUT`, `HTTP_NETWORK`, `HTTP_<status>` (for example `HTTP_404`), and the codes of the `mcp`, `llm` and `route` nodes.
+A real call is bounded in real time by the node's `timeoutMs` (default 5 seconds) and fails with `HTTP_TIMEOUT` when it runs out. Error codes are the engine's: `HTTP_TIMEOUT`, `HTTP_NETWORK`, `HTTP_<status>` (for example `HTTP_404`), and the codes of the `mcp`, `tool`, `llm` and `route` nodes.
 
 supertest sends a request into a server you own and checks the answer, so it tests your API and not your flow. It cannot see what the flow sends out. Use it for your backend, and start the same `app` on a port for the "your own server" way, so one app serves both kinds of test.
 

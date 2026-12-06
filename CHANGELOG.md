@@ -6,6 +6,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+## [0.43.1] - 2026-12-06
+
+### Fixed
+
+- `airline-support` template: its CI workflow now lands at `.github/workflows/flow-tests.yml` in new projects. The dashboard and CLI project loaders returned the package path (`airline-support/.github/workflows/flow-tests.yml`), a nested workflow GitHub never runs. Registry entries can now map a package path to a project path (`projectPaths`), and every loader applies it.
+
 ## [0.43.0] - 2026-12-06
 
 ### Added

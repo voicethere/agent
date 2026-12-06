@@ -713,9 +713,9 @@ A `tool` node calls one of your own tools, the ones you define with `defineTool`
 ```
 
 - `tool` is the custom tool's name. `args` holds strings (templates allowed), numbers and booleans, and is sent as the tool's input object.
-- `map` copies fields of the JSON result into variables, as on an `http` node: variable name to JSON Pointer. A pointer that does not resolve leaves the variable as it is, and validation rejects a pointer that is neither `""` nor starts with `/` (`FLOW_MAP_POINTER`). `saveAs` stores the whole result in one variable. With neither, the result is saved as `<id>.result`. A result that is not a JSON object or array is kept as text.
+- `map` copies fields of the JSON result into variables, as on an `http` node: variable name to JSON Pointer. A pointer that does not resolve sets its variable to `null`, so a second call never keeps a value from the first (unlike `http`, which leaves the variable as it is). Validation rejects a pointer that is neither `""` nor starts with `/` (`FLOW_MAP_POINTER`). `saveAs` stores the whole result in one variable. With neither, the result is saved as `<id>.result`. A result that is not a JSON object or array is kept as text.
 - `timeoutMs` bounds the call (default 15 seconds).
-- A tool that is slow, throws or returns an error sets `error.<id>` to `TOOL_TIMEOUT`, `TOOL_ERROR` (the call could not run, for example no such tool) or `TOOL_FAILED` (the tool reported an error) and takes `onError`.
+- A tool that is slow, fails or returns an error sets `error.<id>` to `TOOL_TIMEOUT` (slower than `timeoutMs`), `TOOL_FAILED` (the tool threw, reported an error, or no custom tool has that name) or `TOOL_ERROR` (the call could not be made at all, for example the tool runtime failed to start), and takes `onError`.
 - When you pass the project's tool names to `validateFlow` (`toolNames`), a `tool` that is not among them is the error `FLOW_TOOL_NODE_UNKNOWN`. Without the list the check does not run, and an unknown name fails at run time with `TOOL_FAILED`.
 - In tests, a `tool` node is answered by a `tool` mock case, with the same shapes as `mcp`: `{ "tool": { "result": { "found": true } } }`, `{ "tool": { "isError": true, "content": "..." } }` or `{ "tool": { "error": "TOOL_ERROR" } }`.
 

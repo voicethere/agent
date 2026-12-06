@@ -9,3 +9,4 @@ test/.tmp/
 !.env.live-test.example
 .env.live-test
 eject/
+.test-logs/

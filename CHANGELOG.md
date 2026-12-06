@@ -10,7 +10,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ### Added
 
-- Flow `tool` node: calls a custom tool (`defineTool`) by name with no LLM, parses its JSON result and saves it with `map` (variable to JSON Pointer, as on `http`) and `saveAs`. `args` accept templates. Failures take `onError` with `TOOL_TIMEOUT`, `TOOL_ERROR` or `TOOL_FAILED`. New validator codes `FLOW_TOOL_NODE_UNKNOWN` (when the tool list is given), `FLOW_MAP_POINTER` and `FLOW_MCP_SOURCE_RESERVED` (an MCP source can no longer be named `custom`). Mock cases take a `tool` answer shaped like `mcp`, `flow mock generate` and `flow run --record` handle `tool` nodes, and the tests-file runner supports them.
+- Flow `tool` node: calls a custom tool (`defineTool`) by name with no LLM, parses its JSON result and saves it with `map` (variable to JSON Pointer, as on `http`) and `saveAs`. `args` accept templates. Failures take `onError` with `TOOL_TIMEOUT` (slower than `timeoutMs`), `TOOL_FAILED` (the tool threw, reported an error, or no custom tool has that name) or `TOOL_ERROR` (the call could not be made at all). A `map` pointer that does not resolve sets its variable to `null`. New validator codes `FLOW_TOOL_NODE_UNKNOWN` (when the tool list is given), `FLOW_MAP_POINTER` and `FLOW_MCP_SOURCE_RESERVED` (an MCP source can no longer be named `custom`). Mock cases take a `tool` answer shaped like `mcp`, `flow mock generate` and `flow run --record` handle `tool` nodes, and the tests-file runner supports them.
 
 ### Changed
 

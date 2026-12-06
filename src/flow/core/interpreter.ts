@@ -519,10 +519,16 @@ export class FlowSession {
     map: [string, string][],
     body: unknown,
     changed: string[],
+    nullOnMiss = false,
   ): void {
     for (const [name, pointer] of map) {
       const v = resolvePointer(body, pointer);
-      if (v === undefined) continue;
+      if (v === undefined) {
+        if (!nullOnMiss) continue;
+        this.scope[name] = null;
+        changed.push(name);
+        continue;
+      }
       this.scope[name] = v;
       changed.push(name);
     }
@@ -1176,7 +1182,8 @@ export class FlowSession {
                   ? parsed
                   : undefined;
               const whole = structured ?? out.v.content;
-              if (node.map.length > 0) this.applyMap(node.map, whole, changed);
+              if (node.map.length > 0)
+                this.applyMap(node.map, whole, changed, true);
               if (node.saveAs !== undefined) {
                 this.scope[node.saveAs] = whole;
                 changed.push(node.saveAs);

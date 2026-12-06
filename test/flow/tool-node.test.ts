@@ -159,6 +159,74 @@ describe("tool node: interpreter with a real custom tool", () => {
     expect(r.ends).toEqual(["ok"]);
   });
 
+  it("an unresolved map pointer sets the variable to null", async () => {
+    const seen: unknown[] = [];
+    const registry = new ToolRegistry();
+    registry.addCustomTool({
+      name: "lookup",
+      description: "d",
+      inputSchema: { type: "object" },
+      handler: async () => "{}",
+    });
+    const effects = createNodeEffects({
+      sessionId: "s1",
+      env: {},
+      providerFor: () => {
+        throw new Error("unused");
+      },
+      registry,
+      log: () => {},
+    });
+    const s = new FlowSession(
+      compileFlow(flow({ map: { found: "/found" } })),
+      effects,
+      {
+        sessionId: "s1",
+        channel: "voice",
+        initialVars: { who: "SKY123", found: true },
+      },
+    );
+    await s.start();
+    seen.push(s.variables["found"]);
+    expect(seen).toEqual([null]);
+  });
+
+  it("a second call that lacks a field clears the value the first call set", async () => {
+    let n = 0;
+    const registry = new ToolRegistry();
+    registry.addCustomTool({
+      name: "lookup",
+      description: "d",
+      inputSchema: { type: "object" },
+      handler: async () => (n++ === 0 ? '{"found":true}' : "{}"),
+    });
+    const effects = createNodeEffects({
+      sessionId: "s1",
+      env: {},
+      providerFor: () => {
+        throw new Error("unused");
+      },
+      registry,
+      log: () => {},
+    });
+    const doc = flow({ map: { found: "/found" }, next: "again" });
+    doc.nodes.push({
+      id: "again",
+      type: "tool",
+      tool: "lookup",
+      map: { found: "/found" },
+      next: "ok",
+    });
+    const s = new FlowSession(compileFlow(doc), effects, {
+      sessionId: "s1",
+      channel: "voice",
+      initialVars: { who: "SKY123" },
+    });
+    await s.start();
+    expect(n).toBe(2);
+    expect(s.variables["found"]).toBeNull();
+  });
+
   it("saveAs stores the whole result", async () => {
     const r = await run(async () => RESULT, { map: undefined, saveAs: "all" });
     expect(r.s.variables["all"]).toEqual({

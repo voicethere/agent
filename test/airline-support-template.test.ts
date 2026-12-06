@@ -240,7 +240,7 @@ describe("airline-support template", () => {
       (f) => f.path,
     );
     for (const p of t.sourceFiles) {
-      expect(paths, p).toContain(p);
+      expect(paths, p).toContain(t.projectPaths?.[p] ?? p);
       expect(existsSync(join(root, "templates", p)), p).toBe(true);
     }
     const project = loadTemplateSources("airline-support").map((s) => s.path);
@@ -266,8 +266,8 @@ describe("airline-support template", () => {
     const own = JSON.parse(
       readFileSync(join(root, "package.json"), "utf8"),
     ) as { version: string };
-    expect(own.version).toBe("0.43.0");
-    expect(pkg.dependencies["@voicethere/agent"]).toBe("^0.43.0");
+    expect(own.version).toBe("0.43.1");
+    expect(pkg.dependencies["@voicethere/agent"]).toBe("^0.43.1");
   });
 
   it("bundles with its tools and json import", async () => {

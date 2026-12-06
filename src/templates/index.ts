@@ -50,6 +50,10 @@ function toProjectRelativeSourcePath(
   sourceFile: string,
   template: AgentTemplateDefinition,
 ): string {
+  const mapped = template.projectPaths?.[sourceFile];
+  if (mapped !== undefined) {
+    return mapped;
+  }
   if (template.keepSourcePaths) {
     const prefix = `${template.id}/`;
     return sourceFile.startsWith(prefix)
@@ -104,7 +108,7 @@ export function loadTemplateSources(id: string): TemplateSourceFile[] {
   });
 }
 
-/** Like {@link loadTemplateSources}, but paths match registry `sourceFiles` (e.g. `voice-showcase/agent.ts`). */
+/** Like {@link loadTemplateSources}, but paths match registry `sourceFiles` (e.g. `voice-showcase/agent.ts`), except where `projectPaths` maps a file to its project path. */
 export function loadTemplateWorkspaceSources(id: string): TemplateSourceFile[] {
   const template = getTemplateById(id);
   return template.sourceFiles.map((sourceFile) => {
@@ -113,7 +117,7 @@ export function loadTemplateWorkspaceSources(id: string): TemplateSourceFile[] {
       throw new Error(`Template source not found for ${id}: ${absolutePath}`);
     }
     return {
-      path: sourceFile,
+      path: template.projectPaths?.[sourceFile] ?? sourceFile,
       content: readFileSync(absolutePath, "utf8"),
     };
   });

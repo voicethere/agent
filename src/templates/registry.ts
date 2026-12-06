@@ -31,6 +31,14 @@ export interface AgentTemplateDefinition {
    * project root. Off for the older templates, whose paths stay flat.
    */
   keepSourcePaths?: boolean;
+  /**
+   * Package path (an entry of `sourceFiles`) to project path, for a file whose
+   * place in the package differs from its place in a project. All templates
+   * share one `templates/` folder, so a second template's
+   * `.github/workflows/flow-tests.yml` sits under its own folder in the package
+   * but belongs at the project root. Every loader applies it.
+   */
+  projectPaths?: Record<string, string>;
   /** npm scripts added to the customer package.json. A fixed script with the same name wins. */
   scripts?: Record<string, string>;
 }
@@ -486,6 +494,10 @@ export const AGENT_TEMPLATES: readonly AgentTemplateDefinition[] = [
       ioredis: "^5.11.1",
     },
     keepSourcePaths: true,
+    projectPaths: {
+      "airline-support/.github/workflows/flow-tests.yml":
+        ".github/workflows/flow-tests.yml",
+    },
     devDependencies: {
       "@swc/core": "1.16.22",
       "@swc/jest": "0.2.39",

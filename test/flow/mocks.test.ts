@@ -417,4 +417,26 @@ describe("call node language mocks", () => {
     );
     expect(r.errors.map((e) => e.code)).toEqual(["MOCKS_SHAPE"]);
   });
+
+  it("call node mocks forward getLanguage", async () => {
+    const d = {
+      version: 1,
+      start: "s",
+      models: { default: model },
+      nodes: [
+        { id: "s", type: "speak", text: "L {{session.language}}", next: "e" },
+        { id: "e", type: "end", reason: "ok" },
+      ],
+    };
+    const h = makeHarness();
+    const base = { ...h.effects, getLanguage: () => "fr" };
+    const session = new FlowSession(
+      compileFlow(flowOf(d)),
+      createMockEffects(base, { version: 1, nodes: {} }),
+      { sessionId: "s1", channel: "voice" },
+    );
+    await session.start();
+    await flush();
+    expect(h.speaks.map((x) => x.text)).toEqual(["L fr"]);
+  });
 });

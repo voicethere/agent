@@ -209,6 +209,9 @@ export function createNodeEffects(o: NodeEffectsOptions): FlowEffects {
       return createClassifier(o.providerFor(req.model))(req, signal);
     },
     getLanguage: () => getVoiceLanguage(sid),
+    ...(o.voiceLanguageSwitchAvailable !== undefined
+      ? { voiceLanguageSwitchAvailable: o.voiceLanguageSwitchAvailable }
+      : {}),
     async setLanguage(language) {
       if (o.voiceLanguageSwitchAvailable !== true) {
         log("info", "language_switch_skipped", { language }, sid);

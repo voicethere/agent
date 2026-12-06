@@ -39,6 +39,9 @@ interface RunOpts {
   language?: string;
   /** Effect `getLanguage` answer (runtime language, may drift). */
   getLanguage?: () => string | undefined;
+  voiceLanguageSwitchAvailable?: boolean;
+  /** Test hook: capture the signal and never resolve the switch. */
+  hang?: { signal?: AbortSignal };
 }
 
 async function run(d: any, o: RunOpts = {}) {
@@ -66,6 +69,8 @@ async function run(d: any, o: RunOpts = {}) {
     return { path: "a" };
   };
   if (o.getLanguage) effects.getLanguage = o.getLanguage;
+  if (o.voiceLanguageSwitchAvailable !== undefined)
+    effects.voiceLanguageSwitchAvailable = o.voiceLanguageSwitchAvailable;
   effects.llm = (req: FlowLlmCall) => {
     llmCalls.push(req);
     return (async function* () {
@@ -88,12 +93,18 @@ async function run(d: any, o: RunOpts = {}) {
       return { ok: true, switched: true };
     };
   }
+  if (o.hang)
+    effects.setLanguage = (_l: string, signal: AbortSignal) => {
+      o.hang!.signal = signal;
+      return new Promise(() => {});
+    };
   const s = new FlowSession(compileFlow(d), effects, {
     sessionId: "s1",
     channel: "voice",
     ...(o.language ? { language: o.language } : {}),
   });
-  await s.start();
+  const started = s.start();
+  if (!o.hang) await started;
   await flush();
   return { h, s, switches, order, flowErrors, llmCalls, classifyCalls };
 }
@@ -376,11 +387,81 @@ describe("sub-flow language", () => {
       },
       { id: "fin", type: "end", reason: "done" },
     ]);
-    const r = await run(d, { getLanguage: () => runtime });
+    const r = await run(d, {
+      getLanguage: () => runtime,
+      voiceLanguageSwitchAvailable: true,
+    });
     runtime = "es";
     await r.s.onUserText("hola");
     await flush();
     expect(r.h.speaks.map((x) => x.text)).toEqual(["Lang es"]);
+  });
+  it("A: drift inside a call is ignored", async () => {
+    let runtime = "en";
+    const d = withCall(call("es"), {
+      language: "en",
+      subflows: {
+        say: {
+          start: "wait",
+          nodes: [
+            { id: "wait", type: "listen", next: "hi", onNoInput: "wait" },
+            {
+              id: "hi",
+              type: "speak",
+              text: "{{session.language}}",
+              next: "back",
+            },
+            { id: "back", type: "exit" },
+          ],
+        },
+      },
+    });
+    const r = await run(d, {
+      getLanguage: () => runtime,
+      voiceLanguageSwitchAvailable: true,
+    });
+    runtime = "fr";
+    await r.s.onUserText("hola");
+    await flush();
+    expect(r.h.speaks.map((x) => x.text)).toEqual(["es", "Back"]);
+    expect(r.switches).toEqual(["es", "en"]);
+    const last = r.h.traces.filter((e) => e.language).at(-1)!;
+    expect(last.language).toEqual({ from: "es", to: "en", restore: true });
+  });
+
+  it("B: opts.language wins over getLanguage at start", async () => {
+    const d = doc({ language: "en" }, [
+      { id: "s", type: "speak", text: "{{session.language}}", next: "fin" },
+      { id: "fin", type: "end", reason: "done" },
+    ]);
+    const r = await run(d, { language: "de", getLanguage: () => "fr" });
+    expect(r.h.speaks.map((x) => x.text)).toEqual(["de"]);
+  });
+
+  it("C: no refresh without the voice switch", async () => {
+    let runtime = "en";
+    const d = doc({ language: "en" }, [
+      { id: "l", type: "listen", next: "say", onNoInput: "l" },
+      { id: "say", type: "speak", text: "{{session.language}}", next: "fin" },
+      { id: "fin", type: "end", reason: "done" },
+    ]);
+    const r = await run(d, { getLanguage: () => runtime });
+    runtime = "fr";
+    await r.s.onUserText("hola");
+    await flush();
+    expect(r.h.speaks.map((x) => x.text)).toEqual(["en"]);
+  });
+
+  it("stop() during a pending switch aborts the signal and runs nothing more", async () => {
+    const hang: { signal?: AbortSignal } = {};
+    const r = await run(withCall(call("es")), { language: "en", hang });
+    expect(hang.signal?.aborted).toBe(false);
+    r.s.stop();
+    await flush();
+    expect(hang.signal?.aborted).toBe(true);
+    expect(r.h.speaks).toEqual([]);
+    expect(r.h.ends).toEqual([]);
+    expect(r.s.ended).toBe(true);
   });
 });
 

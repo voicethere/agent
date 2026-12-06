@@ -6,7 +6,12 @@ export type MockBaseEffects = Pick<
   FlowEffects,
   "speak" | "chat" | "end" | "trace" | "clock"
 > &
-  Partial<Pick<FlowEffects, "log" | "beforeNode">>;
+  Partial<
+    Pick<
+      FlowEffects,
+      "log" | "beforeNode" | "getLanguage" | "voiceLanguageSwitchAvailable"
+    >
+  >;
 
 export interface MockEffectsOptions {
   /** Which case answers a node. Default: the first one. */
@@ -47,6 +52,10 @@ export function createMockEffects(
     end: (reason) => base.end(reason),
     ...(base.log ? { log: base.log.bind(base) } : {}),
     clock: base.clock,
+    ...(base.getLanguage ? { getLanguage: () => base.getLanguage!() } : {}),
+    ...(base.voiceLanguageSwitchAvailable !== undefined
+      ? { voiceLanguageSwitchAvailable: base.voiceLanguageSwitchAvailable }
+      : {}),
     ...(base.beforeNode
       ? { beforeNode: (id: string) => base.beforeNode!(id) }
       : {}),

@@ -368,7 +368,13 @@ export class FlowSession {
       this.vars["session.channel"] = input.source;
       changed.push("session.channel");
     }
-    const drift = this.fx.getLanguage?.();
+    // The runtime map also holds LID-detected languages, so it is trusted only
+    // with the voice switch available and outside a call that switched.
+    const drift =
+      this.fx.voiceLanguageSwitchAvailable === true &&
+      !this.frames.some((f) => f.langSwitched)
+        ? this.fx.getLanguage?.()
+        : undefined;
     if (drift !== undefined && drift !== this.language) {
       this.vars["session.language"] = drift;
       changed.push("session.language");

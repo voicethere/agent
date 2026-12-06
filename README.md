@@ -673,16 +673,7 @@ A `decision` node picks one of several exits. Branches are checked in order and 
     {
       "id": "refund",
       "label": "Refund request",
-      "rules": {
-        "all": [
-          {
-            "var": "last.transcript",
-            "op": "matches",
-            "value": "refund|money back",
-            "flags": "i"
-          }
-        ]
-      },
+      "rules": { "all": [{ "var": "last.transcript", "op": "matches", "value": "refund|money back", "flags": "i" }] },
       "next": "refundFlow"
     },
     {
@@ -702,12 +693,7 @@ In the trace and the `flow_step` log, the exit of a decision node reports the br
 A rule with `"op": "matches"` tests a string variable against a regular expression in `value`. The pattern is compiled with the `u` flag, is limited to 500 characters, and `flags` may be `"i"` for case-insensitive matching. A non-string variable never matches. A pattern that does not compile is reported by validation as `FLOW_INVALID_REGEX`.
 
 ```json
-{
-  "var": "last.transcript",
-  "op": "matches",
-  "value": "^(yes|yeah)\\b",
-  "flags": "i"
-}
+{ "var": "last.transcript", "op": "matches", "value": "^(yes|yeah)\\b", "flags": "i" }
 ```
 
 #### Flow-wide error handler
@@ -715,13 +701,7 @@ A rule with `"op": "matches"` tests a string variable against a regular expressi
 Set `onError` at the top level of the flow to the id of a node that handles failures. Any `route`, `http`, `mcp` or `llm` node without its own `onError` continues there when it fails. A node's own `onError` takes precedence. If a node has an error path and neither it nor the flow sets a target, validation reports `FLOW_MISSING_ERROR_TARGET`.
 
 ```json
-{
-  "version": 1,
-  "start": "greet",
-  "onError": "sorry",
-  "models": {},
-  "nodes": []
-}
+{ "version": 1, "start": "greet", "onError": "sorry", "models": {}, "nodes": [] }
 ```
 
 #### Sub-flows
@@ -808,19 +788,9 @@ A main flow that asks for an order number, looks the order up in an isolated sub
   },
   "errorSubflow": "apology",
   "nodes": [
-    {
-      "id": "greet",
-      "type": "speak",
-      "text": "Hi, which order should I look up?",
-      "next": "ask"
-    },
+    { "id": "greet", "type": "speak", "text": "Hi, which order should I look up?", "next": "ask" },
     { "id": "ask", "type": "listen", "next": "setOrder", "onNoInput": "greet" },
-    {
-      "id": "setOrder",
-      "type": "set",
-      "assign": { "orderId": "{{last.transcript}}" },
-      "next": "lookup"
-    },
+    { "id": "setOrder", "type": "set", "assign": { "orderId": "{{last.transcript}}" }, "next": "lookup" },
     {
       "id": "lookup",
       "type": "subflow",
@@ -829,12 +799,7 @@ A main flow that asks for an order number, looks the order up in an isolated sub
       "outputs": { "status": "state" },
       "next": "tell"
     },
-    {
-      "id": "tell",
-      "type": "speak",
-      "text": "Your order is {{status}}.",
-      "next": "bye"
-    },
+    { "id": "tell", "type": "speak", "text": "Your order is {{status}}.", "next": "bye" },
     { "id": "bye", "type": "end", "reason": "done" }
   ],
   "subflows": {
@@ -861,12 +826,7 @@ A main flow that asks for an order number, looks the order up in an isolated sub
       "shareVariables": true,
       "start": "sorry",
       "nodes": [
-        {
-          "id": "sorry",
-          "type": "speak",
-          "text": "Sorry, something went wrong on my side.",
-          "next": "stop"
-        },
+        { "id": "sorry", "type": "speak", "text": "Sorry, something went wrong on my side.", "next": "stop" },
         { "id": "stop", "type": "end", "reason": "flow_error_apology" }
       ]
     }

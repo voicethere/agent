@@ -85,8 +85,9 @@ export function createMockEffects(
         body: h.body,
       };
     },
-    async tool() {
-      const m = caseFor().mcp;
+    async tool(source) {
+      const c = caseFor();
+      const m = source === "custom" ? c.tool : c.mcp;
       if (!m) throw coded("MOCK_MISSING");
       if ("error" in m) throw coded(m.error);
       if ("isError" in m) return { content: m.content, isError: true };

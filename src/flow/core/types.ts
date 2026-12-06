@@ -128,6 +128,22 @@ export interface FlowMcpNode extends FlowNodeBase {
   onError?: string;
 }
 
+/** Calls a local custom tool (`defineTool`) by name; no LLM. */
+export interface FlowToolNode extends FlowNodeBase {
+  type: "tool";
+  /** Name of a custom tool. */
+  tool: string;
+  /** Templates allowed in strings. */
+  args?: Record<string, string | number | boolean>;
+  /** variable name -> JSON Pointer into the tool's JSON result */
+  map?: Record<string, string>;
+  /** Variable that receives the whole result. */
+  saveAs?: string;
+  timeoutMs?: number;
+  next: string;
+  onError?: string;
+}
+
 export interface FlowLlmNode extends FlowNodeBase {
   type: "llm";
   instructions: string;
@@ -221,6 +237,7 @@ export type FlowNode =
   | FlowSetNode
   | FlowHttpNode
   | FlowMcpNode
+  | FlowToolNode
   | FlowLlmNode
   | FlowEndNode;
 

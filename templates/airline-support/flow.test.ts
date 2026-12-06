@@ -17,7 +17,7 @@ describe("English caller", () => {
     await run.say("English");
     await run.say("where is my luggage");
     await run.say("SKY123");
-    expect(run).toHaveSaid(/Here is what I found: Your bag is loaded/);
+    expect(run).toHaveSaid("Your checked bags are loaded on the aircraft.");
     await run.say("no");
     expect(run).toHaveEndedWith("done");
     // The desk is called in the language the flow already speaks: no switch.
@@ -27,16 +27,15 @@ describe("English caller", () => {
 
 describe("Spanish caller", () => {
   test("the desk switches to Spanish and back to English when it ends", async () => {
-    const run = createFlowTestRun(flow, {
-      mocks,
-      cases: { "baggage/check": "found_es" },
-    });
+    const run = createFlowTestRun(flow, { mocks });
     await run.start();
     await run.say("español");
     expect(run).toHaveSaid("¿En qué puedo ayudarle?");
     await run.say("¿Dónde está mi maleta?");
     await run.say("SKY123");
-    expect(run).toHaveSaid(/Esto es lo que encontré: Su maleta/);
+    expect(run).toHaveSaid(
+      "Su equipaje facturado ya está cargado en el avión.",
+    );
     await run.say("no, gracias");
     expect(run).toHaveEndedWith("done");
     // Every successful switch, in order: into Spanish, then the restore.
@@ -66,6 +65,40 @@ describe("Spanish caller", () => {
   });
 });
 
+describe("booking lookups", () => {
+  test("a booking that is not found is answered with the exact text, in both languages", async () => {
+    for (const [say, text] of [
+      [
+        "English",
+        "I could not find booking ZZZ999. Please check the code and try again.",
+      ],
+      [
+        "español",
+        "No encontré la reserva ZZZ999. Revise el código e inténtelo de nuevo.",
+      ],
+    ] as const) {
+      const run = createFlowTestRun(flow, {
+        mocks,
+        cases: { "refund/check": "missing" },
+      });
+      await run.start();
+      await run.say(say);
+      await run.say("refund, reembolso");
+      await run.say("ZZZ999");
+      expect(run).toHaveSaid(text);
+    }
+  });
+
+  test("the lookup node saves the fields it maps", async () => {
+    const run = createFlowTestRun(flow, { mocks });
+    await run.start();
+    await run.say("English");
+    await run.say("I want a refund");
+    await run.say("SKY123");
+    expect(run).toHaveSaid("This booking is fully refundable: 540 euros.");
+  });
+});
+
 describe("tools", () => {
   const call = async (name: string, ref: string): Promise<any> => {
     const tool = tools.find((t) => t.name === name)!;
@@ -76,6 +109,7 @@ describe("tools", () => {
     expect(await call("bag_status", "s k y 1 2 3")).toMatchObject({
       found: true,
       checkedBags: 1,
+      status: "loaded",
     });
   });
 

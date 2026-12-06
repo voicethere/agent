@@ -6,6 +6,16 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+## [0.43.0] - 2026-12-06
+
+### Added
+
+- Flow `tool` node: calls a custom tool (`defineTool`) by name with no LLM, parses its JSON result and saves it with `map` (variable to JSON Pointer, as on `http`) and `saveAs`. `args` accept templates. Failures take `onError` with `TOOL_TIMEOUT`, `TOOL_ERROR` or `TOOL_FAILED`. New validator codes `FLOW_TOOL_NODE_UNKNOWN` (when the tool list is given) and `FLOW_MAP_POINTER`. Mock cases take a `tool` answer shaped like `mcp`, `flow mock generate` and `flow run --record` handle `tool` nodes, and the tests-file runner supports them.
+
+### Changed
+
+- `airline-support` template: the baggage, rebooking and refund lookups are `tool` nodes followed by a `decision` on `found` and a result field, and every answer is a fixed text with a Spanish translation. The demo tools return codes and fields (`status` is `loaded` or `at_checkin`, `current` and `alternatives` are objects) instead of English sentences. Seven new test scenarios; the existing ones keep their names.
+
 ## [0.42.0] - 2026-12-06
 
 ### Added

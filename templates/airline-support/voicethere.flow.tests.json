@@ -20,7 +20,7 @@
         {
           "say": "SKY123",
           "expect": {
-            "said": "Here is what I found: Your bag is loaded"
+            "said": "Your checked bags are loaded on the aircraft."
           }
         },
         {
@@ -41,9 +41,6 @@
     },
     {
       "name": "es-baggage",
-      "cases": {
-        "baggage/check": "found_es"
-      },
       "turns": [
         {
           "say": "español",
@@ -61,7 +58,7 @@
         {
           "say": "SKY123",
           "expect": {
-            "said": "Esto es lo que encontré: Su maleta"
+            "said": "Su equipaje facturado ya está cargado en el avión."
           }
         },
         {
@@ -118,7 +115,7 @@
         {
           "say": "SKY123",
           "expect": {
-            "said": "fully refundable"
+            "said": "This booking is fully refundable: 540 euros."
           }
         },
         {
@@ -214,7 +211,7 @@
         {
           "say": "SKY123",
           "expect": {
-            "said": "You can move to SK 103"
+            "said": "You can move to flight SK 103 on 2026-12-20 at 18:40."
           }
         },
         {
@@ -228,6 +225,205 @@
         "ended": "done",
         "languages": [],
         "errors": []
+      }
+    },
+    {
+      "name": "en-not-found",
+      "cases": {
+        "refund/check": "missing"
+      },
+      "turns": [
+        {
+          "say": "English"
+        },
+        {
+          "say": "I want a refund"
+        },
+        {
+          "say": "ZZZ999",
+          "expect": {
+            "said": "I could not find booking ZZZ999. Please check the code and try again."
+          }
+        },
+        {
+          "say": "no"
+        }
+      ],
+      "expect": {
+        "ended": "done",
+        "languages": [],
+        "errors": []
+      }
+    },
+    {
+      "name": "es-rebook",
+      "turns": [
+        {
+          "say": "español"
+        },
+        {
+          "say": "quiero cambiar mi vuelo"
+        },
+        {
+          "say": "SKY123",
+          "expect": {
+            "said": "Puede cambiarse al vuelo SK 103 del 2026-12-20 a las 18:40."
+          }
+        },
+        {
+          "say": "no, gracias"
+        }
+      ],
+      "expect": {
+        "ended": "done",
+        "languages": ["es", "en"],
+        "errors": []
+      }
+    },
+    {
+      "name": "es-refund-basic",
+      "cases": {
+        "refund/check": "basic"
+      },
+      "turns": [
+        {
+          "say": "español"
+        },
+        {
+          "say": "quiero un reembolso"
+        },
+        {
+          "say": "SKY456",
+          "expect": {
+            "said": "Esta tarifa no es reembolsable."
+          }
+        },
+        {
+          "say": "no, gracias"
+        }
+      ],
+      "expect": {
+        "ended": "done",
+        "languages": ["es", "en"],
+        "errors": []
+      }
+    },
+    {
+      "name": "en-baggage-waiting",
+      "cases": {
+        "baggage/check": "waiting"
+      },
+      "turns": [
+        {
+          "say": "English"
+        },
+        {
+          "say": "where is my luggage"
+        },
+        {
+          "say": "SKY456",
+          "expect": {
+            "said": "Your checked bags are still waiting at the check-in belt."
+          }
+        },
+        {
+          "say": "no"
+        }
+      ],
+      "expect": {
+        "ended": "done",
+        "languages": [],
+        "errors": []
+      }
+    },
+    {
+      "name": "en-rebook-basic",
+      "cases": {
+        "rebook/check": "basic"
+      },
+      "turns": [
+        {
+          "say": "English"
+        },
+        {
+          "say": "I want to rebook"
+        },
+        {
+          "say": "SKY456",
+          "expect": {
+            "said": "This fare cannot be changed."
+          }
+        },
+        {
+          "say": "no"
+        }
+      ],
+      "expect": {
+        "ended": "done",
+        "languages": [],
+        "errors": []
+      }
+    },
+    {
+      "name": "es-not-found-refund",
+      "cases": {
+        "refund/check": "missing"
+      },
+      "turns": [
+        {
+          "say": "español"
+        },
+        {
+          "say": "quiero un reembolso"
+        },
+        {
+          "say": "ZZZ999",
+          "expect": {
+            "said": "No encontré la reserva ZZZ999. Revise el código e inténtelo de nuevo."
+          }
+        },
+        {
+          "say": "no"
+        }
+      ],
+      "expect": {
+        "ended": "done",
+        "languages": ["es", "en"],
+        "errors": []
+      }
+    },
+    {
+      "name": "en-lookup-unavailable",
+      "cases": {
+        "baggage/check": "down"
+      },
+      "turns": [
+        {
+          "say": "English"
+        },
+        {
+          "say": "where is my luggage"
+        },
+        {
+          "say": "SKY123",
+          "expect": {
+            "said": "I cannot reach that system right now."
+          }
+        },
+        {
+          "say": "no"
+        }
+      ],
+      "expect": {
+        "ended": "done",
+        "languages": [],
+        "errors": [
+          {
+            "nodeId": "baggage/check",
+            "code": "TOOL_ERROR",
+            "handled": true
+          }
+        ]
       }
     }
   ]

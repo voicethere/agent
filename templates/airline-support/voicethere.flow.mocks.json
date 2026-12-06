@@ -87,60 +87,102 @@
     "baggage/check": [
       {
         "name": "found",
-        "llm": {
-          "text": "Your bag is loaded on the aircraft."
+        "tool": {
+          "result": {
+            "found": true,
+            "checkedBags": 1,
+            "status": "loaded"
+          }
         }
       },
       {
-        "name": "found_es",
-        "llm": {
-          "text": "Su maleta ya está cargada en el avión."
+        "name": "waiting",
+        "tool": {
+          "result": {
+            "found": true,
+            "checkedBags": 2,
+            "status": "at_checkin"
+          }
         }
       },
       {
         "name": "missing",
-        "llm": {
-          "text": "NOT_FOUND"
+        "tool": {
+          "result": {
+            "found": false
+          }
+        }
+      },
+      {
+        "name": "down",
+        "tool": {
+          "error": "TOOL_ERROR"
         }
       }
     ],
     "rebook/check": [
       {
         "name": "found",
-        "llm": {
-          "text": "You can move to SK 103 today at 18:40."
+        "tool": {
+          "result": {
+            "found": true,
+            "changeAllowed": true,
+            "alternatives": [
+              {
+                "flight": "SK 103",
+                "date": "2026-12-20",
+                "time": "18:40"
+              }
+            ]
+          }
         }
       },
       {
-        "name": "found_es",
-        "llm": {
-          "text": "Puede cambiarse al vuelo SK 103 de hoy a las 18:40."
+        "name": "basic",
+        "tool": {
+          "result": {
+            "found": true,
+            "changeAllowed": false,
+            "alternatives": []
+          }
         }
       },
       {
         "name": "missing",
-        "llm": {
-          "text": "NOT_FOUND"
+        "tool": {
+          "result": {
+            "found": false
+          }
         }
       }
     ],
     "refund/check": [
       {
         "name": "found",
-        "llm": {
-          "text": "This fare is fully refundable: 540 euros."
+        "tool": {
+          "result": {
+            "found": true,
+            "eligible": true,
+            "amountEur": 540
+          }
         }
       },
       {
-        "name": "found_es",
-        "llm": {
-          "text": "Esta tarifa es totalmente reembolsable: 540 euros."
+        "name": "basic",
+        "tool": {
+          "result": {
+            "found": true,
+            "eligible": false,
+            "amountEur": 0
+          }
         }
       },
       {
         "name": "missing",
-        "llm": {
-          "text": "NOT_FOUND"
+        "tool": {
+          "result": {
+            "found": false
+          }
         }
       }
     ]

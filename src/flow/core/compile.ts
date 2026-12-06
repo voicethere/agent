@@ -148,6 +148,17 @@ type CompiledNodeBody =
       onError: number | undefined;
     }
   | {
+      type: "tool";
+      id: string;
+      tool: string;
+      args: CompiledValue | undefined;
+      map: [string, string][];
+      saveAs: string | undefined;
+      timeoutMs: number;
+      next: number;
+      onError: number | undefined;
+    }
+  | {
       type: "llm";
       id: string;
       instructions: TemplatePart[];
@@ -390,6 +401,18 @@ export function compileFlow(flow: FlowDocument): CompiledFlow {
           tool: n.tool,
           args: n.args === undefined ? undefined : compileValue(n.args),
           map: pairs(n.map),
+          timeoutMs: n.timeoutMs ?? 15000,
+          next: ix(n.next),
+          onError: errTarget(n.onError),
+        };
+      case "tool":
+        return {
+          type: "tool",
+          id: n.id,
+          tool: n.tool,
+          args: n.args === undefined ? undefined : compileValue(n.args),
+          map: pairs(n.map),
+          saveAs: n.saveAs,
           timeoutMs: n.timeoutMs ?? 15000,
           next: ix(n.next),
           onError: errTarget(n.onError),

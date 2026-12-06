@@ -213,7 +213,7 @@ function mockGenerate(argv: string[], io: FlowCliIo): number {
   const nodes = flow.nodes.filter((n) =>
     wanted !== undefined
       ? n.id === wanted
-      : ["http", "mcp", "llm", "route"].includes(n.type),
+      : ["http", "mcp", "tool", "llm", "route"].includes(n.type),
   );
   if (wanted !== undefined && nodes.length === 0)
     return fail(io, `no node with id ${wanted}`);
@@ -222,7 +222,7 @@ function mockGenerate(argv: string[], io: FlowCliIo): number {
   if (!mocks) return 1;
   let count = 0;
   for (const node of nodes) {
-    if (!["http", "mcp", "llm", "route"].includes(node.type)) {
+    if (!["http", "mcp", "tool", "llm", "route"].includes(node.type)) {
       if (wanted !== undefined)
         return fail(io, `node ${wanted} (${node.type}) has no mock data`);
       continue;

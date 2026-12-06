@@ -74,26 +74,112 @@ describe("airline-support template", () => {
     expect(silent.map((n) => n.id).sort()).toEqual(["bye", "handoff", "stop"]);
   });
 
-  it("the lookup nodes ask for an answer in the session language", async () => {
+  it("the lookups are tool nodes on the demo tools, with no llm node in the booking sub-flows", () => {
     const flow = flowJson();
-    for (const name of ["baggage", "rebook", "refund"]) {
-      const check = flow.subflows![name]!.nodes.find(
-        (n) => n.id === "check",
-      ) as {
-        message?: string;
+    const want: Record<string, string> = {
+      baggage: "bag_status",
+      rebook: "rebook_options",
+      refund: "refund_eligibility",
+    };
+    for (const [name, tool] of Object.entries(want)) {
+      const nodes = flow.subflows![name]!.nodes;
+      const check = nodes.find((n) => n.id === "check") as {
+        type: string;
+        tool?: string;
+        args?: Record<string, string>;
+        onError?: string;
       };
-      expect(check.message, name).toContain("{{session.language}}");
+      expect(check.type, name).toBe("tool");
+      expect(check.tool, name).toBe(tool);
+      expect(check.args, name).toEqual({ ref: "{{ref}}" });
+      expect(check.onError, name).toBe("unavailable");
+      expect(
+        nodes.filter((n) => n.type === "llm"),
+        name,
+      ).toEqual([]);
     }
     const v = validateFlow(flow, { toolNames: TOOLS });
     expect(v.errors).toEqual([]);
     expect(v.warnings).toEqual([]);
+  });
+
+  it("an unknown tool name in a lookup is a validator error", () => {
+    const flow = JSON.parse(JSON.stringify(flowJson())) as FlowDocument;
+    const check = flow.subflows!["baggage"]!.nodes.find(
+      (n) => n.id === "check",
+    ) as { tool: string };
+    check.tool = "no_such_tool";
+    const v = validateFlow(flow, { toolNames: TOOLS });
+    expect(v.errors.map((e) => e.code)).toEqual(["FLOW_TOOL_NODE_UNKNOWN"]);
+  });
+
+  it("every scenario runs with the exact found and not-found texts", async () => {
     const results = await runFlowTests(
       read("voicethere.flow.tests.json") as FlowTestsFile,
-      flow,
+      flowJson(),
       { mocks: read("voicethere.flow.mocks.json") as never },
     );
-    expect(results).toHaveLength(8);
+    expect(results).toHaveLength(15);
     expect(results.filter((r) => !r.ok)).toEqual([]);
+  });
+
+  it("the not-found and found texts of each lookup are exact in English and Spanish", async () => {
+    const lookups: [string, string, string, string, string][] = [
+      // sub-flow, English intent, Spanish intent, found text en, found text es
+      [
+        "baggage",
+        "where is my luggage",
+        "¿dónde está mi maleta? equipaje",
+        "Your checked bags are loaded on the aircraft.",
+        "Su equipaje facturado ya está cargado en el avión.",
+      ],
+      [
+        "rebook",
+        "I want to rebook",
+        "quiero cambiar mi vuelo",
+        "You can move to flight SK 103 on 2026-12-20 at 18:40.",
+        "Puede cambiarse al vuelo SK 103 del 2026-12-20 a las 18:40.",
+      ],
+      [
+        "refund",
+        "I want a refund",
+        "quiero un reembolso",
+        "This booking is fully refundable: 540 euros.",
+        "Esta reserva es totalmente reembolsable: 540 euros.",
+      ],
+    ];
+    const missing = {
+      en: "I could not find booking ZZZ999. Please check the code and try again.",
+      es: "No encontré la reserva ZZZ999. Revise el código e inténtelo de nuevo.",
+    };
+    const mocks = read("voicethere.flow.mocks.json") as never;
+    for (const [sub, en, es, foundEn, foundEs] of lookups) {
+      const tests: FlowTestsFile["tests"] = [];
+      for (const [lang, pick, intent, found, miss] of [
+        ["en", "English", en, foundEn, missing.en],
+        ["es", "español", es, foundEs, missing.es],
+      ] as const) {
+        for (const [ref, kase, text] of [
+          ["SKY123", "found", found],
+          ["ZZZ999", "missing", miss],
+        ] as const) {
+          tests.push({
+            name: `${sub}-${lang}-${kase}`,
+            cases: { [`${sub}/check`]: kase },
+            turns: [
+              { say: pick },
+              { say: intent },
+              { say: ref, expect: { said: text } },
+            ],
+          });
+        }
+      }
+      const results = await runFlowTests({ version: 1, tests }, flowJson(), {
+        mocks,
+      });
+      expect(results.map((r) => r.name)).toHaveLength(4);
+      expect(results.filter((r) => !r.ok)).toEqual([]);
+    }
   });
 
   it("the mocks validate, and createFlowAgent accepts the flow", () => {
@@ -119,6 +205,13 @@ describe("airline-support template", () => {
       "switch-fails",
       "es-not-found",
       "en-rebook",
+      "en-not-found",
+      "es-rebook",
+      "es-refund-basic",
+      "en-baggage-waiting",
+      "en-rebook-basic",
+      "es-not-found-refund",
+      "en-lookup-unavailable",
     ]);
     expect(results.filter((r) => !r.ok)).toEqual([]);
   });
@@ -173,8 +266,8 @@ describe("airline-support template", () => {
     const own = JSON.parse(
       readFileSync(join(root, "package.json"), "utf8"),
     ) as { version: string };
-    expect(own.version).toBe("0.42.0");
-    expect(pkg.dependencies["@voicethere/agent"]).toBe("^0.42.0");
+    expect(own.version).toBe("0.43.0");
+    expect(pkg.dependencies["@voicethere/agent"]).toBe("^0.43.0");
   });
 
   it("bundles with its tools and json import", async () => {

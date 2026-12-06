@@ -105,15 +105,21 @@ export function wrapRecording(
     },
     async tool(source, tool, args, signal, o) {
       const nodeId = current;
+      const kind = source === "custom" ? "tool" : "mcp";
       const res = await effects.tool(source, tool, args, signal, o);
       if (wasCancelled(signal)) return res;
       if (signal.aborted) {
-        record(nodeId, { mcp: { error: "MCP_TIMEOUT" } });
+        record(nodeId, {
+          [kind]: { error: kind === "tool" ? "TOOL_TIMEOUT" : "MCP_TIMEOUT" },
+        });
         return res;
       }
       if (res.isError)
         record(nodeId, {
-          mcp: { isError: true, content: String(redactor.redact(res.content)) },
+          [kind]: {
+            isError: true,
+            content: String(redactor.redact(res.content)),
+          },
         });
       else {
         let value: unknown = res.content;
@@ -122,7 +128,7 @@ export function wrapRecording(
         } catch {
           // plain text result
         }
-        record(nodeId, { mcp: { result: redactor.redact(value) } });
+        record(nodeId, { [kind]: { result: redactor.redact(value) } });
       }
       return res;
     },

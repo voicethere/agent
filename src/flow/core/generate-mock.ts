@@ -212,6 +212,17 @@ export function generateMock(
         mcp: { result: opts.sample !== undefined ? opts.sample : {} },
       };
     }
+    case "tool": {
+      if (opts.sample !== undefined)
+        return { name: "generated", tool: { result: opts.sample } };
+      const root: { v: unknown } = { v: undefined };
+      for (const [variable, pointer] of Object.entries(node.map ?? {}))
+        setPointer(root, pointer, `${variable}-${hex(r, 6)}`);
+      return {
+        name: "generated",
+        tool: { result: root.v !== undefined ? root.v : {} },
+      };
+    }
     case "http": {
       if (opts.sample !== undefined)
         return { name: "generated", http: { status: 200, body: opts.sample } };

@@ -8,10 +8,11 @@ interface Booking {
   route: string;
   date: string;
   checkedBags: number;
-  bagStatus: string;
+  /** "loaded" or "at_checkin": a code the flow branches on. */
+  bagStatus: "loaded" | "at_checkin";
   fare: "flex" | "standard" | "basic";
   paidEur: number;
-  alternatives: string[];
+  alternatives: { flight: string; date: string; time: string }[];
 }
 
 const BOOKINGS: Record<string, Booking> = {
@@ -21,10 +22,13 @@ const BOOKINGS: Record<string, Booking> = {
     route: "Madrid to New York",
     date: "2026-12-20",
     checkedBags: 1,
-    bagStatus: "loaded on the aircraft",
+    bagStatus: "loaded",
     fare: "flex",
     paidEur: 540,
-    alternatives: ["SK 103 on 2026-12-20 at 18:40", "SK 101 on 2026-12-21"],
+    alternatives: [
+      { flight: "SK 103", date: "2026-12-20", time: "18:40" },
+      { flight: "SK 101", date: "2026-12-21", time: "09:15" },
+    ],
   },
   SKY456: {
     passenger: "John Miller",
@@ -32,10 +36,10 @@ const BOOKINGS: Record<string, Booking> = {
     route: "Lisbon to London",
     date: "2026-12-18",
     checkedBags: 2,
-    bagStatus: "waiting at the check-in belt",
+    bagStatus: "at_checkin",
     fare: "basic",
     paidEur: 120,
-    alternatives: ["SK 222 on 2026-12-18 at 20:10"],
+    alternatives: [{ flight: "SK 222", date: "2026-12-18", time: "20:10" }],
   },
 };
 
@@ -97,7 +101,7 @@ export const tools: CustomTool[] = [
       if (!b) return NOT_FOUND;
       return JSON.stringify({
         found: true,
-        current: `${b.flight} on ${b.date}`,
+        current: { flight: b.flight, date: b.date },
         // A basic fare cannot be changed; flex and standard can.
         changeAllowed: b.fare !== "basic",
         alternatives: b.fare === "basic" ? [] : b.alternatives,

@@ -270,7 +270,7 @@ describe("sub-flow language", () => {
               type: "llm",
               instructions: "Help.",
               send: "conversation",
-              speak: false,
+              speak: true,
               tools: "none",
               next: "pick",
             },
@@ -307,6 +307,58 @@ describe("sub-flow language", () => {
     ))
       void _;
     expect(seen[0]).toBe("Help.\n\nReply in Spanish.");
+  });
+
+  it("speak:false llm gets no language line", async () => {
+    const d = withCall(call("es"), {
+      subflows: {
+        say: {
+          start: "ask",
+          nodes: [
+            {
+              id: "ask",
+              type: "llm",
+              instructions: "Help.",
+              send: "conversation",
+              speak: false,
+              tools: "none",
+              next: "pick",
+            },
+            {
+              id: "pick",
+              type: "route",
+              paths: [{ id: "a", examples: ["alpha"], next: "back" }],
+              onNone: "back",
+              onError: "back",
+            },
+            { id: "back", type: "exit" },
+          ],
+        },
+      },
+    });
+    const r = await run(d, { language: "en" });
+    expect(r.llmCalls[0]!.language).toBe("es");
+    expect(r.llmCalls[0]!.speak).toBe(false);
+    expect(r.classifyCalls[0]!.language).toBe("es");
+
+    // The runtime effect appends the instruction to the system prompt.
+    const seen: string[] = [];
+    const provider: any = {
+      stream: async function* (req: any) {
+        seen.push(req.system);
+        yield { type: "done", text: "ok", toolCalls: [] };
+      },
+    };
+    for await (const _ of runLlmNode(
+      provider,
+      undefined,
+      { ...r.llmCalls[0]!, tools: "none" },
+      new AbortController().signal,
+      { sessionId: "s1", log: () => {} },
+    ))
+      void _;
+    expect(seen[0]).toBe("Help.");
+    expect(seen[0]).not.toContain("Reply in");
   });
 
   it("(i) without a setLanguage effect session.language still updates", async () => {

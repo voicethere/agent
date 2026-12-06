@@ -173,6 +173,62 @@
         "ended": "flow_error",
         "languages": []
       }
+    },
+    {
+      "name": "es-not-found",
+      "cases": {
+        "baggage/check": "missing"
+      },
+      "turns": [
+        {
+          "say": "español"
+        },
+        {
+          "say": "mi maleta no llegó, equipaje"
+        },
+        {
+          "say": "ZZZ999",
+          "expect": {
+            "said": "No encontré la reserva ZZZ999."
+          }
+        },
+        {
+          "say": "no"
+        }
+      ],
+      "expect": {
+        "ended": "done",
+        "languages": ["es", "en"],
+        "errors": []
+      }
+    },
+    {
+      "name": "en-rebook",
+      "turns": [
+        {
+          "say": "English"
+        },
+        {
+          "say": "I want to rebook"
+        },
+        {
+          "say": "SKY123",
+          "expect": {
+            "said": "You can move to SK 103"
+          }
+        },
+        {
+          "say": "no",
+          "expect": {
+            "said": "Goodbye"
+          }
+        }
+      ],
+      "expect": {
+        "ended": "done",
+        "languages": [],
+        "errors": []
+      }
     }
   ]
 }

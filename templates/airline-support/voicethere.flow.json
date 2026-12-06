@@ -25,7 +25,7 @@
       "type": "speak",
       "text": "Welcome to Skyline Air support. Say English or español.",
       "translations": {
-        "es": "Bienvenido a la atención de Skyline Air. Diga English o español."
+        "es": "Bienvenido al servicio de atención al cliente de Skyline Air. Diga English o español."
       },
       "next": "hear_lang",
       "interruptible": true
@@ -379,8 +379,9 @@
                 "all": [
                   {
                     "var": "answer",
-                    "op": "eq",
-                    "value": "NOT_FOUND"
+                    "op": "matches",
+                    "value": "^\\s*NOT_FOUND\\s*$",
+                    "flags": "i"
                   }
                 ]
               },
@@ -483,8 +484,9 @@
                 "all": [
                   {
                     "var": "answer",
-                    "op": "eq",
-                    "value": "NOT_FOUND"
+                    "op": "matches",
+                    "value": "^\\s*NOT_FOUND\\s*$",
+                    "flags": "i"
                   }
                 ]
               },
@@ -587,8 +589,9 @@
                 "all": [
                   {
                     "var": "answer",
-                    "op": "eq",
-                    "value": "NOT_FOUND"
+                    "op": "matches",
+                    "value": "^\\s*NOT_FOUND\\s*$",
+                    "flags": "i"
                   }
                 ]
               },
@@ -661,7 +664,7 @@
           "type": "speak",
           "text": "Sorry, something went wrong on our side. Please call again in a few minutes.",
           "translations": {
-            "es": "Lo sentimos, algo salió mal de nuestro lado. Por favor, vuelva a llamar en unos minutos."
+            "es": "Lo sentimos, algo salió mal de nuestra parte. Por favor, vuelva a llamar en unos minutos."
           },
           "next": "stop"
         },

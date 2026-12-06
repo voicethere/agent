@@ -2,7 +2,7 @@
  * `voicethere.flow.tests.json`: scenarios run through `createFlowTestRun`
  * without a test framework. Browser-safe (the editor runs it too).
  */
-import type { FlowMocks } from "../core/index.js";
+import type { FlowMocks, FlowTraceEvent } from "../core/index.js";
 import {
   matchEndedWith,
   matchSaid,
@@ -296,7 +296,7 @@ const said = (s: FlowTestSaid): string | RegExp =>
 
 function check(
   e: FlowTestExpect,
-  scope: { replies: string[]; path: string[] },
+  scope: { replies: string[]; path: string[]; trace: FlowTraceEvent[] },
   run: MatcherRun & Pick<FlowTestRun, "trace">,
   label: string,
   failures: string[],
@@ -313,7 +313,9 @@ function check(
         `${label}: expected variable \`${k}\` to equal ${JSON.stringify(v)}, got ${JSON.stringify(run.vars[k]) ?? "undefined"}`,
       );
   if (e.languages !== undefined) {
-    const have = run.trace.flatMap((x) => (x.language ? [x.language.to] : []));
+    const have = scope.trace.flatMap((x) =>
+      x.language ? [x.language.to] : [],
+    );
     if (JSON.stringify(have) !== JSON.stringify(e.languages))
       failures.push(
         `${label}: expected language switches [${e.languages.join(", ")}], got [${have.join(", ")}]`,
@@ -377,11 +379,19 @@ export async function runFlowTests(
       });
       await run.start();
       for (const [i, u] of t.turns.entries()) {
+        const before = run.trace.length;
         const turn =
           u.silence === true
             ? await run.silence()
             : await run.say(u.say!, u.language ? { language: u.language } : {});
-        if (u.expect) check(u.expect, turn, run, `turn ${i + 1}`, failures);
+        if (u.expect)
+          check(
+            u.expect,
+            { ...turn, trace: run.trace.slice(before) },
+            run,
+            `turn ${i + 1}`,
+            failures,
+          );
       }
       if (t.expect) check(t.expect, run, run, "test", failures);
     } catch (e) {

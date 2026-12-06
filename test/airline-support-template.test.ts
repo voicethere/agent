@@ -95,6 +95,8 @@ describe("airline-support template", () => {
       "en-refund",
       "es-human",
       "switch-fails",
+      "es-not-found",
+      "en-rebook",
     ]);
     expect(results.filter((r) => !r.ok)).toEqual([]);
   });

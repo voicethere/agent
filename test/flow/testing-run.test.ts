@@ -779,6 +779,22 @@ describe("expect.languages", () => {
     }
   });
 
+  it("a turn checks only its own switches", async () => {
+    const turn = (languages: string[]) => ({
+      version: 1,
+      tests: [{ name: "desk", turns: [{ say: "ok", expect: { languages } }] }],
+    });
+    // Every switch happens in start(), so the turn itself has none.
+    const ok = validateTestsFile(turn([]));
+    expect((await runFlowTests((ok as any).file, flow()))[0]!.failures).toEqual(
+      [],
+    );
+    const bad = validateTestsFile(turn(["es", "en"]));
+    expect(
+      (await runFlowTests((bad as any).file, flow()))[0]!.failures,
+    ).toEqual(["turn 1: expected language switches [es, en], got []"]);
+  });
+
   it("rejects a languages value that is not a list of strings", () => {
     const r = validateTestsFile(file("es"));
     expect(r.ok).toBe(false);

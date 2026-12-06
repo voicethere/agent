@@ -174,9 +174,10 @@ export async function* runLlmNode(
       let final: LlmStreamEvent | undefined;
       for await (const ev of bounded.stream({
         model: call.model.model,
-        system: call.language
-          ? `${call.system}\n\nReply in ${languageName(call.language)}.`
-          : call.system,
+        system:
+          call.language && call.speak
+            ? `${call.system}\n\nReply in ${languageName(call.language)}.`
+            : call.system,
         messages,
         tools: specs,
         temperature: 0.2,

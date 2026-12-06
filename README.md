@@ -646,7 +646,7 @@ The agent calls `POST {AGENT_SUPABASE_URL}/rest/v1/rpc/match_documents` with the
 
 ## Conversation flows (`@voicethere/agent/flow`)
 
-A flow is a graph of nodes saved as `voicethere.flow.json`: speak, listen, wait, route by example sentences, condition, decision, set, http, mcp, llm, subflow, loop, exit and end. `createFlowAgent` runs it for voice and chat sessions, and the dashboard Flow tab edits the same file. Create a project from the `flow-agent` template to start:
+A flow is a graph of nodes saved as `voicethere.flow.json`: speak, listen, wait, route by example sentences, condition, decision, set, http, mcp, llm, subflow, loop, exit and end. `createFlowAgent` runs it for voice and chat sessions, and the dashboard Flow tab edits the same file. Create a project from the `flow-agent` template to start (or from `airline-support` for a bilingual example):
 
 ```ts
 import { defineAgent } from "@voicethere/agent";
@@ -673,7 +673,16 @@ A `decision` node picks one of several exits. Branches are checked in order and 
     {
       "id": "refund",
       "label": "Refund request",
-      "rules": { "all": [{ "var": "last.transcript", "op": "matches", "value": "refund|money back", "flags": "i" }] },
+      "rules": {
+        "all": [
+          {
+            "var": "last.transcript",
+            "op": "matches",
+            "value": "refund|money back",
+            "flags": "i"
+          }
+        ]
+      },
       "next": "refundFlow"
     },
     {
@@ -693,7 +702,12 @@ In the trace and the `flow_step` log, the exit of a decision node reports the br
 A rule with `"op": "matches"` tests a string variable against a regular expression in `value`. The pattern is compiled with the `u` flag, is limited to 500 characters, and `flags` may be `"i"` for case-insensitive matching. A non-string variable never matches. A pattern that does not compile is reported by validation as `FLOW_INVALID_REGEX`.
 
 ```json
-{ "var": "last.transcript", "op": "matches", "value": "^(yes|yeah)\\b", "flags": "i" }
+{
+  "var": "last.transcript",
+  "op": "matches",
+  "value": "^(yes|yeah)\\b",
+  "flags": "i"
+}
 ```
 
 #### Flow-wide error handler
@@ -701,7 +715,13 @@ A rule with `"op": "matches"` tests a string variable against a regular expressi
 Set `onError` at the top level of the flow to the id of a node that handles failures. Any `route`, `http`, `mcp` or `llm` node without its own `onError` continues there when it fails. A node's own `onError` takes precedence. If a node has an error path and neither it nor the flow sets a target, validation reports `FLOW_MISSING_ERROR_TARGET`.
 
 ```json
-{ "version": 1, "start": "greet", "onError": "sorry", "models": {}, "nodes": [] }
+{
+  "version": 1,
+  "start": "greet",
+  "onError": "sorry",
+  "models": {},
+  "nodes": []
+}
 ```
 
 #### Sub-flows
@@ -760,6 +780,19 @@ A node inside a sub-flow is named `<sub-flow>/<node id>` everywhere that identif
 
 Mock cases for a node in a sub-flow must use the qualified key. An unqualified key applies to the main-flow node with that id, or fails validation with `MOCK_UNKNOWN_NODE` when there is none. `flow mock generate` writes qualified keys.
 
+#### Multilingual sub-flows
+
+A sub-flow can run in its own language, so one flow serves callers in several languages without a copy per language.
+
+- `language` on a `subflow` or `loop` node is an ISO 639-1 code (`"es"`) or a single `{{variable}}` that holds one. Anything else is `FLOW_LANGUAGE_INVALID`. The language is switched before the first node of the sub-flow runs and restored when it exits, or after an error leaves it. A call without `language` inherits the language it is called in, so nested sub-flows need no `language` of their own.
+- A loop switches once and restores once, not on every pass.
+- `translations` on a `speak` or `end` node maps a language code to the text spoken in that language. The node says `text` when the session language has no entry. An empty translation is the warning `FLOW_TRANSLATION_EMPTY`.
+- The top-level `language` is the flow's base language: the session language until a call changes it. A flow that sets `language` on a call without a base language gets the warning `FLOW_BASE_LANGUAGE_MISSING`.
+- The session language is the root variable `session.language`. `llm` nodes are asked to reply in it, and on a voice session the runtime switches speech recognition and the voice with it.
+- When the switch fails the call node raises `LANGUAGE_SWITCH_FAILED`, which follows the normal error path above. In a mocks file, a case `{ "name": "...", "languageFails": true }` on a `subflow` or `loop` node makes the switch fail.
+
+The `airline-support` template is a bilingual (English and Spanish) support desk built this way: the main flow asks which language the caller wants and calls a `desk` sub-flow with `"language": "{{lang}}"`, and the desk calls the baggage, rebooking, refund and hand-off sub-flows without a `language` of their own. In a tests file, `expect.languages` lists the languages the run switched to, in order, restores included: `["es", "en"]` for a Spanish call that ended normally, `[]` for a call that never switched.
+
 #### Complete example
 
 A main flow that asks for an order number, looks the order up in an isolated sub-flow, and hands any unhandled failure to an error-handler sub-flow.
@@ -775,9 +808,19 @@ A main flow that asks for an order number, looks the order up in an isolated sub
   },
   "errorSubflow": "apology",
   "nodes": [
-    { "id": "greet", "type": "speak", "text": "Hi, which order should I look up?", "next": "ask" },
+    {
+      "id": "greet",
+      "type": "speak",
+      "text": "Hi, which order should I look up?",
+      "next": "ask"
+    },
     { "id": "ask", "type": "listen", "next": "setOrder", "onNoInput": "greet" },
-    { "id": "setOrder", "type": "set", "assign": { "orderId": "{{last.transcript}}" }, "next": "lookup" },
+    {
+      "id": "setOrder",
+      "type": "set",
+      "assign": { "orderId": "{{last.transcript}}" },
+      "next": "lookup"
+    },
     {
       "id": "lookup",
       "type": "subflow",
@@ -786,7 +829,12 @@ A main flow that asks for an order number, looks the order up in an isolated sub
       "outputs": { "status": "state" },
       "next": "tell"
     },
-    { "id": "tell", "type": "speak", "text": "Your order is {{status}}.", "next": "bye" },
+    {
+      "id": "tell",
+      "type": "speak",
+      "text": "Your order is {{status}}.",
+      "next": "bye"
+    },
     { "id": "bye", "type": "end", "reason": "done" }
   ],
   "subflows": {
@@ -813,7 +861,12 @@ A main flow that asks for an order number, looks the order up in an isolated sub
       "shareVariables": true,
       "start": "sorry",
       "nodes": [
-        { "id": "sorry", "type": "speak", "text": "Sorry, something went wrong on my side.", "next": "stop" },
+        {
+          "id": "sorry",
+          "type": "speak",
+          "text": "Sorry, something went wrong on my side.",
+          "next": "stop"
+        },
         { "id": "stop", "type": "end", "reason": "flow_error_apology" }
       ]
     }

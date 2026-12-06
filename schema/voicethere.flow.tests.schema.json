@@ -89,6 +89,12 @@
                     "vars": {
                       "type": "object"
                     },
+                    "languages": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "errors": {
                       "type": "array",
                       "items": {
@@ -153,6 +159,12 @@
               },
               "vars": {
                 "type": "object"
+              },
+              "languages": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
               },
               "errors": {
                 "type": "array",

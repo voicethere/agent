@@ -9,6 +9,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   createFlowTestRun,
   FlowTestError,
+  runFlowTests,
+  validateTestsFile,
 } from "../../src/flow/testing/index.js";
 import { loadFlowFiles, realHttp } from "../../src/flow/testing/node.js";
 import { installAgentIpc } from "../helpers/agent-ipc.js";
@@ -711,5 +713,77 @@ describe("browser entry", () => {
     const text = out.outputFiles.map((f) => f.text).join("\n");
     expect(text.length).toBeGreaterThan(1000);
     expect(text).not.toMatch(/node:/);
+  });
+});
+
+describe("expect.languages", () => {
+  const flow = (): any => ({
+    version: 1,
+    language: "en",
+    start: "call",
+    models: { default: model },
+    nodes: [
+      {
+        id: "call",
+        type: "subflow",
+        flow: "es-desk",
+        language: "es",
+        next: "wait",
+      },
+      { id: "wait", type: "listen", next: "end", onNoInput: "wait" },
+      { id: "end", type: "end", reason: "done" },
+    ],
+    subflows: {
+      "es-desk": {
+        start: "hi",
+        nodes: [
+          {
+            id: "hi",
+            type: "speak",
+            text: "Hello",
+            translations: { es: "Hola" },
+            next: "out",
+          },
+          { id: "out", type: "exit" },
+        ],
+      },
+    },
+  });
+  const file = (languages: unknown) => ({
+    version: 1,
+    tests: [
+      {
+        name: "desk",
+        turns: [{ say: "ok" }],
+        expect: { ended: "done", languages },
+      },
+    ],
+  });
+
+  it("passes for the ordered switches, restore included", async () => {
+    const v = validateTestsFile(file(["es", "en"]));
+    expect(v.ok).toBe(true);
+    const [r] = await runFlowTests((v as any).file, flow());
+    expect(r).toEqual({ name: "desk", ok: true, failures: [] });
+  });
+
+  it("lists expected and actual when they differ, and [] means no switch", async () => {
+    for (const [want, msg] of [
+      [["es"], "test: expected language switches [es], got [es, en]"],
+      [[], "test: expected language switches [], got [es, en]"],
+      [["en", "es"], "test: expected language switches [en, es], got [es, en]"],
+    ] as const) {
+      const v = validateTestsFile(file(want));
+      const [r] = await runFlowTests((v as any).file, flow());
+      expect(r!.failures, JSON.stringify(want)).toEqual([msg]);
+    }
+  });
+
+  it("rejects a languages value that is not a list of strings", () => {
+    const r = validateTestsFile(file("es"));
+    expect(r.ok).toBe(false);
+    expect((r as any).errors).toEqual([
+      "/tests/0/expect/languages: must be an array of language codes",
+    ]);
   });
 });

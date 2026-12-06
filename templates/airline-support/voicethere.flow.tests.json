@@ -1,0 +1,178 @@
+{
+  "version": 1,
+  "tests": [
+    {
+      "name": "en-baggage",
+      "turns": [
+        {
+          "say": "English",
+          "expect": {
+            "visited": ["pick_lang", "set_en", "menu"],
+            "said": "How can I help you?"
+          }
+        },
+        {
+          "say": "where is my luggage",
+          "expect": {
+            "said": "What is your booking reference?"
+          }
+        },
+        {
+          "say": "SKY123",
+          "expect": {
+            "said": "Here is what I found: Your bag is loaded"
+          }
+        },
+        {
+          "say": "no",
+          "expect": {
+            "said": "Goodbye"
+          }
+        }
+      ],
+      "expect": {
+        "ended": "done",
+        "vars": {
+          "lang": "en"
+        },
+        "languages": [],
+        "errors": []
+      }
+    },
+    {
+      "name": "es-baggage",
+      "cases": {
+        "baggage/check": "found_es"
+      },
+      "turns": [
+        {
+          "say": "español",
+          "expect": {
+            "visited": ["pick_lang", "set_es", "menu"],
+            "said": "¿En qué puedo ayudarle?"
+          }
+        },
+        {
+          "say": "¿Dónde está mi maleta?",
+          "expect": {
+            "said": "¿Cuál es su código de reserva?"
+          }
+        },
+        {
+          "say": "SKY123",
+          "expect": {
+            "said": "Esto es lo que encontré: Su maleta"
+          }
+        },
+        {
+          "say": "no, gracias",
+          "expect": {
+            "said": "Hasta luego"
+          }
+        }
+      ],
+      "expect": {
+        "ended": "done",
+        "vars": {
+          "lang": "es"
+        },
+        "languages": ["es", "en"],
+        "errors": []
+      }
+    },
+    {
+      "name": "es-lid",
+      "turns": [
+        {
+          "say": "hola, buenas tardes",
+          "language": "es",
+          "expect": {
+            "visited": ["pick_lang", "lid", "set_es", "menu"],
+            "said": "¿En qué puedo ayudarle?"
+          }
+        }
+      ],
+      "expect": {
+        "vars": {
+          "lang": "es"
+        },
+        "languages": ["es"],
+        "errors": []
+      }
+    },
+    {
+      "name": "en-refund",
+      "turns": [
+        {
+          "say": "English please",
+          "expect": {
+            "said": "How can I help you?"
+          }
+        },
+        {
+          "say": "I want a refund",
+          "expect": {
+            "said": "What is your booking reference?"
+          }
+        },
+        {
+          "say": "SKY123",
+          "expect": {
+            "said": "fully refundable"
+          }
+        },
+        {
+          "say": "no",
+          "expect": {
+            "said": "Goodbye"
+          }
+        }
+      ],
+      "expect": {
+        "ended": "done",
+        "languages": [],
+        "errors": []
+      }
+    },
+    {
+      "name": "es-human",
+      "turns": [
+        {
+          "say": "español",
+          "expect": {
+            "said": "¿En qué puedo ayudarle?"
+          }
+        },
+        {
+          "say": "quiero hablar con un agente",
+          "expect": {
+            "said": "le paso con un agente"
+          }
+        }
+      ],
+      "expect": {
+        "ended": "handoff",
+        "languages": ["es"],
+        "errors": []
+      }
+    },
+    {
+      "name": "switch-fails",
+      "cases": {
+        "menu": "languageFails"
+      },
+      "turns": [
+        {
+          "say": "español",
+          "expect": {
+            "said": "Sorry, something went wrong"
+          }
+        }
+      ],
+      "expect": {
+        "ended": "flow_error",
+        "languages": []
+      }
+    }
+  ]
+}

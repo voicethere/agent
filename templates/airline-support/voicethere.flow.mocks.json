@@ -1,0 +1,148 @@
+{
+  "version": 1,
+  "nodes": {
+    "pick_lang": [
+      {
+        "name": "none",
+        "route": {
+          "path": "none"
+        }
+      },
+      {
+        "name": "es",
+        "route": {
+          "path": "es"
+        }
+      },
+      {
+        "name": "en",
+        "route": {
+          "path": "en"
+        }
+      }
+    ],
+    "menu": [
+      {
+        "name": "ok"
+      },
+      {
+        "name": "languageFails",
+        "languageFails": true
+      }
+    ],
+    "desk/intent": [
+      {
+        "name": "baggage",
+        "route": {
+          "path": "baggage"
+        }
+      },
+      {
+        "name": "rebook",
+        "route": {
+          "path": "rebook"
+        }
+      },
+      {
+        "name": "refund",
+        "route": {
+          "path": "refund"
+        }
+      },
+      {
+        "name": "human",
+        "route": {
+          "path": "human"
+        }
+      },
+      {
+        "name": "none",
+        "route": {
+          "path": "none"
+        }
+      }
+    ],
+    "desk/faq": [
+      {
+        "name": "answer",
+        "llm": {
+          "text": "A checked bag can weigh up to 23 kilos."
+        }
+      }
+    ],
+    "desk/more": [
+      {
+        "name": "no",
+        "route": {
+          "path": "no"
+        }
+      },
+      {
+        "name": "yes",
+        "route": {
+          "path": "yes"
+        }
+      }
+    ],
+    "baggage/check": [
+      {
+        "name": "found",
+        "llm": {
+          "text": "Your bag is loaded on the aircraft."
+        }
+      },
+      {
+        "name": "found_es",
+        "llm": {
+          "text": "Su maleta ya está cargada en el avión."
+        }
+      },
+      {
+        "name": "missing",
+        "llm": {
+          "text": "NOT_FOUND"
+        }
+      }
+    ],
+    "rebook/check": [
+      {
+        "name": "found",
+        "llm": {
+          "text": "You can move to SK 103 today at 18:40."
+        }
+      },
+      {
+        "name": "found_es",
+        "llm": {
+          "text": "Puede cambiarse al vuelo SK 103 de hoy a las 18:40."
+        }
+      },
+      {
+        "name": "missing",
+        "llm": {
+          "text": "NOT_FOUND"
+        }
+      }
+    ],
+    "refund/check": [
+      {
+        "name": "found",
+        "llm": {
+          "text": "This fare is fully refundable: 540 euros."
+        }
+      },
+      {
+        "name": "found_es",
+        "llm": {
+          "text": "Esta tarifa es totalmente reembolsable: 540 euros."
+        }
+      },
+      {
+        "name": "missing",
+        "llm": {
+          "text": "NOT_FOUND"
+        }
+      }
+    ]
+  }
+}

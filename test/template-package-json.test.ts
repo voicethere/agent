@@ -120,6 +120,19 @@ describe("template devDependencies and scripts", () => {
     expect(pkg.scripts.build).toContain("flow-agent/agent.ts");
   });
 
+  it("airline-support gets the Jest dev dependencies it needs and its own test script", () => {
+    const pkg = pkgOf("airline-support");
+    expect(pkg.devDependencies).toEqual({
+      "@swc/core": "1.16.22",
+      "@swc/jest": "0.2.39",
+      jest: "30.5.2",
+    });
+    expect(pkg.scripts.test).toBe(
+      "node --experimental-vm-modules node_modules/jest/bin/jest.js --config airline-support/jest.config.js",
+    );
+    expect(pkg.scripts.build).toContain("airline-support/agent.ts");
+  });
+
   it("another template has no devDependencies and no test script", () => {
     const pkg = pkgOf("echo");
     expect(pkg.devDependencies).toBeUndefined();

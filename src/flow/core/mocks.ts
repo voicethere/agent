@@ -16,6 +16,8 @@ export interface FlowMockCase {
     | { text: string; toolCalls?: { name: string; input: unknown }[] }
     | { error: string };
   route?: { path: string } | { error: string };
+  /** On a sub-flow or loop call node: the language switch fails (`LANGUAGE_SWITCH_FAILED`). */
+  languageFails?: boolean;
 }
 
 export interface FlowMocks {

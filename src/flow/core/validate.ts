@@ -8,6 +8,7 @@ import {
   type JsonSchema,
 } from "./schema.js";
 import { FLOW_LOOP_MAX } from "./types.js";
+import { isIsoLanguage } from "./language.js";
 import { parseTemplate, templateVars } from "./template.js";
 import type {
   FlowDocument,
@@ -35,6 +36,7 @@ const BUILTINS = new Set([
   "last.utteranceId",
   "session.id",
   "session.channel",
+  "session.language",
   "lastError.code",
   "lastError.node",
 ]);
@@ -200,6 +202,8 @@ function templatesOf(
   switch (n.type) {
     case "speak":
       cb(`${b}/text`, n.text);
+      for (const [k, v] of Object.entries(n.translations ?? {}))
+        cb(`${b}/translations/${esc(k)}`, v);
       break;
     case "route":
       cb(`${b}/input`, n.input ?? "{{last.transcript}}");
@@ -226,9 +230,12 @@ function templatesOf(
       break;
     case "end":
       if (n.text !== undefined) cb(`${b}/text`, n.text);
+      for (const [k, v] of Object.entries(n.translations ?? {}))
+        cb(`${b}/translations/${esc(k)}`, v);
       break;
     case "subflow":
     case "loop":
+      if (n.language !== undefined) cb(`${b}/language`, n.language);
       for (const [k, v] of Object.entries(n.inputs ?? {})) {
         if (typeof v === "string") cb(`${b}/inputs/${esc(k)}`, v);
       }
@@ -547,6 +554,19 @@ export function validateFlow(
         );
       }
     }
+    if (typeof n.language === "string") {
+      const parts = parseTemplate(n.language.trim());
+      const hasVar = parts.some((x) => x.kind === "var");
+      const ok = hasVar ? parts.length === 1 : isIsoLanguage(n.language.trim());
+      if (!ok) {
+        err(
+          "FLOW_LANGUAGE_INVALID",
+          `Language must be an ISO 639-1 code such as "es", or one {{variable}}`,
+          `${path}/language`,
+          qid,
+        );
+      }
+    }
     const callee = subs[n.flow];
     if (!callee) {
       err(
@@ -643,6 +663,30 @@ export function validateFlow(
         `${base}/start`,
       );
     }
+
+    // per-language text
+    nodes.forEach((n, i) => {
+      if (n.type !== "speak" && n.type !== "end") return;
+      for (const [k, v] of Object.entries(n.translations ?? {})) {
+        const tp = `${base}/nodes/${i}/translations/${esc(k)}`;
+        if (!isIsoLanguage(k)) {
+          err(
+            "FLOW_LANGUAGE_INVALID",
+            `Translation key "${k}" is not an ISO 639-1 code such as "es"`,
+            tp,
+            qid(n.id),
+          );
+        } else if (typeof v === "string" && v.trim() === "") {
+          issue(
+            warnings,
+            "FLOW_TRANSLATION_EMPTY",
+            `Translation "${k}" is empty; the node says nothing in that language`,
+            tp,
+            qid(n.id),
+          );
+        }
+      }
+    });
 
     // targets and graph
     const adj: number[][] = nodes.map(() => []);

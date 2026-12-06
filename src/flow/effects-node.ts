@@ -4,6 +4,7 @@ import {
   recordReply,
   reportFlowError,
   sendToClient,
+  setVoiceLanguage,
   speak,
 } from "../runtime.js";
 import type { ToolRegistry } from "../llm/mcp/tool-registry.js";
@@ -38,6 +39,10 @@ export interface NodeEffectsOptions {
   /** Default: `agentLog`. Every log line of the effects goes through it. */
   log?: FlowLog;
   fetchImpl?: typeof fetch;
+  /** True when the runner can switch STT/TTS language for this session. */
+  voiceLanguageSwitchAvailable?: boolean;
+  /** Test injection: replaces the runtime `setVoiceLanguage`. */
+  setVoiceLanguageImpl?: typeof setVoiceLanguage;
 }
 
 function coded(code: string, message: string): Error {
@@ -201,6 +206,19 @@ export function createNodeEffects(o: NodeEffectsOptions): FlowEffects {
     },
     classify(req, signal) {
       return createClassifier(o.providerFor(req.model))(req, signal);
+    },
+    async setLanguage(language) {
+      if (o.voiceLanguageSwitchAvailable !== true) {
+        log("info", "language_switch_skipped", { language }, sid);
+        return { ok: true, switched: false };
+      }
+      const r = await (o.setVoiceLanguageImpl ?? setVoiceLanguage)(sid, {
+        language,
+        scope: "both",
+      });
+      if (!r.ok)
+        return { ok: false, message: r.message ?? r.reason ?? "switch failed" };
+      return { ok: true, switched: true };
     },
     end(reason) {
       log("info", "flow_end", { reason }, sid);

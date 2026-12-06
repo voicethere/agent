@@ -58,6 +58,14 @@ export function createMockEffects(
           : e,
       );
     },
+    async setLanguage() {
+      const cases = Object.hasOwn(mocks.nodes, current)
+        ? mocks.nodes[current]
+        : undefined;
+      const c = cases && cases.length > 0 ? pick(current, cases) : undefined;
+      if (c?.languageFails) return { ok: false, message: "mock" };
+      return { ok: true, switched: true };
+    },
     async http() {
       const h = caseFor().http;
       if (!h) throw coded("MOCK_MISSING");

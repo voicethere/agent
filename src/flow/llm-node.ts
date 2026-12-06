@@ -15,6 +15,7 @@ import type {
   LlmToolSpec,
 } from "../llm/types.js";
 import type { FlowLlmCall, FlowLlmEvent } from "./core/effects.js";
+import { languageName } from "./core/language.js";
 
 export const LLM_FIRST_TOKEN_TIMEOUT_MS = 10_000;
 export const LLM_TOTAL_TIMEOUT_MS = 60_000;
@@ -173,7 +174,9 @@ export async function* runLlmNode(
       let final: LlmStreamEvent | undefined;
       for await (const ev of bounded.stream({
         model: call.model.model,
-        system: call.system,
+        system: call.language
+          ? `${call.system}\n\nReply in ${languageName(call.language)}.`
+          : call.system,
         messages,
         tools: specs,
         temperature: 0.2,

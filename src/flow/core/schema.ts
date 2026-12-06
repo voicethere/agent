@@ -27,6 +27,10 @@ const TEXT: JsonSchema = {
 const STR: JsonSchema = { type: "string" };
 const STR_ARRAY: JsonSchema = { type: "array", items: STR };
 const STR_MAP: JsonSchema = { type: "object", additionalProperties: STR };
+const TRANSLATIONS: JsonSchema = {
+  type: "object",
+  additionalProperties: TEXT,
+};
 const INT_MIN1: JsonSchema = { type: "integer", minimum: 1 };
 const INT_MIN0: JsonSchema = { type: "integer", minimum: 0 };
 
@@ -125,6 +129,7 @@ const DEFS: Record<string, JsonSchema> = {
 export const FLOW_NODE_SCHEMAS: Record<string, JsonSchema> = {
   speak: node("speak", ["text", "next"], {
     text: TEXT,
+    translations: TRANSLATIONS,
     interruptible: { type: "boolean" },
     next: TARGET,
   }),
@@ -254,6 +259,7 @@ export const FLOW_NODE_SCHEMAS: Record<string, JsonSchema> = {
   }),
   subflow: node("subflow", ["flow", "next"], {
     flow: STR,
+    language: STR,
     inputs: SCALAR_MAP,
     outputs: STR_MAP,
     next: TARGET,
@@ -263,6 +269,7 @@ export const FLOW_NODE_SCHEMAS: Record<string, JsonSchema> = {
     flow: STR,
     // Range and variable checks are FLOW_LOOP_TIMES, not shape errors.
     times: { oneOf: [{ type: "number" }, STR] },
+    language: STR,
     until: { $ref: "#/$defs/ruleGroup" },
     inputs: SCALAR_MAP,
     outputs: STR_MAP,
@@ -273,6 +280,7 @@ export const FLOW_NODE_SCHEMAS: Record<string, JsonSchema> = {
   end: node("end", ["reason"], {
     reason: STR,
     text: TEXT,
+    translations: TRANSLATIONS,
   }),
 };
 

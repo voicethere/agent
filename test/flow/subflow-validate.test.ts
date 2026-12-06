@@ -660,4 +660,37 @@ describe("FLOW_SUBFLOW_ID_CLASH", () => {
       r.errors.filter((e) => e.code === "FLOW_SUBFLOW_ID_CLASH").length,
     ).toBe(1);
   });
+  it("FLOW_LANGUAGE_INVALID: a literal that is not ISO 639-1", () => {
+    expectError(
+      (f) => (f.nodes[1].language = "spanish"),
+      "FLOW_LANGUAGE_INVALID",
+      "collect",
+      "/nodes/1/language",
+    );
+  });
+
+  it("accepts an ISO literal and one {{variable}} language", () => {
+    const f = subFlow();
+    f.variables.lang = { type: "string" };
+    f.nodes[1].language = "es";
+    f.nodes[2].language = "{{lang}}";
+    expect(validateFlow(f).errors).toEqual([]);
+  });
+
+  it("FLOW_LANGUAGE_INVALID: a translations key that is not ISO 639-1", () => {
+    expectError(
+      (f) => (f.nodes[0].translations = { ES: "Hola" }),
+      "FLOW_LANGUAGE_INVALID",
+      "hi",
+      "/nodes/0/translations/ES",
+    );
+  });
+
+  it("FLOW_TRANSLATION_EMPTY: an empty translation is a warning", () => {
+    const f = subFlow();
+    f.nodes[0].translations = { es: " " };
+    const r = validateFlow(f);
+    expect(r.errors).toEqual([]);
+    expect(r.warnings.map((w) => w.code)).toContain("FLOW_TRANSLATION_EMPTY");
+  });
 });

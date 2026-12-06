@@ -39,6 +39,8 @@ export interface FlowNodeBase {
 export interface FlowSpeakNode extends FlowNodeBase {
   type: "speak";
   text: string;
+  /** Per-language text (ISO 639-1 key); used instead of `text` when the session language matches. */
+  translations?: Record<string, string>;
   interruptible?: boolean;
   next: string;
 }
@@ -146,6 +148,8 @@ export interface FlowEndNode extends FlowNodeBase {
   type: "end";
   reason: string;
   text?: string;
+  /** Per-language text (ISO 639-1 key); used instead of `text` when the session language matches. */
+  translations?: Record<string, string>;
 }
 
 export interface FlowSubflowInput extends FlowVariable {
@@ -172,6 +176,8 @@ export interface FlowSubflow {
 export interface FlowSubflowNode extends FlowNodeBase {
   type: "subflow";
   flow: string;
+  /** ISO 639-1 code or `{{var}}`; the sub-flow runs in this language. */
+  language?: string;
   /** Templates allowed in strings. */
   inputs?: Record<string, string | number | boolean>;
   /** Caller variable -> sub-flow output name. */
@@ -191,6 +197,8 @@ export interface FlowLoopNode extends FlowNodeBase {
   flow: string;
   /** 1..FLOW_LOOP_MAX, or "{{var}}" (number variable). */
   times: number | string;
+  /** ISO 639-1 code or `{{var}}`; the sub-flow runs in this language. */
+  language?: string;
   /** Checked after each pass, in the caller scope. */
   until?: FlowRuleGroup;
   inputs?: Record<string, string | number | boolean>;

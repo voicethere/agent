@@ -213,6 +213,8 @@ export interface CompiledFlow {
   defaults: Record<string, unknown>;
   subflows: Record<string, CompiledSubflow>;
   errorSubflow?: string;
+  /** Base language of the flow (ISO 639-1), if declared. */
+  language?: string;
   /**
    * Indices of nodes whose `onError` is their scope's default (the flow-wide
    * or the sub-flow's `onError`), not an error target of their own.
@@ -502,6 +504,7 @@ export function compileFlow(flow: FlowDocument): CompiledFlow {
     defaults,
     subflows,
     defaultedError,
+    ...(flow.language !== undefined ? { language: flow.language } : {}),
     ...(flow.errorSubflow !== undefined
       ? { errorSubflow: flow.errorSubflow }
       : {}),

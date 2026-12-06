@@ -229,6 +229,8 @@ export type FlowNodeType = FlowNode["type"];
 export interface FlowDocument {
   $schema?: string;
   version: 1;
+  /** The flow's base language (ISO 639-1): the session language until a call changes it. */
+  language?: string;
   start: string;
   models: Record<string, FlowModelEntry>;
   secrets?: string[];

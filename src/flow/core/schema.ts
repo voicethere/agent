@@ -417,6 +417,7 @@ function docSchema(nodeItems: JsonSchema): JsonSchema {
         },
       },
       errorSubflow: STR,
+      language: STR,
       ui: { type: "object" },
     },
     required: ["version", "start", "models", "nodes"],

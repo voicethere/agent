@@ -4,6 +4,7 @@ import {
   recordReply,
   reportFlowError,
   sendToClient,
+  getVoiceLanguage,
   setVoiceLanguage,
   speak,
 } from "../runtime.js";
@@ -207,6 +208,7 @@ export function createNodeEffects(o: NodeEffectsOptions): FlowEffects {
     classify(req, signal) {
       return createClassifier(o.providerFor(req.model))(req, signal);
     },
+    getLanguage: () => getVoiceLanguage(sid),
     async setLanguage(language) {
       if (o.voiceLanguageSwitchAvailable !== true) {
         log("info", "language_switch_skipped", { language }, sid);

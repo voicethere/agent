@@ -1490,6 +1490,9 @@
     "errorSubflow": {
       "type": "string"
     },
+    "language": {
+      "type": "string"
+    },
     "ui": {
       "type": "object"
     }

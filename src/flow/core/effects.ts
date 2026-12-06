@@ -92,6 +92,8 @@ export interface FlowEffects {
    * changed (already in that language, or the session has no voice switch).
    * Absent = the interpreter only updates `session.language`.
    */
+  /** The session's current voice language (it can drift through LID auto-switch). */
+  getLanguage?(): string | undefined;
   setLanguage?(
     language: string,
     signal: AbortSignal,

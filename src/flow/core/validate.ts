@@ -937,6 +937,29 @@ export function validateFlow(
   };
   for (const sc of scopes) checkScope(sc);
 
+  // base language
+  if (flow.language !== undefined && !isIsoLanguage(flow.language)) {
+    err(
+      "FLOW_LANGUAGE_INVALID",
+      `Flow language must be an ISO 639-1 code such as "en"`,
+      "/language",
+    );
+  } else if (
+    flow.language === undefined &&
+    entries.some(
+      (e) =>
+        (e.n.type === "subflow" || e.n.type === "loop") &&
+        e.n.language !== undefined,
+    )
+  ) {
+    issue(
+      warnings,
+      "FLOW_BASE_LANGUAGE_MISSING",
+      `A call node sets a language but the flow has no "language"; the caller's language is unknown when the call returns`,
+      "/language",
+    );
+  }
+
   // reserved names
   for (const k of Object.keys(flow.variables ?? {})) {
     if (k === "lastError") {

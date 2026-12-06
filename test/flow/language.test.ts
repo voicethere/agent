@@ -1,10 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   compileFlow,
   FlowSession,
   validateFlow,
 } from "../../src/flow/core/index.js";
 import type { FlowLlmCall } from "../../src/flow/core/index.js";
+import { createClassifier } from "../../src/flow/classify.js";
+import { buildClassifyCall } from "../../src/flow/core/route.js";
+import { createNodeEffects } from "../../src/flow/effects-node.js";
 import { runLlmNode } from "../../src/flow/llm-node.js";
 import { flush, makeHarness } from "./harness.js";
 
@@ -34,6 +37,8 @@ const greet = (next = "back"): any[] => [
 interface RunOpts {
   setLanguage?: "ok" | "fail" | "none" | "skip";
   language?: string;
+  /** Effect `getLanguage` answer (runtime language, may drift). */
+  getLanguage?: () => string | undefined;
 }
 
 async function run(d: any, o: RunOpts = {}) {
@@ -55,6 +60,12 @@ async function run(d: any, o: RunOpts = {}) {
   } as any;
   const flowErrors: any[] = [];
   const llmCalls: FlowLlmCall[] = [];
+  const classifyCalls: any[] = [];
+  effects.classify = async (req: any) => {
+    classifyCalls.push(req);
+    return { path: "a" };
+  };
+  if (o.getLanguage) effects.getLanguage = o.getLanguage;
   effects.llm = (req: FlowLlmCall) => {
     llmCalls.push(req);
     return (async function* () {
@@ -84,7 +95,7 @@ async function run(d: any, o: RunOpts = {}) {
   });
   await s.start();
   await flush();
-  return { h, s, switches, order, flowErrors, llmCalls };
+  return { h, s, switches, order, flowErrors, llmCalls, classifyCalls };
 }
 
 const withCall = (call: any, extra: Record<string, unknown> = {}): any =>
@@ -115,7 +126,14 @@ describe("sub-flow language", () => {
     const r = await run(withCall(call("es")), { language: "en" });
     expect(r.order).toEqual(["lang:es", "speak:Hola", "lang:en", "speak:Back"]);
     expect(r.h.ends).toEqual(["done"]);
-    expect(r.h.traces.some((e) => e.language?.to === "es")).toBe(true);
+    expect(
+      r.h.traces
+        .filter((e) => e.language)
+        .map((e) => ({ id: e.nodeId, ...e.language })),
+    ).toEqual([
+      { id: "c", from: "en", to: "es" },
+      { id: "c", from: "es", to: "en", restore: true },
+    ]);
   });
 
   it("(b) a {{lang}} template resolves from a variable", async () => {
@@ -243,7 +261,14 @@ describe("sub-flow language", () => {
               send: "conversation",
               speak: false,
               tools: "none",
-              next: "back",
+              next: "pick",
+            },
+            {
+              id: "pick",
+              type: "route",
+              paths: [{ id: "a", examples: ["alpha"], next: "back" }],
+              onNone: "back",
+              onError: "back",
             },
             { id: "back", type: "exit" },
           ],
@@ -252,6 +277,7 @@ describe("sub-flow language", () => {
     });
     const r = await run(d, { language: "en" });
     expect(r.llmCalls[0]!.language).toBe("es");
+    expect(r.classifyCalls[0]!.language).toBe("es");
 
     // The runtime effect appends the instruction to the system prompt.
     const seen: string[] = [];
@@ -306,5 +332,155 @@ describe("sub-flow language", () => {
     const r = await run(d, { language: "en" });
     expect(r.h.ends).toEqual(["flow_error"]);
     expect(r.flowErrors[0]!.code).toBe("FLOW_LANGUAGE_INVALID");
+  });
+  it("base language: flow language en restores en without opts.language", async () => {
+    const d = withCall(call("es"));
+    d.language = "en";
+    const r = await run(d);
+    expect(r.switches).toEqual(["es", "en"]);
+  });
+
+  it("no base language: restore is skipped, warned once; the validator warns", async () => {
+    const d = withCall(call("es"));
+    const v = validateFlow(d, {} as any);
+    expect(v.warnings.map((w) => w.code)).toContain(
+      "FLOW_BASE_LANGUAGE_MISSING",
+    );
+    const r = await run(d);
+    expect(r.switches).toEqual(["es"]);
+    const warned = r.h.logs.filter(
+      (l) => l.message === "language_restore_unknown",
+    );
+    expect(warned).toHaveLength(1);
+    expect(warned[0]!.level).toBe("warn");
+  });
+
+  it("FLOW_LANGUAGE_INVALID: a non-ISO flow language", () => {
+    const d = withCall(call("es"));
+    d.language = "english";
+    const v = validateFlow(d, {} as any);
+    expect(v.errors.find((e) => e.code === "FLOW_LANGUAGE_INVALID")?.path).toBe(
+      "/language",
+    );
+  });
+
+  it("session.language follows the runtime language after an input", async () => {
+    let runtime: string | undefined = "en";
+    const d = doc({}, [
+      { id: "l", type: "listen", next: "say", onNoInput: "l" },
+      {
+        id: "say",
+        type: "speak",
+        text: "Lang {{session.language}}",
+        next: "fin",
+      },
+      { id: "fin", type: "end", reason: "done" },
+    ]);
+    const r = await run(d, { getLanguage: () => runtime });
+    runtime = "es";
+    await r.s.onUserText("hola");
+    await flush();
+    expect(r.h.speaks.map((x) => x.text)).toEqual(["Lang es"]);
+  });
+});
+
+describe("effects-node setLanguage", () => {
+  const make = (over: Record<string, unknown>) => {
+    const log = vi.fn();
+    const impl = vi.fn();
+    const fx = createNodeEffects({
+      sessionId: "s1",
+      env: {},
+      providerFor: () => ({}) as never,
+      log,
+      setVoiceLanguageImpl: impl as never,
+      ...over,
+    });
+    return { fx, log, impl };
+  };
+  const sig = new AbortController().signal;
+
+  it("effects-node setLanguage: no voice switch skips", async () => {
+    const { fx, log, impl } = make({ voiceLanguageSwitchAvailable: false });
+    await expect(fx.setLanguage!("es", sig)).resolves.toEqual({
+      ok: true,
+      switched: false,
+    });
+    expect(log).toHaveBeenCalledWith(
+      "info",
+      "language_switch_skipped",
+      { language: "es" },
+      "s1",
+    );
+    expect(impl).not.toHaveBeenCalled();
+  });
+
+  it("effects-node setLanguage: calls setVoiceLanguage with scope both", async () => {
+    const { fx, impl } = make({ voiceLanguageSwitchAvailable: true });
+    impl.mockResolvedValue({ ok: true, requestId: "r" });
+    await expect(fx.setLanguage!("es", sig)).resolves.toEqual({
+      ok: true,
+      switched: true,
+    });
+    expect(impl).toHaveBeenCalledWith("s1", { language: "es", scope: "both" });
+  });
+
+  it("effects-node setLanguage: maps failure", async () => {
+    const { fx, impl } = make({ voiceLanguageSwitchAvailable: true });
+    impl.mockResolvedValueOnce({
+      ok: false,
+      reason: "invalid_request",
+      requestId: "r",
+    });
+    await expect(fx.setLanguage!("es", sig)).resolves.toEqual({
+      ok: false,
+      message: "invalid_request",
+    });
+    impl.mockResolvedValueOnce({
+      ok: false,
+      reason: "invalid_request",
+      message: "m",
+      requestId: "r",
+    });
+    await expect(fx.setLanguage!("es", sig)).resolves.toEqual({
+      ok: false,
+      message: "m",
+    });
+  });
+});
+
+describe("classify language", () => {
+  const paths = [{ id: "a", examples: ["alpha"] }];
+  async function systemFor(language?: string): Promise<string> {
+    let system = "";
+    const provider: any = {
+      stream: async function* (req: any) {
+        system = req.system;
+        yield {
+          type: "done",
+          text: "",
+          toolCalls: [{ name: "choose_path", input: { path: "a" } }],
+        };
+      },
+    };
+    await createClassifier(provider)(
+      {
+        model: model as any,
+        input: "x",
+        paths,
+        timeoutMs: 1000,
+        ...(language ? { language } : {}),
+      },
+      new AbortController().signal,
+    );
+    return system;
+  }
+
+  it("classify prefixes the caller language", async () => {
+    const plain = buildClassifyCall(paths, "x", undefined).system;
+    expect(await systemFor()).toBe(plain);
+    expect(await systemFor("es")).toBe(
+      `The caller speaks Spanish; the examples may be in another language.\n\n${plain}`,
+    );
   });
 });

@@ -1,5 +1,10 @@
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { createServer } from "node:net";
+import {
+  spawn,
+  spawnSync,
+  type ChildProcess,
+  type SpawnSyncReturns,
+} from "node:child_process";
+import { randomInt } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, onTestFinished } from "vitest";
 
@@ -144,32 +149,33 @@ describe.skipIf(Boolean(skipReason))(
     }, 90_000);
 
     it("retries on a host port that is already taken", async () => {
-      const freePort = () =>
-        new Promise<number>((resolve, reject) => {
-          const srv = createServer();
-          srv.once("error", reject);
-          srv.listen(0, "127.0.0.1", () => {
-            const { port } = srv.address() as { port: number };
-            srv.close(() => resolve(port));
-          });
-        });
-      const p1 = await freePort();
-      const p2 = await freePort();
-      const occupier = spawnSync(
-        "docker",
-        [
-          "run",
-          "-d",
-          "--rm",
-          "--label",
-          "voicethere-agent-test-review=1",
-          "-p",
-          `127.0.0.1:${p1}:6379`,
-          "redis:7-alpine",
-        ],
-        { encoding: "utf8" },
-      );
-      const occupierId = occupier.stdout.trim();
+      // The port to occupy is the one docker itself managed to bind. A port
+      // that is free on this host can still be taken inside the Docker VM
+      // (Docker Desktop binds published ports there too, and its own
+      // connections use that VM's ephemeral range), so a host-side probe is
+      // no proof docker can bind it: retry on a port conflict, like the helper.
+      const portTaken = /port is already allocated|address already in use/i;
+      let p1 = 0;
+      let occupier: SpawnSyncReturns<string> | undefined;
+      for (let attempt = 0; attempt < 5; attempt++) {
+        p1 = 30_000 + randomInt(20_000);
+        occupier = spawnSync(
+          "docker",
+          [
+            "run",
+            "-d",
+            "--rm",
+            "--label",
+            "voicethere-agent-test-review=1",
+            "-p",
+            `127.0.0.1:${p1}:6379`,
+            "redis:7-alpine",
+          ],
+          { encoding: "utf8" },
+        );
+        if (occupier.status === 0 || !portTaken.test(occupier.stderr)) break;
+      }
+      const occupierId = occupier!.stdout.trim();
       if (occupierId) {
         onTestFinished(() => {
           spawnSync("docker", ["rm", "-f", "-v", occupierId], {
@@ -177,10 +183,12 @@ describe.skipIf(Boolean(skipReason))(
           });
         });
       }
-      expect(occupier.status).toBe(0);
+      expect(occupier!.status, occupier!.stderr).toBe(0);
+      // Only the first port is fixed: every retry after it is the helper's own
+      // random pick, so no second port is chosen here and released early.
       const { proc, output, exited } = startChild({
         LEAK_CHILD_HANG: "1",
-        AGENT_TEST_REDIS_DOCKER_PORTS: `${p1},${p2}`,
+        AGENT_TEST_REDIS_DOCKER_PORTS: `${p1}`,
       });
       const { state, pid } = await output;
       expect(state).toBe("OPENED");
@@ -195,7 +203,9 @@ describe.skipIf(Boolean(skipReason))(
         ],
         { encoding: "utf8" },
       ).stdout;
-      expect(ports).toContain(`127.0.0.1:${p2}`);
+      const bound = /127\.0\.0\.1:(\d+)->6379/.exec(ports);
+      expect(bound, ports).not.toBeNull();
+      expect(Number(bound![1])).not.toBe(p1);
       proc.kill("SIGTERM");
       await exited;
     }, 90_000);

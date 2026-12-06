@@ -32,7 +32,7 @@ npx @voicethere/agent flow run --mock
 npx @voicethere/agent flow test
 ```
 
-`npm test` from the project root runs `flow.test.ts` with Jest. `flow test` runs the scenarios in `voicethere.flow.tests.json`: English and Spanish baggage and refund calls, language detection, a hand-off, and a failed language switch. A scenario can state the languages the call switched to with `expect.languages`: `["es", "en"]` for a Spanish call that ended normally, `[]` for an English call. In Jest, read the same list from `run.trace` (each event with a `language` field).
+`npm test` from the project root runs `flow.test.ts` with Jest. `flow test` runs the scenarios in `voicethere.flow.tests.json`: English and Spanish baggage calls, an English refund and an English rebooking, a Spanish booking that is not found, language detection, a hand-off, and a failed language switch. A scenario can state the languages the call switched to with `expect.languages`: `["es", "en"]` for a Spanish call that ended normally, `[]` for an English call. In Jest, read the same list from `run.trace` (each event with a `language` field).
 
 ## Change the languages
 

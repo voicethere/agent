@@ -350,3 +350,37 @@ describe("tool node: recording", () => {
     expect(cases[0]!.mcp).toBeUndefined();
   });
 });
+
+describe("tool node: the name `custom` is reserved", () => {
+  it("rejects an MCP source named custom, so an mcp node is never taken for a tool node", () => {
+    const f = flow(
+      { type: "mcp", source: "custom", tool: "lookup", args: undefined },
+      {
+        tools: {
+          toolSources: [
+            { kind: "mcp", name: "custom", url: "https://mcp.example.com/mcp" },
+          ],
+        },
+      },
+    );
+    delete f.nodes[0].map;
+    const v = validateFlow(f);
+    expect(v.errors.map((e) => e.code)).toEqual(["FLOW_MCP_SOURCE_RESERVED"]);
+    expect(v.errors[0]!.path).toBe("/tools/toolSources/0/name");
+  });
+
+  it("an mcp source with another name is still accepted", () => {
+    const f = flow(
+      { type: "mcp", source: "crm", tool: "lookup", args: undefined },
+      {
+        tools: {
+          toolSources: [
+            { kind: "mcp", name: "crm", url: "https://mcp.example.com/mcp" },
+          ],
+        },
+      },
+    );
+    delete f.nodes[0].map;
+    expect(validateFlow(f).errors).toEqual([]);
+  });
+});

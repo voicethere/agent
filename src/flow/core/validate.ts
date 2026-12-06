@@ -1144,6 +1144,15 @@ export function validateFlow(
   }
   (flow.tools?.toolSources ?? []).forEach((s, i) => {
     if (s.kind !== "mcp") return;
+    // "custom" is the owner name of the project's own tools: the `tool` node,
+    // mocks and recordings tell the two apart by it.
+    if (s.name === "custom") {
+      err(
+        "FLOW_MCP_SOURCE_RESERVED",
+        'MCP source name "custom" is reserved for custom tools',
+        `/tools/toolSources/${i}/name`,
+      );
+    }
     const p = urlProblem(s.url);
     if (p) err(p.code, p.message, `/tools/toolSources/${i}/url`);
   });

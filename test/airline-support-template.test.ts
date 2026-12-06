@@ -74,6 +74,28 @@ describe("airline-support template", () => {
     expect(silent.map((n) => n.id).sort()).toEqual(["bye", "handoff", "stop"]);
   });
 
+  it("the lookup nodes ask for an answer in the session language", async () => {
+    const flow = flowJson();
+    for (const name of ["baggage", "rebook", "refund"]) {
+      const check = flow.subflows![name]!.nodes.find(
+        (n) => n.id === "check",
+      ) as {
+        message?: string;
+      };
+      expect(check.message, name).toContain("{{session.language}}");
+    }
+    const v = validateFlow(flow, { toolNames: TOOLS });
+    expect(v.errors).toEqual([]);
+    expect(v.warnings).toEqual([]);
+    const results = await runFlowTests(
+      read("voicethere.flow.tests.json") as FlowTestsFile,
+      flow,
+      { mocks: read("voicethere.flow.mocks.json") as never },
+    );
+    expect(results).toHaveLength(8);
+    expect(results.filter((r) => !r.ok)).toEqual([]);
+  });
+
   it("the mocks validate, and createFlowAgent accepts the flow", () => {
     const flow = flowJson();
     expect(validateMocks(read("voicethere.flow.mocks.json"), flow).ok).toBe(

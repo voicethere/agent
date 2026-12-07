@@ -9,7 +9,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 ### Added
 
 - `onMessage(ctx)` handler for messaging channels (WhatsApp). `ctx` carries `sessionId`, `conversationId`, `channel`, `messageId`, `type` (`text`, `audio`, `interactive`, `media`), `text`, `transcript`, `interactiveReplyId`, `media`, `receivedAt` and `user`. Messages of one session run one at a time, in order.
-- Messaging runtime API: `sendText`, `sendVoice`, `sendTemplate`, `sendButtons`, `sendList`, `sendMedia` and `reply(sessionId, text, { mode: "match" | "text" | "voice" })`, also as the `messaging` object. Each resolves to `{ messageId }` and throws a `MessagingError` carrying a `code` when the send fails. Inputs are validated per channel (`CHANNEL_LIMITS`; WhatsApp: at most 3 buttons, title 20, id 256, body 1024 characters) and rejected with `MSG_INVALID_MESSAGE` before anything is sent. `sendTemplate` is WhatsApp only.
+- Messaging runtime API: `messaging.sendText(...)`, `messaging.sendVoice(...)`, `messaging.sendTemplate(...)`, `messaging.sendButtons(...)`, `messaging.sendList(...)`, `messaging.sendMedia(...)` and `messaging.reply(sessionId, text, { mode: "match" | "text" | "voice" })`. Each resolves to `{ messageId }` and throws a `MessagingError` carrying a `code` when the send fails. Inputs are validated per channel (`CHANNEL_LIMITS`; WhatsApp: at most 3 buttons, title 20, id 256, body 1024 characters; lists: body 4096, at most 10 rows) and rejected with `MSG_INVALID_MESSAGE` before anything is sent. `sendTemplate` is WhatsApp only.
 - `onMessage` counts as a verification callback for `verify`.
 
 ## [0.45.1] - 2026-12-07

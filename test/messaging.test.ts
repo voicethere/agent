@@ -5,6 +5,8 @@ import {
   reply,
   resetAgentIpcStateForTests,
   sendButtons,
+  sendList,
+  sendMedia,
   sendTemplate,
   sendText,
   setMessagingStateProvider,
@@ -249,5 +251,86 @@ describe("messaging runtime", () => {
     capture.emit({ type: "session_end", sessionId: "s1" });
     await vi.waitFor(() => expect(result).toBeInstanceOf(MessagingError));
     expect((result as MessagingError).code).toBe("MSG_SESSION_ENDED");
+  });
+
+  it("validates list limits", async () => {
+    const row = (id: string, title = "Row") => ({ id, title });
+    const rows = (n: number, p: string) =>
+      Array.from({ length: n }, (_, i) => row(`${p}${i}`));
+    const list = (over: Record<string, unknown>) => ({
+      body: "pick",
+      buttonText: "Open",
+      sections: [{ title: "A", rows: rows(2, "a") }],
+      ...over,
+    });
+    await expect(
+      sendList("s1", list({ body: "x".repeat(4097) })),
+    ).rejects.toMatchObject({ code: "MSG_INVALID_MESSAGE" });
+    await expect(
+      sendList(
+        "s1",
+        list({
+          sections: [
+            { title: "A", rows: rows(6, "a") },
+            { title: "B", rows: rows(6, "b") },
+          ],
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "MSG_INVALID_MESSAGE" });
+    await expect(
+      sendList(
+        "s1",
+        list({ sections: [{ title: "A", rows: [row("a", "x".repeat(25))] }] }),
+      ),
+    ).rejects.toMatchObject({ code: "MSG_INVALID_MESSAGE" });
+    expect(sentOf("messaging_send")).toHaveLength(0);
+
+    defineAgent({
+      onMessage: (ctx) => {
+        void sendList(ctx.sessionId, list({ body: "x".repeat(4096) })).catch(
+          () => undefined,
+        );
+        void sendList(
+          ctx.sessionId,
+          list({
+            sections: [
+              { title: "A", rows: rows(5, "a") },
+              { title: "B", rows: rows(5, "b") },
+            ],
+          }),
+        ).catch(() => undefined);
+      },
+    });
+    capture.emit(inbound());
+    await vi.waitFor(() => expect(sentOf("messaging_send")).toHaveLength(2));
+  });
+
+  it("sendMedia accepts only image and document", async () => {
+    await expect(
+      sendMedia("s1", {
+        mediaType: "video" as never,
+        url: "https://example.com/a.mp4",
+      }),
+    ).rejects.toMatchObject({ code: "MSG_INVALID_MESSAGE" });
+    expect(sentOf("messaging_send")).toHaveLength(0);
+
+    defineAgent({
+      onMessage: (ctx) => {
+        void sendMedia(ctx.sessionId, {
+          mediaType: "image",
+          url: "https://example.com/a.png",
+        }).catch(() => undefined);
+      },
+    });
+    capture.emit(inbound());
+    await vi.waitFor(() => expect(sentOf("messaging_send")).toHaveLength(1));
+    expect(sentOf("messaging_send")[0]).toMatchObject({ kind: "media" });
+  });
+
+  it("package entry exposes messaging only as a namespace", async () => {
+    const pkg = await import("../src/index.js");
+    expect(typeof pkg.messaging.reply).toBe("function");
+    expect(Object.keys(pkg)).not.toContain("reply");
+    expect(Object.keys(pkg)).not.toContain("sendText");
   });
 });

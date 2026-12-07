@@ -79,12 +79,14 @@ export interface ChannelLimits {
 }
 
 export const CHANNEL_LIMITS: Record<MessagingChannel, ChannelLimits> = {
+  // Interactive list limits:
+  // https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/interactive-list-messages
   whatsapp: {
     maxButtons: 3,
     buttonTitle: 20,
     buttonId: 256,
     buttonBody: 1024,
-    listBody: 1024,
+    listBody: 4096,
     listButtonText: 20,
     listRows: 10,
     listRowTitle: 24,
@@ -194,13 +196,8 @@ export function validateMedia(media: {
   mediaType: unknown;
   url: unknown;
 }): void {
-  if (
-    media.mediaType !== "image" &&
-    media.mediaType !== "video" &&
-    media.mediaType !== "document" &&
-    media.mediaType !== "audio"
-  ) {
-    throw invalid("mediaType must be image, video, document or audio");
+  if (media.mediaType !== "image" && media.mediaType !== "document") {
+    throw invalid("mediaType must be image or document");
   }
   requireText(media.url, "url");
 }

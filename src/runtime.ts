@@ -244,7 +244,7 @@ export interface AgentHandlers {
   onWebhook?: (ctx: WebhookContext) => void | Promise<void>;
   /**
    * An inbound message from a messaging channel (WhatsApp) for this session.
-   * Reply with the `messaging` send functions ({@link sendText}, {@link reply}, ...).
+   * Reply with the `messaging` send functions (`messaging.sendText`, `messaging.reply`, ...).
    * Messages of one session run one at a time, in order.
    */
   onMessage?: (ctx: MessageContext) => void | Promise<void>;
@@ -1842,7 +1842,7 @@ export async function sendList(
 export async function sendMedia(
   sessionId: string,
   options: {
-    mediaType: "image" | "video" | "document" | "audio";
+    mediaType: "image" | "document";
     url: string;
     caption?: string;
     filename?: string;

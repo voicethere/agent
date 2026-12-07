@@ -6,6 +6,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+## [0.43.2] - 2026-12-07
+
+### Changed
+
+- Published through npm trusted publishing; releases carry a provenance attestation.
+
 ## [0.43.1] - 2026-12-06
 
 ### Fixed

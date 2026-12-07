@@ -266,8 +266,8 @@ describe("airline-support template", () => {
     const own = JSON.parse(
       readFileSync(join(root, "package.json"), "utf8"),
     ) as { version: string };
-    expect(own.version).toBe("0.43.1");
-    expect(pkg.dependencies["@voicethere/agent"]).toBe("^0.43.1");
+    expect(own.version).toBe("0.43.2");
+    expect(pkg.dependencies["@voicethere/agent"]).toBe("^0.43.2");
   });
 
   it("bundles with its tools and json import", async () => {

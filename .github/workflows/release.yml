@@ -23,6 +23,9 @@ jobs:
     name: Publish to npm
     needs: quality
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -32,10 +35,12 @@ jobs:
         with:
           node-version: '26'
           cache: npm
-          registry-url: https://registry.npmjs.org
-          scope: '@voicethere'
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      - name: npm for trusted publishing
+        run: |
+          npm install -g npm@^11.21.0
+          npm --version
+          node -e 'const v=process.argv[1].split(".").map(Number);const m=[11,21,0];for(let i=0;i<3;i++){if(v[i]>m[i])process.exit(0);if(v[i]<m[i]){console.error("npm "+process.argv[1]+" is older than 11.21.0");process.exit(1)}}' "$(npm --version)"
 
       - name: Resolve release version from tag
         id: version
@@ -62,11 +67,6 @@ jobs:
       - name: Build publishable dist
         run: npm run build
 
-      - name: Configure npm registry auth
-        run: echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > "$HOME/.npmrc"
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-
       - name: Check whether this version is already on npm
         id: exists
         run: |
@@ -79,8 +79,6 @@ jobs:
       - name: Publish to npm
         if: steps.exists.outputs.exists != 'true'
         run: npm publish --access public
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Skip publish
         if: steps.exists.outputs.exists == 'true'

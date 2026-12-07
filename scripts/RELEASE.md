@@ -30,38 +30,13 @@ You do **not** pre-create `@voicethere/agent` in the npm UI — the **first** `n
 You **do** need the **`voicethere`** scope on npm:
 
 1. Sign in at [npmjs.com](https://www.npmjs.com) as an org admin.
-2. Confirm the org exists: [npmjs.com/org/voicethere](https://www.npmjs.com/org/voicethere) (0 packages is fine).
+3. **Members** → invite each maintainer who may publish or manage the trusted publisher settings.
 3. **Members** → invite the npm user whose token will power CI (or use an org-owner account for the token).
 4. That member needs permission to **publish** packages under `@voicethere` (Developer or Owner).
 
-### npm access token
+### npm trusted publishing
 
-Create the token while logged in as a user who is a **member of the `voicethere` org**:
-
-| Token type | Settings |
-| ---------- | -------- |
-| **Automation** (classic) | Recommended for CI — publish without 2FA prompt |
-| **Granular** | Packages: **Publish**; select org **`voicethere`** (or all packages in org) |
-
-### GitHub secret
-
-Add repository secret **`NPM_TOKEN`** on [`voicethere/agent`](https://github.com/voicethere/agent) → **Settings → Secrets and variables → Actions → Repository secrets**.
-
-| GitHub secret | Value |
-| ------------- | ----- |
-| **`NPM_TOKEN`** | The npm token (`npm_...`) from the org member above |
-
-You do **not** add a separate `NODE_AUTH_TOKEN` secret — the workflow maps `NPM_TOKEN` → `NODE_AUTH_TOKEN` for `actions/setup-node`.
-
-Verify locally (write token to `agent/.npmrc`, gitignored):
-
-```bash
-echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > .npmrc
-npm whoami
-npm publish --access public --dry-run
-```
-
-Remove `--dry-run` only when you intend a manual publish.
+Publishing uses npm trusted publishing (OIDC). On npmjs.com, the trusted publisher for `@voicethere/agent` names this repo and the workflow file `release.yml`. The publish job has `id-token: write` and installs npm 11.21 or newer. There is no `NPM_TOKEN` secret and no `.npmrc` token.
 
 ### Example MCP service image (one-time owner step)
 
@@ -75,8 +50,8 @@ The first push of `ghcr.io/voicethere/docs-rag-mcp` also creates a private packa
 
 | Error | Cause | Fix |
 | ----- | ----- | --- |
-| `ENEEDAUTH` | No token / wrong secret name | Secret must be exactly **`NPM_TOKEN`**; workflow writes `~/.npmrc` |
-| `404` on `PUT @voicethere/agent` | Token user is **not** in the `voicethere` npm org, or token lacks **Publish** for that org | Join user to org; recreate token as org member |
+| `ENEEDAUTH` | Trusted publisher missing or mismatched | Repo and workflow file name (`release.yml`) must match the trusted publisher on npmjs.com; job needs `id-token: write` |
+| `404` on `PUT @voicethere/agent` | Trusted publisher not configured for this package | Add it on npmjs.com for this repo and `release.yml` |
 | `402` / restricted | Scoped package publish without public access | Workflow uses `npm publish --access public` (required for first scoped publish) |
 | Verify step fails after successful publish | New scoped package: `npm view` lags behind version manifest | `wait-for-npm-package.sh` falls back to registry HTTP API; re-run failed jobs from **Verify** onward (do not re-publish same version) |
 
@@ -153,7 +128,7 @@ npm run test:ci && npm run verify:local
 npm publish --access public
 ```
 
-Requires `NPM_TOKEN` or `npm login` with publish rights.
+Requires `npm login` with publish rights.
 
 ## Scripts
 

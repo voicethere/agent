@@ -301,7 +301,7 @@ export function createFlowAgent(opts: CreateFlowAgentOptions): AgentHandlers {
         channel: "voice",
         ...(ctx.via !== undefined ? { via: ctx.via } : {}),
         initialVars: {
-          "session.transport": ctx.channel,
+          "session.transport": ctx.channel === "sip" ? "sip" : "webrtc",
           ...(ctx.call ? callVars(ctx.call) : {}),
         },
       });

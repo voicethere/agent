@@ -1533,6 +1533,10 @@ export class FlowSession {
           break;
         }
         case "recording": {
+          if (!flowNodeSupportsChannel({ type: node.type }, this.channel)) {
+            done(node.onFailed, { edge: "failed" });
+            break;
+          }
           const out = await this.bounded(CALL_CONTROL_TIMEOUT_MS, async () =>
             this.fx.recording
               ? this.fx.recording(node.action)
@@ -1544,6 +1548,10 @@ export class FlowSession {
           break;
         }
         case "send_dtmf": {
+          if (!flowNodeSupportsChannel({ type: node.type }, this.channel)) {
+            done(node.onFailed, { edge: "failed" });
+            break;
+          }
           const digits = this.render(node.digits);
           let result: string;
           if (!isValidDtmfDigits(digits)) result = "invalid_digits";

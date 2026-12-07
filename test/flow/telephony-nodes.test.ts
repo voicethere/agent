@@ -327,6 +327,55 @@ describe("send_dtmf node", () => {
   });
 });
 
+describe("call nodes on a messaging session", () => {
+  it.each([
+    [
+      "send_dtmf",
+      { id: "n", type: "send_dtmf", digits: "1", next: "yes", onFailed: "no" },
+    ],
+    [
+      "recording",
+      {
+        id: "n",
+        type: "recording",
+        action: "start",
+        next: "yes",
+        onFailed: "no",
+      },
+    ],
+  ])(
+    "%s on a whatsapp session takes onFailed without calling the effect",
+    async (_name, node) => {
+      const d = doc([
+        node,
+        { id: "yes", type: "end", reason: "ok" },
+        { id: "no", type: "end", reason: "failed" },
+      ]);
+      const h = makeHarness();
+      const calls: string[] = [];
+      const fx: FlowEffects = {
+        ...h.effects,
+        async sendDtmf() {
+          calls.push("dtmf");
+          return "ok";
+        },
+        async recording() {
+          calls.push("recording");
+          return { ok: true };
+        },
+      };
+      const s = new FlowSession(compileFlow(d), fx, {
+        sessionId: "s1",
+        channel: "whatsapp",
+      });
+      await s.start();
+      await flush();
+      expect(calls).toEqual([]);
+      expect(h.ends).toEqual(["failed"]);
+    },
+  );
+});
+
 describe("validation", () => {
   const codes = (d: unknown) => validateFlow(d).errors.map((e) => e.code);
 

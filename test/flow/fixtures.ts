@@ -1,7 +1,7 @@
 /** A valid flow used as the base for validator tests. */
 export function baseFlow(): any {
   return {
-    version: 1,
+    version: 2,
     start: "greet",
     models: {
       default: {

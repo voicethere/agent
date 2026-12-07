@@ -103,6 +103,8 @@ export interface SessionStartMessage {
   type: "session_start";
   /** Browser/signaling peer id for this conversation leg. */
   sessionId: string;
+  /** Set on a peerless messaging session (no voice, no data channel). */
+  channel?: "whatsapp";
   /**
    * Allowlisted environment variables copied from the runner process.
    * Keys are a subset of {@link ALLOWED_CHILD_ENV_KEYS}.

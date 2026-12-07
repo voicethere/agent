@@ -1616,6 +1616,24 @@ const messagingLastKindBySessionId = new Map<
   MessagingMessage["kind"]
 >();
 let messagingStateProvider: MessagingStateProvider | null = null;
+/** `flowState` the parent sent with a session's first message (kept for the session). */
+const messagingInboundFlowState = new Map<string, unknown>();
+
+/**
+ * @internal Not exported from the package entry. True for a peerless
+ * messaging session (session_start carried a channel, or a message arrived).
+ */
+export function isMessagingSession(sessionId: string): boolean {
+  return messagingChannelBySessionId.has(sessionId);
+}
+
+/**
+ * @internal Not exported from the package entry. The stored state the parent
+ * sent with the session's first `messaging_message` (undefined: none).
+ */
+export function getMessagingInboundFlowState(sessionId: string): unknown {
+  return messagingInboundFlowState.get(sessionId);
+}
 
 /**
  * @internal Not exported from the package entry. The flow runtime registers a
@@ -1647,6 +1665,7 @@ function clearMessagingForSession(sessionId: string): void {
   }
   messagingChannelBySessionId.delete(sessionId);
   messagingLastKindBySessionId.delete(sessionId);
+  messagingInboundFlowState.delete(sessionId);
 }
 
 function handleMessagingSendResult(message: MessagingSendResultMessage): void {
@@ -1680,10 +1699,17 @@ async function handleMessagingMessage(
   const sessionId = message.sessionId;
   messagingChannelBySessionId.set(sessionId, message.channel);
   messagingLastKindBySessionId.set(sessionId, message.kind);
+  if (message.flowState !== undefined && message.flowState !== null) {
+    messagingInboundFlowState.set(sessionId, message.flowState);
+  }
 
   let error: string | undefined;
   try {
-    await handlers.onMessage?.({
+    if (!handlers.onMessage) {
+      // A code agent without onMessage does not serve messaging channels.
+      throw new Error("FLOW_CHANNEL_UNSERVED");
+    }
+    await handlers.onMessage({
       sessionId,
       conversationId: message.conversationId,
       channel: message.channel,
@@ -1994,6 +2020,9 @@ async function handleParentMessage(
   switch (message.type) {
     case "session_start":
       endedSessionIds.delete(message.sessionId);
+      if (message.channel !== undefined) {
+        messagingChannelBySessionId.set(message.sessionId, message.channel);
+      }
       peerEnvBySessionId.set(message.sessionId, message.env);
       recordingAvailableBySessionId.set(
         message.sessionId,
@@ -2626,6 +2655,7 @@ function buildIdleEnv(sessionId: string): Record<string, string> {
 /** @internal Vitest helper — clears module-level session lifecycle between tests. */
 export function resetAgentIpcStateForTests(): void {
   endedSessionIds.clear();
+  messagingInboundFlowState.clear();
   peerEnvBySessionId.clear();
   recordingAvailableBySessionId.clear();
   conversationHistoryAvailableBySessionId.clear();

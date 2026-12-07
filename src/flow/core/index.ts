@@ -14,3 +14,4 @@ export * from "./json-pointer.js";
 export * from "./mocks.js";
 export * from "./generate-mock.js";
 export * from "./mock-effects.js";
+export * from "./channel-support.js";

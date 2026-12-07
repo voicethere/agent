@@ -69,7 +69,13 @@ describe("flow validate", () => {
 });
 
 describe("flow migrate", () => {
-  it("reports a current file as up to date", () => {
+  it("upgrades the stored v1 template to v2, then reports it as up to date", () => {
+    const first = cli(["migrate", "--write"]);
+    expect(first.status).toBe(0);
+    const file = join(dir, "voicethere.flow.json");
+    const migrated = JSON.parse(readFileSync(file, "utf8"));
+    expect(migrated.version).toBe(2);
+    expect(migrated.channels).toEqual(["voice", "chat"]);
     const r = cli(["migrate"]);
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("already on the current version");

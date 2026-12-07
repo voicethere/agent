@@ -1,23 +1,54 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   FLOW_MIGRATIONS,
   migrateFlow,
   migrateFlowWith,
   type FlowMigration,
+  validateFlow,
 } from "../../src/flow/core/index.js";
+
+const here = dirname(fileURLToPath(import.meta.url));
 import { baseFlow } from "./fixtures.js";
 
 describe("migrateFlow", () => {
-  it("has no migrations for schema v1", () => {
-    expect(FLOW_MIGRATIONS).toEqual([]);
+  it("has one migration, v1 -> v2", () => {
+    expect(FLOW_MIGRATIONS.map((m) => [m.from, m.to])).toEqual([[1, 2]]);
   });
 
-  it("leaves a v1 document untouched (same object)", () => {
+  it("leaves a v2 document untouched (same object)", () => {
     const doc = baseFlow();
     const r = migrateFlow(doc);
     expect(r.migrated).toBe(false);
-    expect(r.from).toBe(1);
+    expect(r.from).toBe(2);
     expect(r.doc).toBe(doc);
+  });
+
+  it("migrates a v1 document to v2 with channels voice and chat", () => {
+    const v1 = { ...baseFlow(), version: 1 } as Record<string, unknown>;
+    const r = migrateFlow(v1);
+    expect(r.migrated).toBe(true);
+    expect(r.from).toBe(1);
+    expect((r.doc as any).version).toBe(2);
+    expect((r.doc as any).channels).toEqual(["voice", "chat"]);
+    expect(v1.version).toBe(1);
+    expect(v1.channels).toBeUndefined();
+  });
+
+  it("loads the stored v1 flow-agent template through the migration", () => {
+    const raw = JSON.parse(
+      readFileSync(
+        join(here, "../../templates/flow-agent/voicethere.flow.json"),
+        "utf8",
+      ),
+    );
+    expect(raw.version).toBe(1);
+    const v = validateFlow(raw);
+    expect(v.errors).toEqual([]);
+    expect(v.flow?.version).toBe(2);
+    expect(v.flow?.channels).toEqual(["voice", "chat"]);
   });
 
   it("runs a v0 -> v1 migration once and does not mutate the input", () => {
@@ -55,11 +86,11 @@ describe("migrateFlow", () => {
   });
 
   it("returns a newer version unchanged (validation reports it)", () => {
-    const doc = { version: 2, nodes: [] };
+    const doc = { version: 3, nodes: [] };
     const r = migrateFlow(doc);
     expect(r.migrated).toBe(false);
     expect(r.doc).toBe(doc);
-    expect(r.from).toBe(2);
+    expect(r.from).toBe(3);
   });
 
   it("returns non-objects and version-less documents unchanged", () => {

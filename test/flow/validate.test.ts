@@ -20,7 +20,7 @@ const cases: Record<string, Case> = {
   },
   FLOW_VERSION_UNSUPPORTED_newer: {
     code: "FLOW_VERSION_UNSUPPORTED",
-    mutate: (f) => (f.version = 2),
+    mutate: (f) => (f.version = 3),
     path: "/version",
   },
   FLOW_SCHEMA_unknown_key: {

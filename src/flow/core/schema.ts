@@ -1,4 +1,7 @@
-export const FLOW_SCHEMA_VERSION = 1;
+export const FLOW_SCHEMA_VERSION = 2;
+
+/** Longest `msg_listen` timeout. */
+export const FLOW_MSG_LISTEN_MAX_MS = 7 * 24 * 60 * 60 * 1000;
 
 export const FLOW_LIMITS = {
   maxNodes: 500,
@@ -126,7 +129,32 @@ const DEFS: Record<string, JsonSchema> = {
   },
 };
 
+const CHANNEL: JsonSchema = { enum: ["voice", "chat", "whatsapp"] };
+
 export const FLOW_NODE_SCHEMAS: Record<string, JsonSchema> = {
+  channel_entry: {
+    oneOf: [
+      node("channel_entry", ["channel", "next"], {
+        channel: CHANNEL,
+        next: TARGET,
+      }),
+      node("channel_entry", ["channel", "subflow"], {
+        channel: CHANNEL,
+        subflow: STR,
+      }),
+    ],
+  },
+  msg_send_text: node("msg_send_text", ["text", "next"], {
+    text: TEXT,
+    next: TARGET,
+    onError: TARGET,
+  }),
+  msg_listen: node("msg_listen", ["next"], {
+    saveAs: STR,
+    timeout: STR,
+    next: TARGET,
+    onNoInput: TARGET,
+  }),
   speak: node("speak", ["text", "next"], {
     text: TEXT,
     translations: TRANSLATIONS,
@@ -367,6 +395,7 @@ function docSchema(nodeItems: JsonSchema): JsonSchema {
       $schema: STR,
       version: { const: FLOW_SCHEMA_VERSION },
       start: STR,
+      channels: { type: "array", items: CHANNEL },
       models: {
         type: "object",
         additionalProperties: {

@@ -7,10 +7,16 @@
       "type": "string"
     },
     "version": {
-      "const": 1
+      "const": 2
     },
     "start": {
       "type": "string"
+    },
+    "channels": {
+      "type": "array",
+      "items": {
+        "enum": ["voice", "chat", "whatsapp"]
+      }
     },
     "models": {
       "type": "object",
@@ -182,6 +188,112 @@
       "maxItems": 500,
       "items": {
         "oneOf": [
+          {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                  },
+                  "type": {
+                    "const": "channel_entry"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "channel": {
+                    "enum": ["voice", "chat", "whatsapp"]
+                  },
+                  "next": {
+                    "type": "string"
+                  }
+                },
+                "required": ["id", "type", "channel", "next"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                  },
+                  "type": {
+                    "const": "channel_entry"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "channel": {
+                    "enum": ["voice", "chat", "whatsapp"]
+                  },
+                  "subflow": {
+                    "type": "string"
+                  }
+                },
+                "required": ["id", "type", "channel", "subflow"],
+                "additionalProperties": false
+              }
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+              },
+              "type": {
+                "const": "msg_send_text"
+              },
+              "label": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "next": {
+                "type": "string"
+              },
+              "onError": {
+                "type": "string"
+              }
+            },
+            "required": ["id", "type", "text", "next"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+              },
+              "type": {
+                "const": "msg_listen"
+              },
+              "label": {
+                "type": "string"
+              },
+              "saveAs": {
+                "type": "string"
+              },
+              "timeout": {
+                "type": "string"
+              },
+              "next": {
+                "type": "string"
+              },
+              "onNoInput": {
+                "type": "string"
+              }
+            },
+            "required": ["id", "type", "next"],
+            "additionalProperties": false
+          },
           {
             "type": "object",
             "properties": {
@@ -879,6 +991,112 @@
             "maxItems": 500,
             "items": {
               "oneOf": [
+                {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                        },
+                        "type": {
+                          "const": "channel_entry"
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "channel": {
+                          "enum": ["voice", "chat", "whatsapp"]
+                        },
+                        "next": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["id", "type", "channel", "next"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                        },
+                        "type": {
+                          "const": "channel_entry"
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "channel": {
+                          "enum": ["voice", "chat", "whatsapp"]
+                        },
+                        "subflow": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["id", "type", "channel", "subflow"],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                    },
+                    "type": {
+                      "const": "msg_send_text"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string",
+                      "maxLength": 4000
+                    },
+                    "next": {
+                      "type": "string"
+                    },
+                    "onError": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "type", "text", "next"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                    },
+                    "type": {
+                      "const": "msg_listen"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "saveAs": {
+                      "type": "string"
+                    },
+                    "timeout": {
+                      "type": "string"
+                    },
+                    "next": {
+                      "type": "string"
+                    },
+                    "onNoInput": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "type", "next"],
+                  "additionalProperties": false
+                },
                 {
                   "type": "object",
                   "properties": {

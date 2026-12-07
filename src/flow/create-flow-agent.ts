@@ -1,8 +1,12 @@
 import {
   agentLog,
+  getMessagingInboundFlowState,
+  isMessagingSession,
   isVoiceLanguageSwitchAvailable,
   parseChatText,
   prepareVoiceLanguage,
+  sendText as messagingSendText,
+  setMessagingStateProvider,
 } from "../runtime.js";
 import type { AgentHandlers, SessionContext } from "../runtime.js";
 import { LLM_AGENT_CONFIG_DEFAULTS } from "../llm/agent/config.js";
@@ -14,13 +18,17 @@ import type { CustomTool, ToolRegistry } from "../llm/mcp/tool-registry.js";
 import type { LlmProvider, LlmProviderModule } from "../llm/types.js";
 import { compileFlow } from "./core/compile.js";
 import type { FlowEffects } from "./core/effects.js";
-import { FlowSession } from "./core/interpreter.js";
+import {
+  FlowSession,
+  flowEntryIndex,
+  isFlowSnapshotV1,
+} from "./core/interpreter.js";
 import { migrateFlow } from "./core/migrate.js";
 import { createMockEffects } from "./core/mock-effects.js";
 import { validateMocks } from "./core/mocks.js";
 import type { FlowMocks } from "./core/mocks.js";
 import { isIsoLanguage } from "./core/language.js";
-import type { FlowDocument, FlowModel } from "./core/types.js";
+import type { FlowChannel, FlowDocument, FlowModel } from "./core/types.js";
 import { validateFlow } from "./core/validate.js";
 import { createNodeEffects } from "./effects-node.js";
 import type { NodeEffectsOptions } from "./effects-node.js";
@@ -155,6 +163,12 @@ export function createFlowAgent(opts: CreateFlowAgentOptions): AgentHandlers {
   let serviceSource: McpToolSource | undefined;
   let serviceWaited = false;
   const sessions = new Map<string, FlowSession>();
+  /**
+   * Last valid snapshot per messaging session: the inbound state until a turn
+   * finishes, then the snapshot after it. A failed turn keeps the previous one.
+   */
+  const lastSnapshot = new Map<string, unknown>();
+  setMessagingStateProvider((sessionId) => lastSnapshot.get(sessionId) ?? null);
 
   function providerFor(model: FlowModel): LlmProvider {
     if (opts.provider) return opts.provider;
@@ -231,6 +245,8 @@ export function createFlowAgent(opts: CreateFlowAgentOptions): AgentHandlers {
 
     onSessionStart(ctx: SessionContext) {
       const sessionId = ctx.sessionId;
+      // Messaging sessions start their flow on the first message (onMessage).
+      if (isMessagingSession(sessionId)) return;
       const baseEffects = (opts.effectsFactory ?? createNodeEffects)({
         sessionId,
         env: getEnv(),
@@ -295,9 +311,58 @@ export function createFlowAgent(opts: CreateFlowAgentOptions): AgentHandlers {
       fire(ctx.sessionId, s.onUserText(text, { source: "chat" }));
     },
 
+    async onMessage(ctx) {
+      const sessionId = ctx.sessionId;
+      const channel: FlowChannel = ctx.channel;
+      let s = sessions.get(sessionId);
+      if (s?.ended) {
+        // The conversation ended on an end node: the next message starts over.
+        sessions.delete(sessionId);
+        s = undefined;
+      }
+      if (!s) {
+        const inbound = lastSnapshot.has(sessionId)
+          ? lastSnapshot.get(sessionId)
+          : (getMessagingInboundFlowState(sessionId) ?? null);
+        lastSnapshot.set(sessionId, inbound);
+        if (flowEntryIndex(compiled, channel) === undefined) {
+          throw flowError("FLOW_CHANNEL_UNSERVED", "FLOW_CHANNEL_UNSERVED");
+        }
+        const baseEffects = (opts.effectsFactory ?? createNodeEffects)({
+          sessionId,
+          env: getEnv(),
+          providerFor,
+          registry,
+          beforeTools,
+          voiceLanguageSwitchAvailable: false,
+        });
+        const withSend = {
+          ...baseEffects,
+          sendText:
+            baseEffects.sendText ??
+            (async (text: string) => {
+              await messagingSendText(sessionId, text);
+            }),
+        };
+        const effects = mocks ? createMockEffects(withSend, mocks) : withSend;
+        const created = new FlowSession(compiled, effects, {
+          sessionId,
+          channel,
+        });
+        sessions.set(sessionId, created);
+        if (isFlowSnapshotV1(inbound)) await created.restore(inbound);
+        else await created.start();
+        s = created;
+      }
+      const text = (ctx.text ?? ctx.transcript ?? "").trim();
+      if (text) await s.onUserText(text, { source: channel });
+      lastSnapshot.set(sessionId, s.snapshot());
+    },
+
     onSessionEnd(ctx) {
       sessions.get(ctx.sessionId)?.stop();
       sessions.delete(ctx.sessionId);
+      lastSnapshot.delete(ctx.sessionId);
     },
   };
 }

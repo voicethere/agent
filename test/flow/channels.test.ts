@@ -151,6 +151,69 @@ describe("channel entries: validator", () => {
     );
   });
 
+  it("a whatsapp entry reaching send_dtmf is FLOW_NODE_UNSUPPORTED_ON_CHANNEL on that node", () => {
+    const d = doc({}, [
+      { id: "hello", type: "speak", text: "Hi", next: "bye" },
+      { id: "wa", type: "channel_entry", channel: "whatsapp", next: "dt" },
+      {
+        id: "dt",
+        type: "send_dtmf",
+        digits: "1",
+        next: "bye",
+        onFailed: "bye",
+      },
+      end("bye"),
+    ]);
+    expect(validateFlow(d).errors).toContainEqual(
+      expect.objectContaining({
+        code: "FLOW_NODE_UNSUPPORTED_ON_CHANNEL",
+        nodeId: "dt",
+      }),
+    );
+  });
+
+  it("a telegram entry reaching recording is FLOW_NODE_UNSUPPORTED_ON_CHANNEL on that node", () => {
+    const d = doc({}, [
+      { id: "hello", type: "speak", text: "Hi", next: "bye" },
+      { id: "tg", type: "channel_entry", channel: "telegram", next: "rec" },
+      {
+        id: "rec",
+        type: "recording",
+        action: "start",
+        next: "bye",
+        onFailed: "bye",
+      },
+      end("bye"),
+    ]);
+    expect(validateFlow(d).errors).toContainEqual(
+      expect.objectContaining({
+        code: "FLOW_NODE_UNSUPPORTED_ON_CHANNEL",
+        nodeId: "rec",
+      }),
+    );
+  });
+
+  it("send_dtmf and recording on the voice start path validate", () => {
+    const d = doc({}, [
+      {
+        id: "dt",
+        type: "send_dtmf",
+        digits: "1",
+        next: "rec",
+        onFailed: "bye",
+      },
+      {
+        id: "rec",
+        type: "recording",
+        action: "start",
+        next: "bye",
+        onFailed: "bye",
+      },
+      end("bye"),
+    ]);
+    expect(validateFlow(d).errors).toEqual([]);
+  });
+
   it("a voice path that calls a sub-flow with a messaging node reports it on the call node", () => {
     const d = doc(
       {

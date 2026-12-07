@@ -130,6 +130,7 @@ export {
   type CallParty,
   type ClientInfo,
   type SessionChannel,
+  type SessionTransport,
   type UserHistoryConversation,
   disableConversationHistory,
   disconnectClient,

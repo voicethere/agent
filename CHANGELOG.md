@@ -6,6 +6,18 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+### Added
+
+- `session_start.transport` (`"webrtc" | "sip"`): how a voice session is carried. Runners send it on voice sessions; `channel` carries the messaging channel (`whatsapp` or `telegram`) only. An agent reads `channel: "sip"` from a 0.50.0 runner as `sip` too. Exported type: `SessionTransport`.
+
+### Changed
+
+- `ctx.channel` on a messaging session is now the real channel, `"whatsapp"` or `"telegram"`. 0.50.0 reported `"webrtc"` for messaging sessions. `SessionChannel` is now `"webrtc" | "sip" | "whatsapp" | "telegram"`. The flow variable `session.transport` stays `sip` or `webrtc` and is set on voice sessions only.
+
+### Fixed
+
+- A flow `recording` or `send_dtmf` node reached on a messaging channel takes its `onFailed` branch instead of calling the effect.
+
 ## [0.50.0] - 2026-12-08
 
 ### Added

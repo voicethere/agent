@@ -110,11 +110,20 @@ export interface SessionStartMessage {
   /** Browser/signaling peer id for this conversation leg. */
   sessionId: string;
   /**
-   * `whatsapp` or `telegram` on a peerless messaging session (no voice, no data
-   * channel); `webrtc` or `sip` on a voice session. Absent on older runners:
-   * treat as `webrtc`.
+   * The messaging channel: `whatsapp` or `telegram` on a peerless messaging
+   * session (no voice, no data channel). Runners do not send `sip` here; the
+   * transport of a voice session is {@link SessionStartMessage.transport}. Bundles
+   * before 0.50.1 treat any `channel` as a messaging session, so a runner must
+   * not set it on a phone call. A 0.50.0 runner sent `sip` here; it is still
+   * read as `transport: "sip"`.
    */
-  channel?: "whatsapp" | "telegram" | SessionChannel;
+  channel?: "whatsapp" | "telegram" | SessionTransport;
+  /**
+   * How a voice session is carried: `sip` for a phone call, `webrtc` otherwise.
+   * Runners send it on voice sessions only, never on messaging sessions. Absent
+   * on older runners: treat as `webrtc`.
+   */
+  transport?: SessionTransport;
   /**
    * How a voice/webrtc session was started (for example a call opened from the
    * Telegram Mini App). Absent for every other session.
@@ -145,7 +154,7 @@ export interface SessionStartMessage {
    * runners and for sessions without an end user.
    */
   endUser?: EndUserInfo;
-  /** SIP call metadata; present when `channel` is `sip`. */
+  /** SIP call metadata; present when `transport` is `sip`. */
   call?: CallInfo;
   /** The joining participant. Absent on older runners. */
   client?: ClientInfo;
@@ -621,8 +630,14 @@ export interface CallInfo {
   headers: Record<string, string>;
 }
 
-/** Session channel: a browser/SDK client (`webrtc`) or a phone call (`sip`). */
-export type SessionChannel = "webrtc" | "sip";
+/** How a voice session is carried: a browser/SDK client (`webrtc`) or a phone call (`sip`). */
+export type SessionTransport = "webrtc" | "sip";
+
+/**
+ * The channel of a session as `ctx.channel` reports it: the transport of a voice
+ * session (`webrtc` or `sip`), or the messaging channel (`whatsapp`, `telegram`).
+ */
+export type SessionChannel = SessionTransport | "whatsapp" | "telegram";
 
 /** The participant that started or left a session. `kind` is set by the platform. */
 export interface ClientInfo {

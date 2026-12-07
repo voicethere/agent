@@ -51,6 +51,7 @@ import type {
   CallParty,
   ClientInfo,
   SessionChannel,
+  SessionTransport,
   UserHistoryConversation,
   UserHistoryResponseMessage,
   UserIdentifiedMessage,
@@ -124,7 +125,10 @@ export interface SessionContext {
    * is true only when the platform verified the user. Updated by `onUserIdentified`.
    */
   user?: EndUserInfo;
-  /** `sip` for a phone call, `webrtc` otherwise (and on older runners). */
+  /**
+   * `whatsapp` or `telegram` on a messaging session, `sip` for a phone call,
+   * `webrtc` otherwise (and on older runners).
+   */
   channel: SessionChannel;
   /** SIP call metadata (`from`, `to`, `diversion`, allowlisted headers). Present when `channel` is `sip`. */
   call?: CallInfo;
@@ -405,6 +409,7 @@ export type {
   ClientInfo,
   EndUserInfo,
   SessionChannel,
+  SessionTransport,
   UserHistoryConversation,
 };
 
@@ -2191,6 +2196,8 @@ async function handleParentMessage(
   switch (message.type) {
     case "session_start":
       endedSessionIds.delete(message.sessionId);
+      // Messaging is detected on `channel` only; the transport never makes a
+      // session a messaging one.
       if (message.channel === "whatsapp" || message.channel === "telegram") {
         messagingChannelBySessionId.set(message.sessionId, message.channel);
       }
@@ -2208,9 +2215,14 @@ async function handleParentMessage(
         parseEndUserEnv(message.env?.AGENT_END_USER);
       if (startUser) endUserBySessionId.set(message.sessionId, startUser);
       else endUserBySessionId.delete(message.sessionId);
+      // `transport` first, then legacy 0.50.0 `channel: "sip"`, else webrtc.
       channelBySessionId.set(
         message.sessionId,
-        message.channel === "sip" ? "sip" : "webrtc",
+        message.channel === "whatsapp" || message.channel === "telegram"
+          ? message.channel
+          : message.transport === "sip" || message.channel === "sip"
+            ? "sip"
+            : "webrtc",
       );
       if (message.call) callBySessionId.set(message.sessionId, message.call);
       else callBySessionId.delete(message.sessionId);

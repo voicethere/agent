@@ -343,6 +343,25 @@ describe("createFlowAgent", () => {
     expect(() => handlers.onAgentStart!({} as any)).not.toThrow();
   });
 
+  it("a sip session_start through defineAgent starts the voice flow", async () => {
+    defineAgent(
+      createFlowAgent({
+        flow: flowDoc(),
+        provider: fakeProvider,
+        env: () => ({}),
+      }),
+    );
+    capture.emit({
+      type: "session_start",
+      sessionId: SESSION,
+      env: { SESSION_ID: SESSION },
+      transport: "sip",
+      speakControlAvailable: true,
+    });
+    await vi.waitFor(() => expect(sent("speak")).toHaveLength(1));
+    expect(sent("speak")[0]!.text).toBe("Hello, billing or support?");
+  });
+
   it("session start returns before the greeting finishes playing", async () => {
     boot();
     await vi.waitFor(() => expect(sent("session_start_ack")).toHaveLength(1));

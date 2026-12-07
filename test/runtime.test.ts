@@ -26,6 +26,7 @@ import {
   stopPlay,
   stopRecording,
   getService,
+  isMessagingSession,
   serviceFetch,
   PLAY_BYTES_MAX_DECODED_LENGTH,
   SESSION_START_INIT_DELAY_MS_ENV,
@@ -1555,6 +1556,59 @@ describe("conversation history control", () => {
     });
     capture.restore();
   });
+
+  it("a sip session_start (transport) is not a messaging session", async () => {
+    const capture = installProcessMessageCapture();
+    const onSessionStart = vi.fn();
+    defineAgent({ onSessionStart });
+    capture.emit({
+      type: "session_start",
+      sessionId: "peer-t",
+      env: {},
+      transport: "sip",
+    });
+    await vi.waitFor(() => expect(onSessionStart).toHaveBeenCalled());
+    expect(isMessagingSession("peer-t")).toBe(false);
+    expect(onSessionStart.mock.calls[0]![0].channel).toBe("sip");
+    capture.restore();
+  });
+
+  it('legacy channel:"sip" still means sip', async () => {
+    const capture = installProcessMessageCapture();
+    const onSessionStart = vi.fn();
+    defineAgent({ onSessionStart });
+    capture.emit({
+      type: "session_start",
+      sessionId: "peer-l",
+      env: {},
+      channel: "sip",
+    });
+    await vi.waitFor(() => expect(onSessionStart).toHaveBeenCalled());
+    expect(isMessagingSession("peer-l")).toBe(false);
+    expect(onSessionStart.mock.calls[0]![0].channel).toBe("sip");
+    capture.restore();
+  });
+
+  it.each(["whatsapp", "telegram"] as const)(
+    "a %s session_start is a messaging session and never sip",
+    async (channel) => {
+      const capture = installProcessMessageCapture();
+      const onSessionStart = vi.fn();
+      defineAgent({ onSessionStart });
+      capture.emit({
+        type: "session_start",
+        sessionId: "peer-m",
+        env: {},
+        channel,
+      });
+      await vi.waitFor(() => expect(onSessionStart).toHaveBeenCalled());
+      expect(isMessagingSession("peer-m")).toBe(true);
+      const ctx = onSessionStart.mock.calls[0]![0];
+      expect(ctx.channel).toBe(channel);
+      expect(ctx).not.toHaveProperty("call");
+      capture.restore();
+    },
+  );
 
   it("defaults channel to webrtc and omits call and client when session_start has none", async () => {
     const capture = installProcessMessageCapture();

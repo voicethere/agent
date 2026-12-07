@@ -1,5 +1,12 @@
 import { randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { McpToolError } from "../errors.js";
@@ -73,10 +80,35 @@ export interface ModelManager {
   idle(): Promise<void>;
 }
 
+/** Removes `.work-*` dirs a crashed or killed run left behind (newest mtime older than JOB_KEEP_MS). */
+function sweepStaleWork(modelsDir: string, nowMs: number): void {
+  let names: string[];
+  try {
+    names = readdirSync(modelsDir);
+  } catch {
+    return;
+  }
+  for (const n of names) {
+    if (!n.startsWith(".work-")) continue;
+    const dir = join(modelsDir, n);
+    try {
+      let newest = statSync(dir).mtimeMs;
+      for (const c of readdirSync(dir)) {
+        newest = Math.max(newest, statSync(join(dir, c)).mtimeMs);
+      }
+      if (nowMs - newest > JOB_KEEP_MS)
+        rmSync(dir, { recursive: true, force: true });
+    } catch {
+      // gone already or unreadable: leave it
+    }
+  }
+}
+
 export function createModelManager(opts: ModelManagerOptions): ModelManager {
   const manifest = opts.manifest ?? loadManifest();
   const log = opts.log ?? (() => undefined);
   const now = opts.now ?? Date.now;
+  sweepStaleWork(opts.modelsDir, (opts.now ?? Date.now)());
   const jobs = new Map<string, Job>();
   const queue: Job[] = [];
   let running: Promise<void> | undefined;
@@ -122,7 +154,6 @@ export function createModelManager(opts: ModelManagerOptions): ModelManager {
         undefined,
         { allowedHosts: manifest.allowedHosts, log, ...opts.download },
       );
-      job.state = "verifying";
       job.state = "extracting";
       await extractBundle(
         archive,
@@ -169,6 +200,7 @@ export function createModelManager(opts: ModelManagerOptions): ModelManager {
     list() {
       return manifest.models.map((m) => ({
         id: m.id,
+        ...(m.catalogId === undefined ? {} : { catalogId: m.catalogId }),
         kind: m.kind,
         language: m.language,
         label: m.label,

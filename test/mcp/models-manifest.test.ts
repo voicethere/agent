@@ -25,9 +25,8 @@ describe("model manifest", () => {
       const u = new URL(m.url);
       expect(u.protocol).toBe("https:");
       expect(manifest.allowedHosts).toContain(u.hostname);
-      const key = `${m.kind}:${m.id}`;
-      expect(ids.has(key)).toBe(false);
-      ids.add(key);
+      expect(ids.has(m.id)).toBe(false);
+      ids.add(m.id);
     }
   });
 
@@ -46,9 +45,12 @@ describe("model manifest", () => {
     ] as const) {
       const cat = read(file);
       const entries = manifest.models.filter((m) => m.kind === kind);
-      expect(entries.map((m) => m.id).sort()).toEqual(["de", "en", "es", "fr"]);
+      expect(entries.map((m) => m.id).sort()).toEqual(
+        ["de", "en", "es", "fr"].map((l) => `${kind}-${l}`),
+      );
       for (const m of entries) {
-        const c = cat.models.find((x) => x.id === m.id);
+        expect(m.id).toBe(`${kind}-${m.catalogId}`);
+        const c = cat.models.find((x) => x.id === m.catalogId);
         expect(c).toBeDefined();
         expect(m.bundle).toBe(c?.bundle);
         expect(m.url).toBe(`${cat.releaseBase}/${c?.bundle}.tar.bz2`);

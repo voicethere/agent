@@ -44,9 +44,8 @@ async function pin(entry) {
 }
 
 for (const entry of manifest.models) {
-  if (only && !only.has(entry.id) && !only.has(`${entry.kind}:${entry.id}`))
-    continue;
-  process.stderr.write(`pinning ${entry.kind}:${entry.id} ...\n`);
+  if (only && !only.has(entry.id)) continue;
+  process.stderr.write(`pinning ${entry.id} ...\n`);
   await pin(entry);
   process.stderr.write(`  ${entry.sizeBytes} bytes ${entry.sha256}\n`);
 }

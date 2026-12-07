@@ -10,6 +10,8 @@ export const MAX_REDIRECTS = 5;
 
 export interface ManifestEntry {
   id: string;
+  /** The id in scripts/sherpa-*-catalog.json (stt and tts entries). */
+  catalogId?: string;
   kind: "stt" | "tts" | "lid";
   language: string;
   label: string;
@@ -168,7 +170,21 @@ export async function downloadVerified(
   async function readBody(body: ReadableStream<Uint8Array>): Promise<void> {
     const hash = createHash("sha256");
     const out = createWriteStream(part, { flags: "w" });
+    let writeErr: Error | undefined;
     const reader = body.getReader();
+    out.on("error", (e) => {
+      writeErr = e;
+      void reader.cancel().catch(() => undefined);
+    });
+    const failWrite = (): void => {
+      if (writeErr) {
+        throw new ModelFetchError(
+          "DOWNLOAD_FAILED",
+          "WRITE_FAILED",
+          writeErr.message,
+        );
+      }
+    };
     let bytes = 0;
     let stalled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -188,6 +204,7 @@ export async function downloadVerified(
       armStall();
       for (;;) {
         const { done, value } = await reader.read();
+        failWrite();
         if (stalled) {
           log(`download body stall waitedMs=${Date.now() - waitStart}`);
           throw new ModelFetchError(
@@ -215,7 +232,11 @@ export async function downloadVerified(
         }
         hash.update(value);
         if (!out.write(value)) {
-          await new Promise<void>((r) => out.once("drain", r));
+          await new Promise<void>((r) => {
+            out.once("drain", r);
+            out.once("error", () => r());
+          });
+          failWrite();
         }
         onProgress(bytes);
         waitStart = Date.now();
@@ -224,8 +245,9 @@ export async function downloadVerified(
     } finally {
       if (timer) clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
-      await new Promise<void>((r) => out.end(() => r()));
+      if (!out.destroyed) await new Promise<void>((r) => out.end(() => r()));
     }
+    failWrite();
     const digest = hash.digest("hex");
     if (bytes !== entry.sizeBytes || digest !== entry.sha256) {
       throw new ModelFetchError(

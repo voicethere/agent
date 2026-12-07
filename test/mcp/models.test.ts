@@ -1,11 +1,14 @@
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  mkdirSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
@@ -359,6 +362,81 @@ describe("downloadVerified and the manager", () => {
       error: { code: "CHECKSUM_MISMATCH" },
     });
     expect(readdirSync(m.modelsDir)).toEqual([]);
+  });
+
+  it("models_download picks the tts entry when stt and tts share a language", async () => {
+    const other = join(tmp, "b.tar.bz2");
+    const bundleB = "bundle-b";
+    makeArchive(
+      [
+        [`${bundleB}/`, "5"],
+        [`${bundleB}/m.onnx`, "0", "b"],
+      ],
+      other,
+    );
+    const bytesB = readFileSync(other);
+    const sttA: ManifestEntry = { ...entry, id: "stt-en", catalogId: "en" };
+    const ttsB: ManifestEntry = {
+      ...entry,
+      id: "tts-en",
+      catalogId: "en",
+      kind: "tts",
+      bundle: bundleB,
+      url: "https://models.test/b.tar.bz2",
+      sha256: createHash("sha256").update(bytesB).digest("hex"),
+      sizeBytes: bytesB.length,
+    };
+    const oldHandler = server.listeners("request")[0] as (
+      ...a: unknown[]
+    ) => void;
+    server.removeAllListeners("request");
+    server.on("request", (req, res) => {
+      if (req.url === "/b.tar.bz2") res.writeHead(200).end(bytesB);
+      else oldHandler(req, res);
+    });
+    const modelsDir = join(tmp, "m2");
+    mkdirSync(modelsDir, { recursive: true });
+    const m = createModelManager({
+      modelsDir,
+      manifest: { version: 1, allowedHosts: hosts, models: [sttA, ttsB] },
+      download: { fetch: toLocal },
+    });
+    const job = m.start("tts-en");
+    await m.idle();
+    expect(m.status(job).state).toBe("done");
+    expect(readdirSync(modelsDir)).toEqual([bundleB]);
+  });
+
+  it("a write error fails with DOWNLOAD_FAILED WRITE_FAILED and does not crash", async () => {
+    if (process.getuid?.() === 0) return;
+    const ro = join(tmp, "ro");
+    mkdirSync(ro);
+    chmodSync(ro, 0o500);
+    try {
+      await expect(run(entry, join(ro, "x.tar.bz2"))).rejects.toMatchObject({
+        code: "DOWNLOAD_FAILED",
+        reason: "WRITE_FAILED",
+      });
+    } finally {
+      chmodSync(ro, 0o700);
+    }
+  });
+
+  it("a new manager removes stale work dirs only", () => {
+    const modelsDir = join(tmp, "m3");
+    mkdirSync(join(modelsDir, ".work-old"), { recursive: true });
+    mkdirSync(join(modelsDir, ".work-new"), { recursive: true });
+    const f = join(modelsDir, ".work-old", "a.part");
+    writeFileSync(f, "x");
+    const old = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    utimesSync(f, old, old);
+    utimesSync(join(modelsDir, ".work-old"), old, old);
+    createModelManager({
+      modelsDir,
+      manifest: { version: 1, allowedHosts: hosts, models: [entry] },
+    });
+    expect(existsSync(join(modelsDir, ".work-old"))).toBe(false);
+    expect(existsSync(join(modelsDir, ".work-new"))).toBe(true);
   });
 
   it("an unknown id is MODEL_UNKNOWN and an unknown job is NOT_FOUND", () => {

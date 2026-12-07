@@ -57,7 +57,7 @@ function readSettings(ctx: McpContext): {
  * `AGENT_*` secrets the flow declares, found through the validator's
  * FLOW_SECRET_MISSING errors (resolved through their JSON pointer) when it runs with no known project secrets.
  */
-function flowSecretNames(ctx: McpContext): string[] {
+export function flowSecretNames(ctx: McpContext): string[] {
   const files = ctx.workspace.exportAll().files;
   const located = locateFlowFiles(files);
   if (!located) return [];

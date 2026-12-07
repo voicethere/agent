@@ -141,7 +141,7 @@ function runChild(
 const PLUGIN_NAMESPACE = /^[\w-]+:/;
 
 /** Stat of every real input of the bundle, or null when any stat fails. */
-function statInputs(
+export function statInputs(
   root: string,
   keys: string[],
   wrapperPath: string,

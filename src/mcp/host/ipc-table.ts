@@ -26,8 +26,20 @@ export interface HostEventInput {
   reason?: string;
 }
 
+/** Where a voice session's child messages go (the nwr VoiceSessionContext, via the voice host). */
+export interface VoiceBridge {
+  speak(text: string): Promise<void>;
+  sendToClient(payload: unknown): void;
+  sendBinaryToClient(data: Uint8Array, channel?: string): void;
+  disconnect(reason?: string): void;
+  /** Called once when the child ends, with the registered end reason. */
+  onEnd(reason: string): void;
+}
+
 /** What a handler may do. The host implements it. */
 export interface HandlerCtx {
+  /** Set for `kind: "voice"`. */
+  readonly voice?: VoiceBridge;
   readonly sessionId: string;
   readonly kind: "chat" | "voice";
   readonly speak: SessionSpeakController;
@@ -62,7 +74,20 @@ export const CHILD_HANDLERS = {
     }),
   speak: (m, h) => {
     if (h.kind !== "chat") {
-      // Voice arrives with the voice host; here nothing can play.
+      const voice = h.voice;
+      if (!voice) return;
+      const acc = h.speak.accept(m);
+      h.emit({ type: "agent_text", text: m.text });
+      voice.speak(m.text).then(
+        () => {
+          h.speak.onPlayStart(acc.requestId);
+          h.speak.onReplyEnd(acc.requestId, {
+            playedMs: 0,
+            interrupted: false,
+          });
+        },
+        () => h.speak.onSpeakFailed(acc.requestId, "tts_failed"),
+      );
       return;
     }
     const acc = h.speak.accept(m);
@@ -228,6 +253,7 @@ export const CHILD_HANDLERS = {
       });
       return;
     }
+    h.voice?.sendToClient(m.payload);
     const p = m.payload as { text?: unknown } | null;
     h.emit({
       type: "client_message",
@@ -236,13 +262,19 @@ export const CHILD_HANDLERS = {
     });
   },
   record_reply: noop,
-  send_binary_to_client: (m, h) =>
+  send_binary_to_client: (m, h) => {
+    h.voice?.sendBinaryToClient(m.data, m.channel);
     h.emit({
       type: "client_message",
       payload: { binary: true, bytes: m.data.length },
-    }),
+    });
+  },
   idle_timeout_done: noop,
   session_time_limit_done: noop,
-  disconnect_client: (_m, h) => h.stop("agent_disconnect"),
+  disconnect_client: (m, h) => {
+    // Registered first, then the client is told.
+    h.stop("agent_disconnect");
+    h.voice?.disconnect(m.reason);
+  },
   webhook_handled: noop,
 } satisfies HandlerMap;

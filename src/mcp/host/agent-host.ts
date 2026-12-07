@@ -24,6 +24,7 @@ import {
   MAX_EVENT_TEXT,
   type HandlerCtx,
   type HostEventInput,
+  type VoiceBridge,
 } from "./ipc-table.js";
 
 const SETTINGS_FILE = "voicethere.project.json";
@@ -43,7 +44,7 @@ export interface HostEvent extends HostEventInput {
   at: string;
 }
 
-type Buffered = Extract<
+export type Buffered = Extract<
   ParentToChildMessage,
   {
     type:
@@ -61,8 +62,12 @@ export interface AgentHost {
     kind: "chat" | "voice",
     ownerId: string,
     owner: object,
+    voice?: VoiceBridge,
   ): Promise<{ sessionId: string; ready: boolean; entryPath: string }>;
   sendChat(text: string): number;
+  /** Voice: forwards a speech or data-channel message, buffered until the ack. */
+  forward(message: Buffered): void;
+  readonly kind: "chat" | "voice";
   events(afterSeq: number, limit?: number): HostEvent[];
   lastSeq(): number;
   /** Resolves when `quietMs` pass with no new event after `afterSeq`, or `waitMs` elapse. */
@@ -112,6 +117,7 @@ export function createAgentHost(
   let onReady: Array<() => void> = [];
   let onEnded: Array<() => void> = [];
   let onEvent: Array<() => void> = [];
+  let voice: VoiceBridge | undefined;
 
   const emit = (e: HostEventInput): void => {
     const values = store.allValues();
@@ -172,6 +178,7 @@ export function createAgentHost(
   const handlerCtx = (): HandlerCtx => ({
     sessionId: sessionId as string,
     kind,
+    ...(voice ? { voice } : {}),
     speak: speak as SessionSpeakController,
     emit,
     reply,
@@ -200,6 +207,9 @@ export function createAgentHost(
     child = null;
     removeBuiltBundle(ctx.root);
     pending = [];
+    const v = voice;
+    voice = undefined;
+    v?.onEnd(endReason);
     for (const f of onEnded.splice(0)) f();
     for (const f of onReady.splice(0)) f();
   };
@@ -228,7 +238,10 @@ export function createAgentHost(
     get sessionId() {
       return ended ? null : sessionId;
     },
-    async start(k, who, token) {
+    get kind() {
+      return kind;
+    },
+    async start(k, who, token, bridge) {
       if (!ended) {
         throw new McpToolError(
           "SESSION_ACTIVE",
@@ -268,6 +281,7 @@ export function createAgentHost(
         const startedAt = Date.now();
         sessionId = id;
         kind = k;
+        voice = bridge;
         endReason = null;
         ready = false;
         pending = [];
@@ -348,6 +362,12 @@ export function createAgentHost(
       if (ready) reply(msg);
       else pending.push(msg);
       return after;
+    },
+    forward(msg) {
+      if (ended || !child) return;
+      touch();
+      if (ready) reply(msg);
+      else pending.push(msg);
     },
     events(afterSeq, limit = EVENT_RING) {
       touch();

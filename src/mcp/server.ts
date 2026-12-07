@@ -10,6 +10,7 @@ import { createSecretsStore } from "./settings/secrets-store.js";
 import type { SecretsStore } from "./settings/secrets-store.js";
 import type { ApplyInput, Workspace } from "./workspace.js";
 import { registerProjectTools } from "./tools/project.js";
+import { registerModelTools } from "./tools/models.js";
 import { registerSettingsTools } from "./tools/settings.js";
 
 export function packageVersion(): string {
@@ -41,7 +42,11 @@ export function createVoiceThereMcpServer(base: McpContext): McpServer {
   registerProjectTools(server, ctx);
   registerFlowTools(server, ctx);
   registerSettingsTools(server, ctx, store);
+<<<<<<< HEAD
   registerAgentChatTools(server, ctx, store);
+=======
+  registerModelTools(server, ctx);
+>>>>>>> origin/main
   return server;
 }
 

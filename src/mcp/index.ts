@@ -140,6 +140,7 @@ export async function runMcpCommand(
     root: workspace.root,
     workspace,
     transport: "stdio",
+    ...(opts.modelsDir === undefined ? {} : { modelsDir: opts.modelsDir }),
     log: (line) => io.stderr(`[@voicethere/agent mcp] ${line}\n`),
   };
   if (opts.http) return runHttp(opts, ctx, io);

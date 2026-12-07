@@ -349,6 +349,1065 @@
           "path": "/nodes/2"
         }
       ]
+    },
+    {
+      "name": "msg_send_voice on a chat entry",
+      "flow": {
+        "version": 2,
+        "start": "hello",
+        "models": {
+          "default": {
+            "provider": "openrouter",
+            "model": "m",
+            "apiKeySecret": "AGENT_K"
+          }
+        },
+        "variables": {
+          "who": {
+            "type": "string",
+            "default": ""
+          }
+        },
+        "nodes": [
+          {
+            "id": "hello",
+            "type": "speak",
+            "text": "Hi",
+            "next": "bye"
+          },
+          {
+            "id": "entry",
+            "type": "channel_entry",
+            "channel": "chat",
+            "next": "n"
+          },
+          {
+            "id": "n",
+            "type": "msg_send_voice",
+            "text": "Hi",
+            "next": "bye",
+            "onError": "err"
+          },
+          {
+            "id": "bye",
+            "type": "end",
+            "reason": "done"
+          },
+          {
+            "id": "err",
+            "type": "end",
+            "reason": "err"
+          },
+          {
+            "id": "other",
+            "type": "end",
+            "reason": "other"
+          }
+        ],
+        "channels": ["voice"]
+      },
+      "severity": "error",
+      "expected": [
+        {
+          "code": "FLOW_NODE_UNSUPPORTED_ON_CHANNEL",
+          "nodeId": "n",
+          "path": "/nodes/2"
+        }
+      ]
+    },
+    {
+      "name": "msg_reply with mode voice on a chat entry",
+      "flow": {
+        "version": 2,
+        "start": "hello",
+        "models": {
+          "default": {
+            "provider": "openrouter",
+            "model": "m",
+            "apiKeySecret": "AGENT_K"
+          }
+        },
+        "variables": {
+          "who": {
+            "type": "string",
+            "default": ""
+          }
+        },
+        "nodes": [
+          {
+            "id": "hello",
+            "type": "speak",
+            "text": "Hi",
+            "next": "bye"
+          },
+          {
+            "id": "entry",
+            "type": "channel_entry",
+            "channel": "chat",
+            "next": "n"
+          },
+          {
+            "id": "n",
+            "type": "msg_reply",
+            "text": "Hi",
+            "mode": "voice",
+            "next": "bye",
+            "onError": "err"
+          },
+          {
+            "id": "bye",
+            "type": "end",
+            "reason": "done"
+          },
+          {
+            "id": "err",
+            "type": "end",
+            "reason": "err"
+          },
+          {
+            "id": "other",
+            "type": "end",
+            "reason": "other"
+          }
+        ],
+        "channels": ["voice"]
+      },
+      "severity": "error",
+      "expected": [
+        {
+          "code": "FLOW_NODE_UNSUPPORTED_ON_CHANNEL",
+          "nodeId": "n",
+          "path": "/nodes/2"
+        }
+      ]
+    },
+    {
+      "name": "msg_reply with a mode outside match|text|voice",
+      "flow": {
+        "version": 2,
+        "start": "hello",
+        "models": {
+          "default": {
+            "provider": "openrouter",
+            "model": "m",
+            "apiKeySecret": "AGENT_K"
+          }
+        },
+        "variables": {
+          "who": {
+            "type": "string",
+            "default": ""
+          }
+        },
+        "nodes": [
+          {
+            "id": "hello",
+            "type": "speak",
+            "text": "Hi",
+            "next": "bye"
+          },
+          {
+            "id": "entry",
+            "type": "channel_entry",
+            "channel": "whatsapp",
+            "next": "n"
+          },
+          {
+            "id": "n",
+            "type": "msg_reply",
+            "text": "Hi",
+            "mode": "shout",
+            "next": "bye",
+            "onError": "err"
+          },
+          {
+            "id": "bye",
+            "type": "end",
+            "reason": "done"
+          },
+          {
+            "id": "err",
+            "type": "end",
+            "reason": "err"
+          },
+          {
+            "id": "other",
+            "type": "end",
+            "reason": "other"
+          }
+        ],
+        "channels": ["voice"]
+      },
+      "severity": "error",
+      "expected": [
+        {
+          "code": "FLOW_SCHEMA",
+          "nodeId": "n",
+          "path": "/nodes/2/mode"
+        }
+      ]
+    },
+    {
+      "name": "msg_buttons with four buttons on whatsapp",
+      "flow": {
+        "version": 2,
+        "start": "hello",
+        "models": {
+          "default": {
+            "provider": "openrouter",
+            "model": "m",
+            "apiKeySecret": "AGENT_K"
+          }
+        },
+        "variables": {
+          "who": {
+            "type": "string",
+            "default": ""
+          }
+        },
+        "nodes": [
+          {
+            "id": "hello",
+            "type": "speak",
+            "text": "Hi",
+            "next": "bye"
+          },
+          {
+            "id": "entry",
+            "type": "channel_entry",
+            "channel": "whatsapp",
+            "next": "n"
+          },
+          {
+            "id": "n",
+            "type": "msg_buttons",
+            "body": "Pick",
+            "buttons": [
+              {
+                "id": "b0",
+                "title": "T",
+                "next": "bye"
+              },
+              {
+                "id": "b1",
+                "title": "T",
+                "next": "bye"
+              },
+              {
+                "id": "b2",
+                "title": "T",
+                "next": "bye"
+              },
+              {
+                "id": "b3",
+                "title": "T",
+                "next": "bye"
+              }
+            ],
+            "onOther": "other",
+            "onError": "err"
+          },
+          {
+            "id": "bye",
+            "type": "end",
+            "reason": "done"
+          },
+          {
+            "id": "err",
+            "type": "end",
+            "reason": "err"
+          },
+          {
+            "id": "other",
+            "type": "end",
+            "reason": "other"
+          }
+        ],
+        "channels": ["voice"]
+      },
+      "severity": "error",
+      "expected": [
+        {
+          "code": "FLOW_SCHEMA",
+          "nodeId": "n",
+          "path": "/nodes/2/buttons"
+        }
+      ]
+    },
+    {
+      "name": "msg_buttons with eight buttons on telegram",
+      "flow": {
+        "version": 2,
+        "start": "hello",
+        "models": {
+          "default": {
+            "provider": "openrouter",
+            "model": "m",
+            "apiKeySecret": "AGENT_K"
+          }
+        },
+        "variables": {
+          "who": {
+            "type": "string",
+            "default": ""
+          }
+        },
+        "nodes": [
+          {
+            "id": "hello",
+            "type": "speak",
+            "text": "Hi",
+            "next": "bye"
+          },
+          {
+            "id": "entry",
+            "type": "channel_entry",
+            "channel": "telegram",
+            "next": "n"
+          },
+          {
+            "id": "n",
+            "type": "msg_buttons",
+            "body": "Pick",
+            "buttons": [
+              {
+                "id": "b0",
+                "title": "T",
+                "next": "bye"
+              },
+              {
+                "id": "b1",
+                "title": "T",
+                "next": "bye"
+              },
+              {
+                "id": "b2",
+                "title": "T",
+                "next": "bye"
+              },
+              {
+                "id": "b3",
+                "title": "T",
+                "next": "bye"
+              },
+              {
+                "id": "b4",
+                "title": "T",
+                "next": "bye"
+              },
+              {
+                "id": "b5",
+                "title": "T",
+                "next": "bye"
+              },
+              {
+                "id": "b6",
+                "title": "T",
+                "next": "bye"
+              },
+              {
+                "id": "b7",
+                "title": "T",
+                "next": "bye"
+              }
+            ],
+            "onOther": "other",
+            "onError": "err"
+          },
+          {
+            "id": "bye",
+            "type": "end",
+            "reason": "done"
+          },
+          {
+            "id": "err",
+            "type": "end",
+            "reason": "err"
+          },
+          {
+            "id": "other",
+            "type": "end",
+            "reason": "other"
+          }
+        ],
+        "channels": ["voice"]
+      },
+      "severity": "error",
+      "expected": []
+    },
+    {
+      "name": "msg_buttons with nine buttons on telegram",
+      "flow": {
+        "version": 2,
+        "start": "hello",
+        "models": {
+          "default": {
+            "provider": "openrouter",
+            "model": "m",
+            "apiKeySecret": "AGENT_K"
+          }
+        },
+        "variables": {
+          "who": {
+            "type": "string",
+            "default": ""
+          }
+        },
+        "nodes": [
+          {
+            "id": "hello",
+            "type": "speak",
+            "text": "Hi",
+            "next": "bye"
+          },
+          {
+            "id": "entry",
+            "type": "channel_entry",
+            "channel": "telegram",
+            "next": "n"
+          },
+          {
+            "id": "n",
+            "type": "msg_buttons",
+            "body": "Pick",
+            "buttons": [
+              {
+                "id": "b0",
+                "title": "T",
+                "next": "bye"
+              },
+              {
+                "id": "b1",
+                "title": "T",
+                "next": "bye"
+              },
+              {
+                "id": "b2",
+                "title": "T",
+                "next": "bye"
+              },
+              {
+                "id": "b3",
+                "title": "T",
+                "next": "bye"
+              },
+              {
+                "id": "b4",
+                "title": "T",
+                "next": "bye"
+              },
+              {
+                "id": "b5",
+                "title": "T",
+                "next": "bye"
+              },
+              {
+                "id": "b6",
+                "title": "T",
+                "next": "bye"
+              },
+              {
+                "id": "b7",
+                "title": "T",
+                "next": "bye"
+              },
+              {
+                "id": "b8",
+                "title": "T",
+                "next": "bye"
+              }
+            ],
+            "onOther": "other",
+            "onError": "err"
+          },
+          {
+            "id": "bye",
+            "type": "end",
+            "reason": "done"
+          },
+          {
+            "id": "err",
+            "type": "end",
+            "reason": "err"
+          },
+          {
+            "id": "other",
+            "type": "end",
+            "reason": "other"
+          }
+        ],
+        "channels": ["voice"]
+      },
+      "severity": "error",
+      "expected": [
+        {
+          "code": "FLOW_SCHEMA",
+          "nodeId": "n",
+          "path": "/nodes/2/buttons"
+        }
+      ]
+    },
+    {
+      "name": "msg_buttons on a chat entry",
+      "flow": {
+        "version": 2,
+        "start": "hello",
+        "models": {
+          "default": {
+            "provider": "openrouter",
+            "model": "m",
+            "apiKeySecret": "AGENT_K"
+          }
+        },
+        "variables": {
+          "who": {
+            "type": "string",
+            "default": ""
+          }
+        },
+        "nodes": [
+          {
+            "id": "hello",
+            "type": "speak",
+            "text": "Hi",
+            "next": "bye"
+          },
+          {
+            "id": "entry",
+            "type": "channel_entry",
+            "channel": "chat",
+            "next": "n"
+          },
+          {
+            "id": "n",
+            "type": "msg_buttons",
+            "body": "Pick",
+            "buttons": [
+              {
+                "id": "b0",
+                "title": "T",
+                "next": "bye"
+              },
+              {
+                "id": "b1",
+                "title": "T",
+                "next": "bye"
+              }
+            ],
+            "onOther": "other",
+            "onError": "err"
+          },
+          {
+            "id": "bye",
+            "type": "end",
+            "reason": "done"
+          },
+          {
+            "id": "err",
+            "type": "end",
+            "reason": "err"
+          },
+          {
+            "id": "other",
+            "type": "end",
+            "reason": "other"
+          }
+        ],
+        "channels": ["voice"]
+      },
+      "severity": "error",
+      "expected": [
+        {
+          "code": "FLOW_NODE_UNSUPPORTED_ON_CHANNEL",
+          "nodeId": "n",
+          "path": "/nodes/2"
+        }
+      ]
+    },
+    {
+      "name": "msg_buttons with a 21-character title on whatsapp",
+      "flow": {
+        "version": 2,
+        "start": "hello",
+        "models": {
+          "default": {
+            "provider": "openrouter",
+            "model": "m",
+            "apiKeySecret": "AGENT_K"
+          }
+        },
+        "variables": {
+          "who": {
+            "type": "string",
+            "default": ""
+          }
+        },
+        "nodes": [
+          {
+            "id": "hello",
+            "type": "speak",
+            "text": "Hi",
+            "next": "bye"
+          },
+          {
+            "id": "entry",
+            "type": "channel_entry",
+            "channel": "whatsapp",
+            "next": "n"
+          },
+          {
+            "id": "n",
+            "type": "msg_buttons",
+            "body": "Pick",
+            "buttons": [
+              {
+                "id": "b0",
+                "title": "xxxxxxxxxxxxxxxxxxxxx",
+                "next": "bye"
+              },
+              {
+                "id": "b1",
+                "title": "T",
+                "next": "bye"
+              }
+            ],
+            "onOther": "other",
+            "onError": "err"
+          },
+          {
+            "id": "bye",
+            "type": "end",
+            "reason": "done"
+          },
+          {
+            "id": "err",
+            "type": "end",
+            "reason": "err"
+          },
+          {
+            "id": "other",
+            "type": "end",
+            "reason": "other"
+          }
+        ],
+        "channels": ["voice"]
+      },
+      "severity": "error",
+      "expected": [
+        {
+          "code": "FLOW_SCHEMA",
+          "nodeId": "n",
+          "path": "/nodes/2/buttons/0/title"
+        }
+      ]
+    },
+    {
+      "name": "msg_list with eleven rows on whatsapp",
+      "flow": {
+        "version": 2,
+        "start": "hello",
+        "models": {
+          "default": {
+            "provider": "openrouter",
+            "model": "m",
+            "apiKeySecret": "AGENT_K"
+          }
+        },
+        "variables": {
+          "who": {
+            "type": "string",
+            "default": ""
+          }
+        },
+        "nodes": [
+          {
+            "id": "hello",
+            "type": "speak",
+            "text": "Hi",
+            "next": "bye"
+          },
+          {
+            "id": "entry",
+            "type": "channel_entry",
+            "channel": "whatsapp",
+            "next": "n"
+          },
+          {
+            "id": "n",
+            "type": "msg_list",
+            "body": "Pick",
+            "buttonText": "Open",
+            "sections": [
+              {
+                "rows": [
+                  {
+                    "id": "r0",
+                    "title": "T",
+                    "next": "bye"
+                  },
+                  {
+                    "id": "r1",
+                    "title": "T",
+                    "next": "bye"
+                  },
+                  {
+                    "id": "r2",
+                    "title": "T",
+                    "next": "bye"
+                  },
+                  {
+                    "id": "r3",
+                    "title": "T",
+                    "next": "bye"
+                  },
+                  {
+                    "id": "r4",
+                    "title": "T",
+                    "next": "bye"
+                  },
+                  {
+                    "id": "r5",
+                    "title": "T",
+                    "next": "bye"
+                  },
+                  {
+                    "id": "r6",
+                    "title": "T",
+                    "next": "bye"
+                  },
+                  {
+                    "id": "r7",
+                    "title": "T",
+                    "next": "bye"
+                  },
+                  {
+                    "id": "r8",
+                    "title": "T",
+                    "next": "bye"
+                  },
+                  {
+                    "id": "r9",
+                    "title": "T",
+                    "next": "bye"
+                  },
+                  {
+                    "id": "r10",
+                    "title": "T",
+                    "next": "bye"
+                  }
+                ]
+              }
+            ],
+            "onOther": "other",
+            "onError": "err"
+          },
+          {
+            "id": "bye",
+            "type": "end",
+            "reason": "done"
+          },
+          {
+            "id": "err",
+            "type": "end",
+            "reason": "err"
+          },
+          {
+            "id": "other",
+            "type": "end",
+            "reason": "other"
+          }
+        ],
+        "channels": ["voice"]
+      },
+      "severity": "error",
+      "expected": [
+        {
+          "code": "FLOW_SCHEMA",
+          "nodeId": "n",
+          "path": "/nodes/2/sections"
+        }
+      ]
+    },
+    {
+      "name": "msg_list on a telegram entry",
+      "flow": {
+        "version": 2,
+        "start": "hello",
+        "models": {
+          "default": {
+            "provider": "openrouter",
+            "model": "m",
+            "apiKeySecret": "AGENT_K"
+          }
+        },
+        "variables": {
+          "who": {
+            "type": "string",
+            "default": ""
+          }
+        },
+        "nodes": [
+          {
+            "id": "hello",
+            "type": "speak",
+            "text": "Hi",
+            "next": "bye"
+          },
+          {
+            "id": "entry",
+            "type": "channel_entry",
+            "channel": "telegram",
+            "next": "n"
+          },
+          {
+            "id": "n",
+            "type": "msg_list",
+            "body": "Pick",
+            "buttonText": "Open",
+            "sections": [
+              {
+                "rows": [
+                  {
+                    "id": "r0",
+                    "title": "T",
+                    "next": "bye"
+                  },
+                  {
+                    "id": "r1",
+                    "title": "T",
+                    "next": "bye"
+                  }
+                ]
+              }
+            ],
+            "onOther": "other",
+            "onError": "err"
+          },
+          {
+            "id": "bye",
+            "type": "end",
+            "reason": "done"
+          },
+          {
+            "id": "err",
+            "type": "end",
+            "reason": "err"
+          },
+          {
+            "id": "other",
+            "type": "end",
+            "reason": "other"
+          }
+        ],
+        "channels": ["voice"]
+      },
+      "severity": "error",
+      "expected": [
+        {
+          "code": "FLOW_NODE_UNSUPPORTED_ON_CHANNEL",
+          "nodeId": "n",
+          "path": "/nodes/2"
+        }
+      ]
+    },
+    {
+      "name": "msg_media on a chat entry",
+      "flow": {
+        "version": 2,
+        "start": "hello",
+        "models": {
+          "default": {
+            "provider": "openrouter",
+            "model": "m",
+            "apiKeySecret": "AGENT_K"
+          }
+        },
+        "variables": {
+          "who": {
+            "type": "string",
+            "default": ""
+          }
+        },
+        "nodes": [
+          {
+            "id": "hello",
+            "type": "speak",
+            "text": "Hi",
+            "next": "bye"
+          },
+          {
+            "id": "entry",
+            "type": "channel_entry",
+            "channel": "chat",
+            "next": "n"
+          },
+          {
+            "id": "n",
+            "type": "msg_media",
+            "url": "https://example.com/a.png",
+            "mediaType": "image",
+            "next": "bye",
+            "onError": "err"
+          },
+          {
+            "id": "bye",
+            "type": "end",
+            "reason": "done"
+          },
+          {
+            "id": "err",
+            "type": "end",
+            "reason": "err"
+          },
+          {
+            "id": "other",
+            "type": "end",
+            "reason": "other"
+          }
+        ],
+        "channels": ["voice"]
+      },
+      "severity": "error",
+      "expected": [
+        {
+          "code": "FLOW_NODE_UNSUPPORTED_ON_CHANNEL",
+          "nodeId": "n",
+          "path": "/nodes/2"
+        }
+      ]
+    },
+    {
+      "name": "wa_template on a telegram entry",
+      "flow": {
+        "version": 2,
+        "start": "hello",
+        "models": {
+          "default": {
+            "provider": "openrouter",
+            "model": "m",
+            "apiKeySecret": "AGENT_K"
+          }
+        },
+        "variables": {
+          "who": {
+            "type": "string",
+            "default": ""
+          }
+        },
+        "nodes": [
+          {
+            "id": "hello",
+            "type": "speak",
+            "text": "Hi",
+            "next": "bye"
+          },
+          {
+            "id": "entry",
+            "type": "channel_entry",
+            "channel": "telegram",
+            "next": "n"
+          },
+          {
+            "id": "n",
+            "type": "wa_template",
+            "name": "welcome",
+            "language": "en",
+            "parameters": ["{{who}}"],
+            "next": "bye",
+            "onError": "err"
+          },
+          {
+            "id": "bye",
+            "type": "end",
+            "reason": "done"
+          },
+          {
+            "id": "err",
+            "type": "end",
+            "reason": "err"
+          },
+          {
+            "id": "other",
+            "type": "end",
+            "reason": "other"
+          }
+        ],
+        "channels": ["voice"]
+      },
+      "severity": "error",
+      "expected": [
+        {
+          "code": "FLOW_NODE_UNSUPPORTED_ON_CHANNEL",
+          "nodeId": "n",
+          "path": "/nodes/2"
+        }
+      ]
+    },
+    {
+      "name": "wa_template without an error target on a whatsapp entry",
+      "flow": {
+        "version": 2,
+        "start": "hello",
+        "models": {
+          "default": {
+            "provider": "openrouter",
+            "model": "m",
+            "apiKeySecret": "AGENT_K"
+          }
+        },
+        "variables": {
+          "who": {
+            "type": "string",
+            "default": ""
+          }
+        },
+        "nodes": [
+          {
+            "id": "hello",
+            "type": "speak",
+            "text": "Hi",
+            "next": "bye"
+          },
+          {
+            "id": "entry",
+            "type": "channel_entry",
+            "channel": "whatsapp",
+            "next": "n"
+          },
+          {
+            "id": "n",
+            "type": "wa_template",
+            "name": "welcome",
+            "language": "en",
+            "parameters": ["{{who}}"],
+            "next": "bye"
+          },
+          {
+            "id": "bye",
+            "type": "end",
+            "reason": "done"
+          },
+          {
+            "id": "err",
+            "type": "end",
+            "reason": "err"
+          },
+          {
+            "id": "other",
+            "type": "end",
+            "reason": "other"
+          }
+        ],
+        "channels": ["voice"]
+      },
+      "severity": "error",
+      "expected": [
+        {
+          "code": "FLOW_MISSING_ERROR_TARGET",
+          "nodeId": "n",
+          "path": "/nodes/2/onError"
+        }
+      ]
     }
   ]
 }

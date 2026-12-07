@@ -82,6 +82,53 @@ export interface FlowEffects {
     label: string,
     o: { turnId: string },
   ): Promise<void>;
+  /** A WhatsApp or Telegram voice message synthesized from `text`. Same contract as `sendText`. */
+  sendVoice?(
+    text: string,
+    voice: string | undefined,
+    o: { turnId: string },
+  ): Promise<void>;
+  /**
+   * A reply in `mode`: `match` answers a voice message with a voice message
+   * and anything else with text. Same contract as `sendText`.
+   */
+  reply?(
+    text: string,
+    mode: "match" | "text" | "voice",
+    o: { turnId: string },
+  ): Promise<void>;
+  /** Reply buttons. Same contract as `sendText`. */
+  sendButtons?(
+    body: string,
+    buttons: { id: string; title: string }[],
+    o: { turnId: string },
+  ): Promise<void>;
+  /** A list message. Same contract as `sendText`. */
+  sendList?(
+    list: {
+      body: string;
+      buttonText: string;
+      sections: {
+        title?: string;
+        rows: { id: string; title: string; description?: string }[];
+      }[];
+    },
+    o: { turnId: string },
+  ): Promise<void>;
+  /** An image or document by URL. Same contract as `sendText`. */
+  sendMedia?(
+    media: { mediaType: "image" | "document"; url: string; caption?: string },
+    o: { turnId: string },
+  ): Promise<void>;
+  /** An approved WhatsApp template. Same contract as `sendText`. */
+  sendTemplate?(
+    template: {
+      name: string;
+      language: string;
+      parameters?: string[] | Record<string, string>;
+    },
+    o: { turnId: string },
+  ): Promise<void>;
   /**
    * Awaited before each node is entered; the node runs only after the promise
    * resolves. Used by step debuggers. Absent = no await. A rejection ends the

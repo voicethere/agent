@@ -276,8 +276,110 @@ export interface FlowMsgListenNode extends FlowNodeBase {
   onNoInput?: string;
 }
 
+/** Messaging: sends `text` as a voice message (the runner synthesizes it). */
+export interface FlowMsgSendVoiceNode extends FlowNodeBase {
+  type: "msg_send_voice";
+  text: string;
+  /** Voice id (templated); absent: the project's default voice. */
+  voice?: string;
+  next: string;
+  onError?: string;
+}
+
+/** Reply mode of a `msg_reply` node. */
+export type FlowReplyMode = "match" | "text" | "voice";
+
+/**
+ * Messaging: answers the user. `mode` is templated (e.g. `{{preferred_reply}}`)
+ * and resolves to `match` (a voice message answers a voice message), `text` or
+ * `voice`. Text mode also runs on chat; voice mode runs on WhatsApp and Telegram.
+ */
+export interface FlowMsgReplyNode extends FlowNodeBase {
+  type: "msg_reply";
+  text: string;
+  mode: string;
+  next: string;
+  onError?: string;
+}
+
+/** One reply button of a `msg_buttons` node, with the node it routes to. */
+export interface FlowMsgButton {
+  id: string;
+  title: string;
+  next: string;
+}
+
+/**
+ * Messaging: sends reply buttons, then waits for the answer. A reply that
+ * carries one of the button ids goes to that button's `next`; any other
+ * message goes to `onOther`.
+ */
+export interface FlowMsgButtonsNode extends FlowNodeBase {
+  type: "msg_buttons";
+  body: string;
+  buttons: FlowMsgButton[];
+  onOther: string;
+  /** ISO 8601 duration (at most 7 days), as on `msg_listen`. */
+  timeout?: string;
+  onNoInput?: string;
+  onError?: string;
+}
+
+/** One row of a `msg_list` section, with the node it routes to. */
+export interface FlowMsgListRow {
+  id: string;
+  title: string;
+  description?: string;
+  next: string;
+}
+
+export interface FlowMsgListSection {
+  title?: string;
+  rows: FlowMsgListRow[];
+}
+
+/** Messaging: sends a list message (WhatsApp), then waits for the chosen row. */
+export interface FlowMsgListNode extends FlowNodeBase {
+  type: "msg_list";
+  body: string;
+  /** Caption of the button that opens the list. */
+  buttonText: string;
+  sections: FlowMsgListSection[];
+  onOther: string;
+  timeout?: string;
+  onNoInput?: string;
+  onError?: string;
+}
+
+/** Messaging: sends an image or a document by URL. */
+export interface FlowMsgMediaNode extends FlowNodeBase {
+  type: "msg_media";
+  url: string;
+  mediaType: "image" | "document";
+  caption?: string;
+  next: string;
+  onError?: string;
+}
+
+/** WhatsApp: sends an approved message template. */
+export interface FlowWaTemplateNode extends FlowNodeBase {
+  type: "wa_template";
+  name: string;
+  language: string;
+  /** Positional (array) or named (object) template parameters; values are templated. */
+  parameters?: string[] | Record<string, string>;
+  next: string;
+  onError?: string;
+}
+
 export type FlowNode =
   | FlowChannelEntryNode
+  | FlowMsgSendVoiceNode
+  | FlowMsgReplyNode
+  | FlowMsgButtonsNode
+  | FlowMsgListNode
+  | FlowMsgMediaNode
+  | FlowWaTemplateNode
   | FlowMsgSendTextNode
   | FlowMsgListenNode
   | FlowTgCallButtonNode

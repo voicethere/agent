@@ -13,9 +13,12 @@ import {
 import { FLOW_DEFAULT_CHANNELS, FLOW_LOOP_MAX } from "./types.js";
 import type { FlowChannel } from "./types.js";
 import {
+  FLOW_CHANNEL_LIMITS,
+  flowNodeSupportsChannel,
+  isLiteralReplyMode,
   isMessagingChannel,
   isoDurationMs,
-  nodeSupportsChannel,
+  type FlowChannelLimits,
 } from "./channel-support.js";
 import { isIsoLanguage } from "./language.js";
 import { parseTemplate, templateVars } from "./template.js";
@@ -43,6 +46,9 @@ const BUILTINS = new Set([
   "last.transcript",
   "last.language",
   "last.utteranceId",
+  "last.messageType",
+  "last.buttonId",
+  "last.wasVoice",
   "session.id",
   "session.channel",
   "session.via",
@@ -163,11 +169,29 @@ function targetsOf(n: FlowNode, b: string): { path: string; target: string }[] {
       add("next", n.next);
       add("onNoInput", n.onNoInput);
       break;
+    case "msg_buttons":
+      n.buttons.forEach((x, j) => add(`buttons/${j}/next`, x.next));
+      add("onOther", n.onOther);
+      add("onNoInput", n.onNoInput);
+      add("onError", n.onError);
+      break;
+    case "msg_list":
+      n.sections.forEach((sec, k) =>
+        sec.rows.forEach((x, j) => add(`sections/${k}/rows/${j}/next`, x.next)),
+      );
+      add("onOther", n.onOther);
+      add("onNoInput", n.onNoInput);
+      add("onError", n.onError);
+      break;
     case "channel_entry":
       add("next", n.next);
       break;
     case "msg_send_text":
     case "tg_call_button":
+    case "msg_send_voice":
+    case "msg_reply":
+    case "msg_media":
+    case "wa_template":
     case "http":
     case "mcp":
     case "tool":
@@ -229,6 +253,40 @@ function templatesOf(
       cb(`${b}/text`, n.text);
       cb(`${b}/buttonLabel`, n.buttonLabel);
       break;
+    case "msg_send_voice":
+      cb(`${b}/text`, n.text);
+      if (n.voice !== undefined) cb(`${b}/voice`, n.voice);
+      break;
+    case "msg_reply":
+      cb(`${b}/text`, n.text);
+      cb(`${b}/mode`, n.mode);
+      break;
+    case "msg_buttons":
+      cb(`${b}/body`, n.body);
+      n.buttons.forEach((x, j) => cb(`${b}/buttons/${j}/title`, x.title));
+      break;
+    case "msg_list":
+      cb(`${b}/body`, n.body);
+      cb(`${b}/buttonText`, n.buttonText);
+      n.sections.forEach((sec, k) => {
+        if (sec.title !== undefined) cb(`${b}/sections/${k}/title`, sec.title);
+        sec.rows.forEach((x, j) => {
+          const rp = `${b}/sections/${k}/rows/${j}`;
+          cb(`${rp}/title`, x.title);
+          if (x.description !== undefined)
+            cb(`${rp}/description`, x.description);
+        });
+      });
+      break;
+    case "msg_media":
+      cb(`${b}/url`, n.url);
+      if (n.caption !== undefined) cb(`${b}/caption`, n.caption);
+      break;
+    case "wa_template":
+      cb(`${b}/name`, n.name);
+      cb(`${b}/language`, n.language);
+      deepStrings(n.parameters, `${b}/parameters`, cb);
+      break;
     case "route":
       cb(`${b}/input`, n.input ?? "{{last.transcript}}");
       break;
@@ -268,6 +326,156 @@ function templatesOf(
     default:
       break;
   }
+}
+
+interface MsgIssue {
+  /** JSON Pointer suffix below the node. */
+  suffix: string;
+  message: string;
+}
+
+const isLit = (s: string): boolean => !s.includes("{{");
+const utf8Bytes = (s: string): number => new TextEncoder().encode(s).length;
+
+/** Channel-independent shape problems of the messaging nodes (empty values, duplicate ids, bad literal mode). */
+function msgShapeIssues(n: FlowNode): MsgIssue[] {
+  const out: MsgIssue[] = [];
+  const empty = (suffix: string, v: string | undefined, what: string): void => {
+    if (v !== undefined && v.trim() === "")
+      out.push({ suffix, message: `${what} must not be empty` });
+  };
+  switch (n.type) {
+    case "msg_send_voice":
+      empty("/text", n.text, "Text");
+      break;
+    case "msg_reply":
+      empty("/text", n.text, "Text");
+      if (
+        isLiteralReplyMode(n.mode) &&
+        !["match", "text", "voice"].includes(n.mode.trim().toLowerCase())
+      ) {
+        out.push({
+          suffix: "/mode",
+          message: 'Mode must be "match", "text" or "voice", or a {{variable}}',
+        });
+      }
+      break;
+    case "msg_buttons": {
+      empty("/body", n.body, "Body");
+      if (n.buttons.length < 1)
+        out.push({ suffix: "/buttons", message: "Add at least one button" });
+      const seen = new Set<string>();
+      n.buttons.forEach((b, j) => {
+        empty(`/buttons/${j}/id`, b.id, "Button id");
+        empty(`/buttons/${j}/title`, b.title, "Button title");
+        if (seen.has(b.id))
+          out.push({
+            suffix: `/buttons/${j}/id`,
+            message: "Button ids must be unique",
+          });
+        seen.add(b.id);
+      });
+      break;
+    }
+    case "msg_list": {
+      empty("/body", n.body, "Body");
+      empty("/buttonText", n.buttonText, "Button text");
+      if (n.sections.length < 1)
+        out.push({ suffix: "/sections", message: "Add at least one section" });
+      const seen = new Set<string>();
+      n.sections.forEach((sec, k) => {
+        if (sec.rows.length < 1)
+          out.push({
+            suffix: `/sections/${k}/rows`,
+            message: "A section needs at least one row",
+          });
+        sec.rows.forEach((r, j) => {
+          const rp = `/sections/${k}/rows/${j}`;
+          empty(`${rp}/id`, r.id, "Row id");
+          empty(`${rp}/title`, r.title, "Row title");
+          if (seen.has(r.id))
+            out.push({ suffix: `${rp}/id`, message: "Row ids must be unique" });
+          seen.add(r.id);
+        });
+      });
+      break;
+    }
+    case "msg_media":
+      empty("/url", n.url, "URL");
+      break;
+    case "wa_template":
+      empty("/name", n.name, "Template name");
+      empty("/language", n.language, "Template language");
+      break;
+    default:
+      break;
+  }
+  return out;
+}
+
+/** Count and length limits of the messaging nodes on one channel. Templated text is not measured. */
+function msgLimitIssues(n: FlowNode, lim: FlowChannelLimits): MsgIssue[] {
+  const out: MsgIssue[] = [];
+  const max = (
+    suffix: string,
+    v: string | undefined,
+    limit: number,
+    what: string,
+    unit = "characters",
+  ): void => {
+    if (v === undefined || !isLit(v)) return;
+    const size = unit === "bytes" ? utf8Bytes(v) : v.length;
+    if (size > limit)
+      out.push({ suffix, message: `${what} must be at most ${limit} ${unit}` });
+  };
+  if (n.type === "msg_buttons") {
+    max("/body", n.body, lim.buttonBody, "Body");
+    if (n.buttons.length > lim.maxButtons)
+      out.push({
+        suffix: "/buttons",
+        message: `At most ${lim.maxButtons} buttons`,
+      });
+    n.buttons.forEach((b, j) => {
+      max(
+        `/buttons/${j}/id`,
+        b.id,
+        lim.buttonId,
+        "Button id",
+        lim.buttonIdUnit,
+      );
+      max(`/buttons/${j}/title`, b.title, lim.buttonTitle, "Button title");
+    });
+  } else if (n.type === "msg_list") {
+    max("/body", n.body, lim.listBody, "Body");
+    max("/buttonText", n.buttonText, lim.listButtonText, "Button text");
+    let rows = 0;
+    n.sections.forEach((sec, k) => {
+      max(
+        `/sections/${k}/title`,
+        sec.title,
+        lim.listSectionTitle,
+        "Section title",
+      );
+      sec.rows.forEach((r, j) => {
+        rows += 1;
+        const rp = `/sections/${k}/rows/${j}`;
+        max(`${rp}/id`, r.id, lim.listRowId, "Row id");
+        max(`${rp}/title`, r.title, lim.listRowTitle, "Row title");
+        max(
+          `${rp}/description`,
+          r.description,
+          lim.listRowDescription,
+          "Row description",
+        );
+      });
+    });
+    if (rows > lim.listRows)
+      out.push({
+        suffix: "/sections",
+        message: `A list holds at most ${lim.listRows} rows`,
+      });
+  }
+  return out;
 }
 
 /** Returns the issue code for a URL, or null when it is acceptable. */
@@ -526,6 +734,12 @@ export function validateFlow(
   const errorCapable = new Set([
     "msg_send_text",
     "tg_call_button",
+    "msg_send_voice",
+    "msg_reply",
+    "msg_buttons",
+    "msg_list",
+    "msg_media",
+    "wa_template",
     "route",
     "http",
     "mcp",
@@ -861,6 +1075,8 @@ export function validateFlow(
           (i) =>
             nodes[i]!.type === "listen" ||
             nodes[i]!.type === "msg_listen" ||
+            nodes[i]!.type === "msg_buttons" ||
+            nodes[i]!.type === "msg_list" ||
             nodes[i]!.type === "wait",
         )
       )
@@ -1078,7 +1294,7 @@ export function validateFlow(
           seen.add(key);
           const n = g.nodes[i]!;
           const own = entries.find((x) => x.sc === g.sc && x.n === n);
-          if (!nodeSupportsChannel(n.type, r.channel)) {
+          if (!flowNodeSupportsChannel(n, r.channel)) {
             const target = at ?? own;
             const rk = `${r.channel}\u0000${target?.qid ?? ""}`;
             if (target && !reported.has(rk)) {
@@ -1090,6 +1306,20 @@ export function validateFlow(
                   : `A "${n.type}" node does not run on ${r.channel}`,
                 at ? at.path : (own?.path ?? ""),
                 target.qid,
+              );
+            }
+          }
+          const lim = FLOW_CHANNEL_LIMITS[r.channel];
+          if (own && lim && flowNodeSupportsChannel(n, r.channel)) {
+            for (const li of msgLimitIssues(n, lim)) {
+              const lk = `limit\u0000${own.qid}\u0000${li.suffix}\u0000${li.message}`;
+              if (reported.has(lk)) continue;
+              reported.add(lk);
+              err(
+                "FLOW_SCHEMA",
+                `${li.message} on ${r.channel}`,
+                `${own.path}${li.suffix}`,
+                own.qid,
               );
             }
           }
@@ -1250,7 +1480,15 @@ export function validateFlow(
         );
       }
     }
-    if (e.n.type === "msg_listen" && e.n.timeout !== undefined) {
+    for (const si of msgShapeIssues(e.n)) {
+      err("FLOW_SCHEMA", si.message, `${e.path}${si.suffix}`, e.qid);
+    }
+    if (
+      (e.n.type === "msg_listen" ||
+        e.n.type === "msg_buttons" ||
+        e.n.type === "msg_list") &&
+      e.n.timeout !== undefined
+    ) {
       const ms = isoDurationMs(e.n.timeout);
       if (ms === null || ms <= 0 || ms > FLOW_MSG_LISTEN_MAX_MS) {
         err(

@@ -26,6 +26,11 @@ export const FLOW_ENGINE_ERROR_CODES: ReadonlySet<string> = new Set([
   "FLOW_LANGUAGE_INVALID",
   "FLOW_NODE_UNSUPPORTED_ON_CHANNEL",
   "MSG_SEND_FAILED",
+  // From the messaging runtime (`MessagingError`): fixed codes, no customer text.
+  "MSG_INVALID_MESSAGE",
+  "MSG_UNSUPPORTED_ON_CHANNEL",
+  "MSG_SESSION_ENDED",
+  "MSG_SEND_TIMEOUT",
   "LANGUAGE_SWITCH_FAILED",
   "ROUTE_TIMEOUT",
   "ROUTE_ERROR",

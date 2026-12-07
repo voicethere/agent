@@ -4,6 +4,9 @@ const ALL: readonly FlowChannel[] = ["voice", "chat", "whatsapp", "telegram"];
 const VOICE_CHAT: readonly FlowChannel[] = ["voice", "chat"];
 const MESSAGING: readonly FlowChannel[] = ["chat", "whatsapp", "telegram"];
 const TELEGRAM_ONLY: readonly FlowChannel[] = ["telegram"];
+/** Messaging channels that are not the in-app chat (voice notes, buttons, media). */
+const WA_TG: readonly FlowChannel[] = ["whatsapp", "telegram"];
+const WA_ONLY: readonly FlowChannel[] = ["whatsapp"];
 
 /** True for a channel that exchanges text messages: WhatsApp or Telegram. */
 export function isMessagingChannel(channel: FlowChannel): boolean {
@@ -39,6 +42,16 @@ export const FLOW_NODE_CHANNEL_SUPPORT: Record<
   msg_send_text: MESSAGING,
   msg_listen: MESSAGING,
   tg_call_button: TELEGRAM_ONLY,
+  // msg_reply runs on every messaging channel; its `voice` mode is narrowed by
+  // `flowNodeSupportsChannel`.
+  msg_reply: MESSAGING,
+  msg_send_voice: WA_TG,
+  msg_buttons: WA_TG,
+  // Telegram has no list messages (use msg_buttons).
+  msg_list: WA_ONLY,
+  msg_media: WA_TG,
+  // Templates exist on WhatsApp only.
+  wa_template: WA_ONLY,
 };
 
 /** True when a node of `type` runs on `channel`. */
@@ -48,6 +61,86 @@ export function nodeSupportsChannel(
 ): boolean {
   return FLOW_NODE_CHANNEL_SUPPORT[type].includes(channel);
 }
+
+/** True when `mode` is a literal reply mode (no `{{template}}`). */
+export function isLiteralReplyMode(mode: string): boolean {
+  return !mode.includes("{{");
+}
+
+/**
+ * Like {@link nodeSupportsChannel}, but also narrows by the node's own fields:
+ * a `msg_reply` whose literal mode is `voice` does not run on chat (a templated
+ * mode is checked when it resolves, at runtime).
+ */
+export function flowNodeSupportsChannel(
+  node: { type: FlowNodeType; mode?: unknown },
+  channel: FlowChannel,
+): boolean {
+  if (!nodeSupportsChannel(node.type, channel)) return false;
+  if (
+    node.type === "msg_reply" &&
+    channel === "chat" &&
+    typeof node.mode === "string" &&
+    isLiteralReplyMode(node.mode) &&
+    node.mode.trim().toLowerCase() === "voice"
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Message limits per messaging channel, used by the validator. Mirrors
+ * `CHANNEL_LIMITS` in `src/messaging.ts` (core cannot import it; a test keeps
+ * the two equal). `buttonIdUnit` is how the button id length is counted.
+ */
+export interface FlowChannelLimits {
+  maxButtons: number;
+  buttonTitle: number;
+  buttonId: number;
+  buttonIdUnit: "characters" | "bytes";
+  buttonBody: number;
+  listBody: number;
+  listButtonText: number;
+  listRows: number;
+  listRowTitle: number;
+  listRowId: number;
+  listRowDescription: number;
+  listSectionTitle: number;
+}
+
+export const FLOW_CHANNEL_LIMITS: Partial<
+  Record<FlowChannel, FlowChannelLimits>
+> = {
+  whatsapp: {
+    maxButtons: 3,
+    buttonTitle: 20,
+    buttonId: 256,
+    buttonIdUnit: "characters",
+    buttonBody: 1024,
+    listBody: 4096,
+    listButtonText: 20,
+    listRows: 10,
+    listRowTitle: 24,
+    listRowId: 200,
+    listRowDescription: 72,
+    listSectionTitle: 24,
+  },
+  telegram: {
+    maxButtons: 8,
+    buttonTitle: 64,
+    buttonId: 64,
+    buttonIdUnit: "bytes",
+    buttonBody: 4096,
+    listBody: 0,
+    listButtonText: 0,
+    listRows: 0,
+    listRowTitle: 0,
+    listRowId: 0,
+    listRowDescription: 0,
+    listSectionTitle: 0,
+  },
+};
 
 /** Milliseconds of an ISO 8601 duration (`P[nD][T[nH][nM][nS]]`), or null. */
 export function isoDurationMs(s: string): number | null {

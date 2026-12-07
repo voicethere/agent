@@ -163,6 +163,84 @@ export const FLOW_NODE_SCHEMAS: Record<string, JsonSchema> = {
     next: TARGET,
     onNoInput: TARGET,
   }),
+  msg_send_voice: node("msg_send_voice", ["text", "next"], {
+    text: TEXT,
+    voice: STR,
+    next: TARGET,
+    onError: TARGET,
+  }),
+  msg_reply: node("msg_reply", ["text", "mode", "next"], {
+    text: TEXT,
+    // match | text | voice, or a {{template}} that resolves to one of them.
+    mode: STR,
+    next: TARGET,
+    onError: TARGET,
+  }),
+  msg_buttons: node("msg_buttons", ["body", "buttons", "onOther"], {
+    body: TEXT,
+    buttons: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { id: STR, title: STR, next: TARGET },
+        required: ["id", "title", "next"],
+        additionalProperties: false,
+      },
+    },
+    onOther: TARGET,
+    timeout: STR,
+    onNoInput: TARGET,
+    onError: TARGET,
+  }),
+  msg_list: node("msg_list", ["body", "buttonText", "sections", "onOther"], {
+    body: TEXT,
+    buttonText: STR,
+    sections: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          title: STR,
+          rows: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                id: STR,
+                title: STR,
+                description: STR,
+                next: TARGET,
+              },
+              required: ["id", "title", "next"],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ["rows"],
+        additionalProperties: false,
+      },
+    },
+    onOther: TARGET,
+    timeout: STR,
+    onNoInput: TARGET,
+    onError: TARGET,
+  }),
+  msg_media: node("msg_media", ["url", "mediaType", "next"], {
+    url: STR,
+    mediaType: { enum: ["image", "document"] },
+    caption: TEXT,
+    next: TARGET,
+    onError: TARGET,
+  }),
+  wa_template: node("wa_template", ["name", "language", "next"], {
+    name: STR,
+    language: STR,
+    parameters: {
+      oneOf: [STR_ARRAY, STR_MAP],
+    },
+    next: TARGET,
+    onError: TARGET,
+  }),
   speak: node("speak", ["text", "next"], {
     text: TEXT,
     translations: TRANSLATIONS,

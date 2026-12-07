@@ -32,6 +32,9 @@ const fail = (error: string): ToolNamesResult => ({
   error: error.slice(0, 200),
 });
 
+const BUILD_TIMEOUT_MESSAGE = "Building the agent entry timed out.";
+const RUN_TIMEOUT_MESSAGE = "Running the agent entry timed out.";
+
 class TimeoutError extends Error {}
 
 function wrapperSource(entryAbs: string): string {
@@ -104,7 +107,7 @@ function runChild(
       onStderr: () => {},
     });
     const timer = setTimeout(() => {
-      finish(fail("Loading the tool names timed out."));
+      finish(fail(RUN_TIMEOUT_MESSAGE));
       child.kill("SIGKILL");
     }, timeoutMs);
     child.onMessage((m) => {
@@ -136,36 +139,60 @@ export async function loadCustomToolNames(
   ctx: McpContext,
   opts: LoadToolNamesOptions,
 ): Promise<ToolNamesResult> {
+  const start = Date.now();
   const timeoutMs = opts.timeoutMs ?? TOOL_NAMES_LOAD_TIMEOUT_MS;
   const buildDir = join(ctx.root, ".voicethere", "build");
   const id = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const wrapperPath = join(buildDir, `tool-names-${id}.mjs`);
   const bundlePath = join(buildDir, `tool-names-${id}.bundle.mjs`);
-  const deadline = Date.now() + timeoutMs;
+  const deadline = start + timeoutMs;
+  let build: Promise<unknown> | undefined;
+  let buildSettled = false;
+  const failed = (phase: string, message: string): ToolNamesResult => {
+    // Our own message only: never child output or environment.
+    ctx.log(`[mcp] tool names: ${phase} failed waitedMs=${Date.now() - start}`);
+    return fail(message);
+  };
   try {
     mkdirSync(buildDir, { recursive: true });
     writeFileSync(wrapperPath, wrapperSource(join(ctx.root, opts.entryPath)));
+    build = buildAgentBundle({
+      entry: wrapperPath,
+      outfile: bundlePath,
+      cwd: ctx.root,
+    });
+    void build.then(
+      () => {
+        buildSettled = true;
+      },
+      () => {
+        buildSettled = true;
+      },
+    );
     try {
-      await withTimeout(
-        buildAgentBundle({
-          entry: wrapperPath,
-          outfile: bundlePath,
-          cwd: ctx.root,
-        }),
-        timeoutMs,
-      );
+      await withTimeout(build, timeoutMs);
     } catch (err) {
-      return fail(
-        err instanceof TimeoutError
-          ? "Loading the tool names timed out."
-          : "The agent entry did not build.",
-      );
+      return err instanceof TimeoutError
+        ? failed("build", BUILD_TIMEOUT_MESSAGE)
+        : failed("build", "The agent entry did not build.");
     }
-    return await runChild(bundlePath, Math.max(1, deadline - Date.now()));
+    const result = await runChild(
+      bundlePath,
+      Math.max(1, deadline - Date.now()),
+    );
+    if (!result.complete) {
+      failed("run", result.error ?? "The agent entry failed to load.");
+    }
+    return result;
   } catch {
-    return fail("Loading the tool names failed.");
+    return failed("load", "Loading the tool names failed.");
   } finally {
-    rmSync(wrapperPath, { force: true });
-    rmSync(bundlePath, { force: true });
+    const cleanup = (): void => {
+      rmSync(wrapperPath, { force: true });
+      rmSync(bundlePath, { force: true });
+    };
+    // esbuild may still be writing after a timeout: clean up once it settles.
+    if (build === undefined || buildSettled) cleanup();
+    else void build.then(cleanup, cleanup);
   }
 }

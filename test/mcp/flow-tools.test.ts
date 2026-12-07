@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import {
   cpSync,
   mkdirSync,
+  readdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -16,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { McpContext } from "../../src/mcp/context.js";
 import { createVoiceThereMcpServer } from "../../src/mcp/server.js";
 import { liveFlowSimCount, stopAllFlowSims } from "../../src/mcp/tools/flow.js";
+import { loadCustomToolNames } from "../../src/mcp/load-tool-names.js";
 import { createWorkspace } from "../../src/mcp/workspace.js";
 
 const realHttpCalls = vi.hoisted(() => ({ count: 0 }));
@@ -34,11 +36,27 @@ vi.mock("../../src/flow/testing/node.js", async (importOriginal) => {
   };
 });
 
+const bundleCalls = vi.hoisted(() => ({ count: 0 }));
+vi.mock("../../src/build-bundle.js", async (importOriginal) => {
+  const original =
+    await importOriginal<typeof import("../../src/build-bundle.js")>();
+  return {
+    ...original,
+    buildAgentBundle: (
+      ...args: Parameters<typeof original.buildAgentBundle>
+    ) => {
+      bundleCalls.count++;
+      return original.buildAgentBundle(...args);
+    },
+  };
+});
+
 const TEMPLATES = join(__dirname, "../../templates");
 
 let root: string;
 let client: Client;
 let secrets: string[];
+let logs: string[];
 
 async function connect(
   dir: string,
@@ -49,7 +67,9 @@ async function connect(
     root: workspace.root,
     workspace,
     transport: "stdio",
-    log: () => {},
+    log: (m: string) => {
+      logs.push(m);
+    },
     secretNames: () => secrets,
     ...(toolNamesTimeoutMs === undefined ? {} : { toolNamesTimeoutMs }),
   };
@@ -97,6 +117,8 @@ beforeEach(() => {
   realHttpCalls.count = 0;
   root = mkdtempSync(join(tmpdir(), "vt-flow-"));
   secrets = [];
+  logs = [];
+  bundleCalls.count = 0;
 });
 afterEach(async () => {
   stopAllFlowSims();
@@ -339,6 +361,110 @@ describe("flow tools", () => {
     await connect(root);
     const { out } = await call("tools_list_custom");
     expect(out).toEqual({ names: ["alpha", "zeta"], complete: true });
+  });
+
+  const buildDirFiles = (): string[] => {
+    try {
+      return readdirSync(join(root, ".voicethere", "build")).filter((f) =>
+        f.startsWith("tool-names-"),
+      );
+    } catch {
+      return [];
+    }
+  };
+
+  it("a build timeout leaves no file in .voicethere/build", async () => {
+    useTemplate("airline-support");
+    await connect(root, 5);
+    const { out } = await call("tools_list_custom");
+    expect(out).toMatchObject({ names: [], complete: false });
+    const until = Date.now() + 5000;
+    while (buildDirFiles().length > 0 && Date.now() < until) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    expect(buildDirFiles()).toEqual([]);
+  });
+
+  it("a successful load leaves no file in .voicethere/build", async () => {
+    useTemplate("airline-support");
+    await connect(root);
+    const { out } = await call("tools_list_custom");
+    expect(out.complete).toBe(true);
+    expect(buildDirFiles()).toEqual([]);
+  });
+
+  it("a timeout in the child names the run phase", async () => {
+    useTemplate("airline-support");
+    writeFileSync(join(root, "tools.ts"), "for (;;) {}\n");
+    await connect(root, 4000);
+    await call("tools_list_custom");
+    expect(
+      logs.some((l) => /^\[mcp\] tool names: run failed waitedMs=\d+$/.test(l)),
+    ).toBe(true);
+    // The run phase is reached only when the build fit in the bound.
+    const direct = await loadCustomToolNames(
+      {
+        root,
+        workspace: createWorkspace(root),
+        transport: "stdio",
+        log: () => {},
+      },
+      { entryPath: "agent.ts", timeoutMs: 4000 },
+    );
+    expect(direct.error).toBe("Running the agent entry timed out.");
+  }, 30_000);
+
+  it("a build timeout names the build phase", async () => {
+    useTemplate("airline-support");
+    const result = await loadCustomToolNames(
+      {
+        root,
+        workspace: createWorkspace(root),
+        transport: "stdio",
+        log: () => {},
+      },
+      { entryPath: "agent.ts", timeoutMs: 5 },
+    );
+    expect(result.error).toBe("Building the agent entry timed out.");
+  });
+
+  it("a tool without a string name makes the load incomplete", async () => {
+    useTemplate("airline-support");
+    writeFileSync(
+      join(root, "tools.ts"),
+      'export const tools = [{ description: "d", inputSchema: {}, handler: async () => "" }];\n',
+    );
+    await connect(root);
+    const { out } = await call("tools_list_custom");
+    expect(out).toEqual({ names: [], complete: false });
+  });
+
+  it("more than 500 tools makes the load incomplete", async () => {
+    useTemplate("airline-support");
+    writeFileSync(
+      join(root, "tools.ts"),
+      `export const tools = Array.from({ length: 501 }, (_, i) => (${TOOL_SRC("`t${i}`")}));\n`,
+    );
+    await connect(root);
+    const { out } = await call("tools_list_custom");
+    expect(out).toEqual({ names: [], complete: false });
+  });
+
+  it("a second validate at the same revision reuses the loaded names", async () => {
+    useTemplate("airline-support");
+    await connect(root);
+    const { out: loaded } = await call("flow_load");
+    expect(loaded.customToolsComplete).toBe(true);
+    expect(bundleCalls.count).toBe(1);
+    await call("flow_validate", { doc: loaded.doc });
+    await call("flow_validate", { doc: loaded.doc });
+    expect(bundleCalls.count).toBe(1);
+    writeFileSync(
+      join(root, "tools.ts"),
+      `${readFileSync(join(root, "tools.ts"), "utf8")}\n// edit\n`,
+    );
+    await call("flow_validate", { doc: loaded.doc });
+    expect(bundleCalls.count).toBe(2);
   });
 
   it("a timeout is incomplete and leaves no child running", async () => {

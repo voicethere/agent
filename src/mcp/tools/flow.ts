@@ -109,18 +109,29 @@ function readJson(ctx: McpContext, path: string): ReadJson {
   }
 }
 
+// Latest complete load per root, keyed by workspace revision. Failures are never cached.
+const toolNamesCache = new Map<
+  string,
+  { key: string; result: ToolNamesResult }
+>();
+
 /** Loads the tool names from the project's own entry. Incomplete when there is no flow project. */
 async function scanProject(ctx: McpContext): Promise<ToolNamesResult> {
   const located = locate(ctx);
   if (!located) {
     return { names: [], complete: false, error: "No flow project." };
   }
-  return loadCustomToolNames(ctx, {
+  const key = `${ctx.root}:${ctx.workspace.revision()}`;
+  const cached = toolNamesCache.get(ctx.root);
+  if (cached?.key === key) return cached.result;
+  const result = await loadCustomToolNames(ctx, {
     entryPath: located.entryPath,
     ...(ctx.toolNamesTimeoutMs === undefined
       ? {}
       : { timeoutMs: ctx.toolNamesTimeoutMs }),
   });
+  if (result.complete) toolNamesCache.set(ctx.root, { key, result });
+  return result;
 }
 
 function hasMcpSource(doc: unknown): boolean {

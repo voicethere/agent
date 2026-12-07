@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { ChildProcess, execFileSync } from "node:child_process";
 import {
   cpSync,
   utimesSync,
@@ -12,9 +12,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { McpContext } from "../../src/mcp/context.js";
 import {
+  TERM_AFTER_MS,
   liveAgentHostCount,
   stopAllAgentHosts,
 } from "../../src/mcp/host/agent-host.js";
@@ -171,6 +172,48 @@ describe("agent host chat", () => {
       (e: any) => e.type === "agent_error",
     );
     expect(failure.text).toContain("AGENT_OPENROUTER_API_KEY");
+  });
+
+  it("a stopped agent exits by itself: no SIGTERM, and the stop reason stays", async () => {
+    useFixture("echo-chat");
+    await connect(root);
+    await call("chat_start");
+    const kill = vi.spyOn(ChildProcess.prototype, "kill");
+    try {
+      const stopped = await call("chat_stop");
+      expect(stopped.out.stopped).toBe(true);
+      expect(kill).not.toHaveBeenCalled();
+    } finally {
+      kill.mockRestore();
+    }
+    const events = await call("chat_events");
+    expect(events.out.events.filter((e: any) => e.type === "end")).toEqual([
+      expect.objectContaining({ type: "end", reason: "user_stop" }),
+    ]);
+  });
+
+  it("a child that hangs in onSessionEnd gets SIGTERM after TERM_AFTER_MS", async () => {
+    useFixture("hang-end");
+    await connect(root);
+    await call("chat_start");
+    const kill = vi.spyOn(ChildProcess.prototype, "kill");
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      const stopping = stopAllAgentHosts("user_stop");
+      await vi.advanceTimersByTimeAsync(TERM_AFTER_MS - 1);
+      expect(kill).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(kill).toHaveBeenCalledWith("SIGTERM");
+      await stopping;
+    } finally {
+      vi.useRealTimers();
+      kill.mockRestore();
+    }
+    const events = await call("chat_events");
+    expect(events.out.events.at(-1)).toMatchObject({
+      type: "end",
+      reason: "user_stop",
+    });
   });
 
   it("ends with agent_crash when the agent exits", async () => {

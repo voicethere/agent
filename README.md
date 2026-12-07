@@ -64,8 +64,7 @@ That is the package-local `@voicethere/agent` CLI artifact (not `@voicethere/cli
 import { readBundleToolNames } from "@voicethere/agent/build";
 
 const res = await readBundleToolNames("./dist/agent.js", { timeoutMs: 30_000 });
-if (res.names)
-  console.log(res.names); // ["lookup_order", ...]
+if (res.names) console.log(res.names); // ["lookup_order", ...]
 else console.warn(res.reason); // "timeout" | "load_failed" | "no_tools"
 ```
 
@@ -719,16 +718,7 @@ A `decision` node picks one of several exits. Branches are checked in order and 
     {
       "id": "refund",
       "label": "Refund request",
-      "rules": {
-        "all": [
-          {
-            "var": "last.transcript",
-            "op": "matches",
-            "value": "refund|money back",
-            "flags": "i"
-          }
-        ]
-      },
+      "rules": { "all": [{ "var": "last.transcript", "op": "matches", "value": "refund|money back", "flags": "i" }] },
       "next": "refundFlow"
     },
     {
@@ -748,12 +738,7 @@ In the trace and the `flow_step` log, the exit of a decision node reports the br
 A rule with `"op": "matches"` tests a string variable against a regular expression in `value`. The pattern is compiled with the `u` flag, is limited to 500 characters, and `flags` may be `"i"` for case-insensitive matching. A non-string variable never matches. A pattern that does not compile is reported by validation as `FLOW_INVALID_REGEX`.
 
 ```json
-{
-  "var": "last.transcript",
-  "op": "matches",
-  "value": "^(yes|yeah)\\b",
-  "flags": "i"
-}
+{ "var": "last.transcript", "op": "matches", "value": "^(yes|yeah)\\b", "flags": "i" }
 ```
 
 #### Tool node
@@ -766,11 +751,7 @@ A `tool` node calls one of your own tools, the ones you define with `defineTool`
   "type": "tool",
   "tool": "refund_eligibility",
   "args": { "ref": "{{ref}}" },
-  "map": {
-    "found": "/found",
-    "eligible": "/eligible",
-    "amountEur": "/amountEur"
-  },
+  "map": { "found": "/found", "eligible": "/eligible", "amountEur": "/amountEur" },
   "next": "found",
   "onError": "unavailable"
 }
@@ -788,13 +769,7 @@ A `tool` node calls one of your own tools, the ones you define with `defineTool`
 Set `onError` at the top level of the flow to the id of a node that handles failures. Any `route`, `http`, `mcp`, `tool` or `llm` node without its own `onError` continues there when it fails. A node's own `onError` takes precedence. If a node has an error path and neither it nor the flow sets a target, validation reports `FLOW_MISSING_ERROR_TARGET`.
 
 ```json
-{
-  "version": 1,
-  "start": "greet",
-  "onError": "sorry",
-  "models": {},
-  "nodes": []
-}
+{ "version": 1, "start": "greet", "onError": "sorry", "models": {}, "nodes": [] }
 ```
 
 #### Sub-flows
@@ -881,19 +856,9 @@ A main flow that asks for an order number, looks the order up in an isolated sub
   },
   "errorSubflow": "apology",
   "nodes": [
-    {
-      "id": "greet",
-      "type": "speak",
-      "text": "Hi, which order should I look up?",
-      "next": "ask"
-    },
+    { "id": "greet", "type": "speak", "text": "Hi, which order should I look up?", "next": "ask" },
     { "id": "ask", "type": "listen", "next": "setOrder", "onNoInput": "greet" },
-    {
-      "id": "setOrder",
-      "type": "set",
-      "assign": { "orderId": "{{last.transcript}}" },
-      "next": "lookup"
-    },
+    { "id": "setOrder", "type": "set", "assign": { "orderId": "{{last.transcript}}" }, "next": "lookup" },
     {
       "id": "lookup",
       "type": "subflow",
@@ -902,12 +867,7 @@ A main flow that asks for an order number, looks the order up in an isolated sub
       "outputs": { "status": "state" },
       "next": "tell"
     },
-    {
-      "id": "tell",
-      "type": "speak",
-      "text": "Your order is {{status}}.",
-      "next": "bye"
-    },
+    { "id": "tell", "type": "speak", "text": "Your order is {{status}}.", "next": "bye" },
     { "id": "bye", "type": "end", "reason": "done" }
   ],
   "subflows": {
@@ -934,12 +894,7 @@ A main flow that asks for an order number, looks the order up in an isolated sub
       "shareVariables": true,
       "start": "sorry",
       "nodes": [
-        {
-          "id": "sorry",
-          "type": "speak",
-          "text": "Sorry, something went wrong on my side.",
-          "next": "stop"
-        },
+        { "id": "sorry", "type": "speak", "text": "Sorry, something went wrong on my side.", "next": "stop" },
         { "id": "stop", "type": "end", "reason": "flow_error_apology" }
       ]
     }
@@ -1253,14 +1208,14 @@ The server listens on `127.0.0.1` only (port 4870; `--port 0` picks a free one).
 
 ### Tools
 
-| Area      | Tools                                                                                                                                                         |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Project   | `project_info`, `project_list_files`, `project_read_file`, `project_write_file`, `project_delete_file`, `project_export_workspace`, `project_apply_workspace` |
-| Flow      | `flow_load`, `flow_validate`, `flow_save`, `flow_run_tests`, `flow_sim_start`, `flow_sim_say`, `flow_sim_silence`, `flow_sim_stop`, `tools_list_custom`       |
-| Text chat | `chat_start`, `chat_send`, `chat_events`, `chat_stop`                                                                                                         |
-| Settings  | `settings_get`, `settings_update`, `secrets_list`, `secrets_set`, `secrets_delete`                                                                            |
-| Models    | `models_list`, `models_download`, `models_download_status`                                                                                                    |
-| Voice     | `voice_config_get`, `voice_session_start`, `voice_session_stop`                                                                                               |
+| Area | Tools |
+| ---- | ----- |
+| Project | `project_info`, `project_list_files`, `project_read_file`, `project_write_file`, `project_delete_file`, `project_export_workspace`, `project_apply_workspace` |
+| Flow | `flow_load`, `flow_validate`, `flow_save`, `flow_run_tests`, `flow_sim_start`, `flow_sim_say`, `flow_sim_silence`, `flow_sim_stop`, `tools_list_custom` |
+| Text chat | `chat_start`, `chat_send`, `chat_events`, `chat_stop` |
+| Settings | `settings_get`, `settings_update`, `secrets_list`, `secrets_set`, `secrets_delete` |
+| Models | `models_list`, `models_download`, `models_download_status` |
+| Voice | `voice_config_get`, `voice_session_start`, `voice_session_stop` |
 
 File, flow and settings writes take an `expectedRevision`; a stale one fails with `CONFLICT`, so two editors cannot overwrite each other. Errors come back as `{ "code", "message" }` with codes such as `PATH_DENIED`, `INVALID`, `NOT_FOUND` and `BUILD_FAILED`.
 

@@ -12,6 +12,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 - `messaging.sendCallButton(sessionId, { text, label })` and the flow node `tg_call_button { text, buttonLabel, next }` send a message with a button that opens the call page. Both are Telegram-only.
 - The built-in flow variable `session.via` (empty unless the session says how it started, for example `telegram_miniapp`).
 
+## [0.46.3] - 2026-12-08
+
+### Fixed
+
+- Hanging up a local voice call (`voice_session_stop`, or the dashboard Hang up) no longer waits about 2 seconds for the agent process. The agent child closes its IPC channel once `session_end` is handled and exits on its own; the local MCP host sets `VOICETHERE_EXIT_AFTER_SESSION_END=1` for it. The SIGTERM after 2 seconds stays as a backstop for an agent that hangs in `onSessionEnd`. A child started without that variable (the cloud runner) behaves as before.
+
 ## [0.46.2] - 2026-12-08
 
 ### Fixed

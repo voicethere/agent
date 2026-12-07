@@ -110,8 +110,6 @@ export interface SessionStartMessage {
    * Telegram Mini App). Absent for every other session.
    */
   via?: "telegram_miniapp";
-  /** Conversation the call belongs to. Absent for every other session. */
-  conversationId?: string;
   /**
    * Allowlisted environment variables copied from the runner process.
    * Keys are a subset of {@link ALLOWED_CHILD_ENV_KEYS}.

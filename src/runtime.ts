@@ -106,8 +106,6 @@ export interface SessionContext {
   env: Record<string, string>;
   /** How the session was started, e.g. `"telegram_miniapp"`. Absent otherwise. */
   via?: string;
-  /** Conversation the call belongs to, when the runner sends one. */
-  conversationId?: string;
   /**
    * The end user of the session. Set when the project identifies users; `verified`
    * is true only when the platform verified the user. Updated by `onUserIdentified`.
@@ -2120,9 +2118,6 @@ async function handleParentMessage(
         sessionId: message.sessionId,
         env: message.env,
         ...(message.via !== undefined ? { via: message.via } : {}),
-        ...(message.conversationId !== undefined
-          ? { conversationId: message.conversationId }
-          : {}),
         ...(startUser ? { user: startUser } : {}),
         recordingAvailable: message.recordingAvailable ?? false,
         conversationHistoryAvailable:
@@ -2308,10 +2303,7 @@ async function handleParentMessage(
       });
       // Opt-in by the local MCP host, which runs one session per child. A cloud
       // runner reuses the child across sessions, so it never sets this.
-      if (
-        process.env[EXIT_AFTER_SESSION_END_ENV] === "1" &&
-        process.connected
-      ) {
+      if (process.env[EXIT_AFTER_SESSION_END_ENV] === "1" && process.connected) {
         process.disconnect();
       }
       break;

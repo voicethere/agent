@@ -200,7 +200,7 @@ describe("defineAgent", () => {
     }
   });
 
-  it("passes via and conversationId to onSessionStart only when sent", async () => {
+  it("passes via to onSessionStart only when sent", async () => {
     const onSessionStart = vi.fn();
     capture = installProcessMessageCapture();
     defineAgent({ onSessionStart });
@@ -211,7 +211,7 @@ describe("defineAgent", () => {
       env: { SESSION_ID: "peer-via" },
       via: "telegram_miniapp",
       conversationId: "conv-1",
-    });
+    } as never);
     capture.emit({
       type: "session_start",
       sessionId: "peer-plain",
@@ -223,10 +223,8 @@ describe("defineAgent", () => {
       onSessionStart.mock.calls
         .map((c) => c[0])
         .find((c) => c.sessionId === id);
-    expect(byId("peer-via")).toMatchObject({
-      via: "telegram_miniapp",
-      conversationId: "conv-1",
-    });
+    expect(byId("peer-via")).toMatchObject({ via: "telegram_miniapp" });
+    expect(byId("peer-via")).not.toHaveProperty("conversationId");
     expect(byId("peer-plain")).not.toHaveProperty("via");
     expect(byId("peer-plain")).not.toHaveProperty("conversationId");
   });

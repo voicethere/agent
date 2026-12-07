@@ -8,7 +8,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ### Added
 
-- `ctx.via` (code agents) and the flow variable `session.via` are filled for calls started from the Telegram Mini App (`telegram_miniapp`). `SessionContext.conversationId` carries the conversation of such a call.
+- `ctx.via` (code agents) and the flow variable `session.via` are filled for calls started from the Telegram Mini App (`telegram_miniapp`).
 
 ## [0.47.0] - 2026-12-08
 

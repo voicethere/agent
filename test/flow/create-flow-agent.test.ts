@@ -580,7 +580,7 @@ describe("createFlowAgent", () => {
     }
 
     it("a voice start with via fills session.via", async () => {
-      bootVia({ via: "telegram_miniapp", conversationId: "c1" });
+      bootVia({ via: "telegram_miniapp" });
       await vi.waitFor(() => expect(sent("speak")).toHaveLength(1));
       expect(sent("speak")[0]!.text).toBe("via=[telegram_miniapp]");
     });

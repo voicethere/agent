@@ -109,8 +109,12 @@ export interface SessionStartMessage {
   type: "session_start";
   /** Browser/signaling peer id for this conversation leg. */
   sessionId: string;
-  /** Set on a peerless messaging session (no voice, no data channel). */
-  channel?: "whatsapp" | "telegram";
+  /**
+   * `whatsapp` or `telegram` on a peerless messaging session (no voice, no data
+   * channel); `webrtc` or `sip` on a voice session. Absent on older runners:
+   * treat as `webrtc`.
+   */
+  channel?: "whatsapp" | "telegram" | SessionChannel;
   /**
    * How a voice/webrtc session was started (for example a call opened from the
    * Telegram Mini App). Absent for every other session.
@@ -141,8 +145,6 @@ export interface SessionStartMessage {
    * runners and for sessions without an end user.
    */
   endUser?: EndUserInfo;
-  /** Session channel. Absent on older runners: treat as `webrtc`. */
-  channel?: SessionChannel;
   /** SIP call metadata; present when `channel` is `sip`. */
   call?: CallInfo;
   /** The joining participant. Absent on older runners. */

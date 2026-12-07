@@ -26,6 +26,8 @@ export const FLOW_NODE_CHANNEL_SUPPORT: Record<
   speak: VOICE_CHAT,
   listen: VOICE_CHAT,
   wait: ALL,
+  recording: VOICE_CHAT,
+  send_dtmf: VOICE_CHAT,
   route: ALL,
   condition: ALL,
   decision: ALL,

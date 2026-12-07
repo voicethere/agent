@@ -2191,7 +2191,7 @@ async function handleParentMessage(
   switch (message.type) {
     case "session_start":
       endedSessionIds.delete(message.sessionId);
-      if (message.channel !== undefined) {
+      if (message.channel === "whatsapp" || message.channel === "telegram") {
         messagingChannelBySessionId.set(message.sessionId, message.channel);
       }
       peerEnvBySessionId.set(message.sessionId, message.env);
@@ -2496,7 +2496,10 @@ async function handleParentMessage(
       });
       // Opt-in by the local MCP host, which runs one session per child. A cloud
       // runner reuses the child across sessions, so it never sets this.
-      if (process.env[EXIT_AFTER_SESSION_END_ENV] === "1" && process.connected) {
+      if (
+        process.env[EXIT_AFTER_SESSION_END_ENV] === "1" &&
+        process.connected
+      ) {
         process.disconnect();
       }
       break;

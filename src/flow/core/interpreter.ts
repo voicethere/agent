@@ -718,7 +718,7 @@ export class FlowSession {
           this.markSource("speech", changed);
         target = node.next;
       }
-    } else if (how === "dtmf") {
+    } else if (how === "dtmf" && node.type === "listen") {
       this.cancelChatSpeech();
       this.markSource("dtmf", changed, digits ?? "");
       target = node.next;

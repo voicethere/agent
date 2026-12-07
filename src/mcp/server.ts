@@ -42,11 +42,8 @@ export function createVoiceThereMcpServer(base: McpContext): McpServer {
   registerProjectTools(server, ctx);
   registerFlowTools(server, ctx);
   registerSettingsTools(server, ctx, store);
-<<<<<<< HEAD
   registerAgentChatTools(server, ctx, store);
-=======
   registerModelTools(server, ctx);
->>>>>>> origin/main
   return server;
 }
 

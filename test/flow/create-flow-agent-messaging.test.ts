@@ -178,6 +178,68 @@ describe("flow agent on a messaging channel", () => {
     expect(done.error).toBeUndefined();
   });
 
+  it("a button tap without text answers msg_buttons and routes by its id", async () => {
+    boot({
+      version: 2,
+      start: "hello",
+      models: { default: model },
+      nodes: [
+        { id: "hello", type: "speak", text: "Hi on the phone", next: "bye" },
+        { id: "wa", type: "channel_entry", channel: "whatsapp", next: "first" },
+        { id: "first", type: "msg_listen", next: "ask" },
+        {
+          id: "ask",
+          type: "msg_buttons",
+          body: "Order?",
+          buttons: [
+            { id: "yes", title: "Yes", next: "yes" },
+            { id: "no", title: "No", next: "no" },
+          ],
+          onOther: "other",
+          onError: "bye",
+        },
+        { id: "yes", type: "end", reason: "yes", text: "Ordered" },
+        { id: "no", type: "end", reason: "no", text: "Cancelled" },
+        { id: "other", type: "end", reason: "other", text: "Other" },
+        { id: "bye", type: "end", reason: "done" },
+      ],
+    });
+    capture.emit(inbound({ text: "hi" }));
+    await vi.waitFor(() => expect(sentOf("messaging_send")).toHaveLength(1));
+    const req = sentOf("messaging_send")[0]!;
+    expect(req).toMatchObject({
+      kind: "interactive_buttons",
+      payload: {
+        body: "Order?",
+        buttons: [
+          { id: "yes", title: "Yes" },
+          { id: "no", title: "No" },
+        ],
+      },
+    });
+    capture.emit({
+      type: "messaging_send_result",
+      sessionId: "s1",
+      requestId: req.requestId,
+      ok: true,
+      messageId: "w-1",
+      status: "sent",
+    });
+    const first = await turnDone(1);
+    expect(first.flowState).toMatchObject({ v: 1, nodeId: "ask" });
+
+    capture.emit(
+      inbound({
+        messageId: "m2",
+        kind: "interactive",
+        text: undefined,
+        interactiveReplyId: "no",
+      }),
+    );
+    await turnDone(2);
+    expect(sentTexts).toEqual(["Cancelled"]);
+  });
+
   it("runs the WhatsApp entry, waits at msg_listen and returns the snapshot", async () => {
     boot(waFlow());
     capture.emit(inbound({ text: "pizza" }));

@@ -1,0 +1,121 @@
+{
+  "_comment": "test-only, never deployed. Keys below exist only to make these vectors. Same bytes in platform src/lib/local-pairing/grant-vectors.json and agent test/mcp/fixtures/pairing-grant-vectors.json.",
+  "audience": "voicethere-local-mcp",
+  "typ": "vt-local-pairing+jwt",
+  "public_jwks": [
+    {
+      "crv": "Ed25519",
+      "x": "KgkaPT-gLYEYzGqQF4qXS5rdYCBpHWL5Ma9jLZwW6Mo",
+      "kty": "OKP",
+      "kid": "test-k1",
+      "alg": "EdDSA",
+      "use": "sig"
+    },
+    {
+      "crv": "Ed25519",
+      "x": "opnlQKcVryGTU92uHRRI6YSoL7g1egHAaZ35O4M8Oi0",
+      "kty": "OKP",
+      "kid": "test-k2",
+      "alg": "EdDSA",
+      "use": "sig"
+    }
+  ],
+  "test_only_private_jwks": [
+    {
+      "crv": "Ed25519",
+      "d": "Zxk70D-iRNUnEWdBZlir9Ayzl9LndDXsrnsAHxl7hSU",
+      "x": "KgkaPT-gLYEYzGqQF4qXS5rdYCBpHWL5Ma9jLZwW6Mo",
+      "kty": "OKP",
+      "kid": "test-k1"
+    },
+    {
+      "crv": "Ed25519",
+      "d": "EaHSoUaOrUfbiBh5MtRFpqz4UKRCDROtqG4rXOhqPNA",
+      "x": "opnlQKcVryGTU92uHRRI6YSoL7g1egHAaZ35O4M8Oi0",
+      "kty": "OKP",
+      "kid": "test-k2"
+    }
+  ],
+  "vectors": [
+    {
+      "name": "valid",
+      "grant": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3QtazEiLCJ0eXAiOiJ2dC1sb2NhbC1wYWlyaW5nK2p3dCJ9.eyJvcmdfaWQiOiJvcmctdGVzdCIsInByb2plY3RfaWQiOiIxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMTEiLCJvcmlnaW4iOiJodHRwczovL2FwcC5leGFtcGxlLnRlc3QiLCJub25jZSI6IkFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUEiLCJ1c2VyX2VtYWlsIjoiZGV2QGV4YW1wbGUudGVzdCIsIm9yZ19uYW1lIjoiVGVzdCBPcmciLCJwcm9qZWN0X25hbWUiOiJUZXN0IFByb2plY3QiLCJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLnRlc3QiLCJhdWQiOiJ2b2ljZXRoZXJlLWxvY2FsLW1jcCIsInN1YiI6InVzZXItdGVzdCIsImlhdCI6MTgwMDAwMDAwMCwiZXhwIjoxODAwMDAwMzAwLCJqdGkiOiJqdGktdmFsaWQifQ.23DH57PxF6Dm9eFk-J7YIpDxCFTJLJdzTLgU6YQpe518zN6D0qmOIVq0C2TQPHW9XTA7KWtIiaCAd9fzOwKpCw",
+      "now": 1800000000,
+      "challenge": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "origin": "https://app.example.test",
+      "expect": "ok"
+    },
+    {
+      "name": "expired",
+      "grant": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3QtazEiLCJ0eXAiOiJ2dC1sb2NhbC1wYWlyaW5nK2p3dCJ9.eyJvcmdfaWQiOiJvcmctdGVzdCIsInByb2plY3RfaWQiOiIxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMTEiLCJvcmlnaW4iOiJodHRwczovL2FwcC5leGFtcGxlLnRlc3QiLCJub25jZSI6IkFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUEiLCJ1c2VyX2VtYWlsIjoiZGV2QGV4YW1wbGUudGVzdCIsIm9yZ19uYW1lIjoiVGVzdCBPcmciLCJwcm9qZWN0X25hbWUiOiJUZXN0IFByb2plY3QiLCJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLnRlc3QiLCJhdWQiOiJ2b2ljZXRoZXJlLWxvY2FsLW1jcCIsInN1YiI6InVzZXItdGVzdCIsImlhdCI6MTc5OTk5OTQwMCwiZXhwIjoxNzk5OTk5NzAwLCJqdGkiOiJqdGktZXhwaXJlZCJ9.ASgKG-4J5-4Lf-4goAoP027nZDxqzTAQfR7-OibkHFkpFVEb_-PgXP-fYvAdjwtoYc0Pwmt41QM6gs15AFLxBA",
+      "now": 1800000000,
+      "challenge": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "origin": "https://app.example.test",
+      "expect": "expired"
+    },
+    {
+      "name": "wrong_nonce",
+      "grant": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3QtazEiLCJ0eXAiOiJ2dC1sb2NhbC1wYWlyaW5nK2p3dCJ9.eyJvcmdfaWQiOiJvcmctdGVzdCIsInByb2plY3RfaWQiOiIxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMTEiLCJvcmlnaW4iOiJodHRwczovL2FwcC5leGFtcGxlLnRlc3QiLCJub25jZSI6IkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkIiLCJ1c2VyX2VtYWlsIjoiZGV2QGV4YW1wbGUudGVzdCIsIm9yZ19uYW1lIjoiVGVzdCBPcmciLCJwcm9qZWN0X25hbWUiOiJUZXN0IFByb2plY3QiLCJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLnRlc3QiLCJhdWQiOiJ2b2ljZXRoZXJlLWxvY2FsLW1jcCIsInN1YiI6InVzZXItdGVzdCIsImlhdCI6MTgwMDAwMDAwMCwiZXhwIjoxODAwMDAwMzAwLCJqdGkiOiJqdGktbm9uY2UifQ.qVosttvHpvYAZwCcNv8-ZJ0CtIGcrucK2iwNkuXtupo7XWzGxsN7nnrzW_KfE1q7nX6-_4YxzxxDwTvyFap2BQ",
+      "now": 1800000000,
+      "challenge": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "origin": "https://app.example.test",
+      "expect": "nonce"
+    },
+    {
+      "name": "wrong_aud",
+      "grant": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3QtazEiLCJ0eXAiOiJ2dC1sb2NhbC1wYWlyaW5nK2p3dCJ9.eyJvcmdfaWQiOiJvcmctdGVzdCIsInByb2plY3RfaWQiOiIxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMTEiLCJvcmlnaW4iOiJodHRwczovL2FwcC5leGFtcGxlLnRlc3QiLCJub25jZSI6IkFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUEiLCJ1c2VyX2VtYWlsIjoiZGV2QGV4YW1wbGUudGVzdCIsIm9yZ19uYW1lIjoiVGVzdCBPcmciLCJwcm9qZWN0X25hbWUiOiJUZXN0IFByb2plY3QiLCJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLnRlc3QiLCJhdWQiOiJzb21lb25lLWVsc2UiLCJzdWIiOiJ1c2VyLXRlc3QiLCJpYXQiOjE4MDAwMDAwMDAsImV4cCI6MTgwMDAwMDMwMCwianRpIjoianRpLWF1ZCJ9.LNoh1hOaQd0E9zgfw0aZ62h80qavIAIFsOwZwmiIsTufH-eXo-JPNd8Qc5YqJhdJqt4ctffyEXRv14DTSELVAQ",
+      "now": 1800000000,
+      "challenge": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "origin": "https://app.example.test",
+      "expect": "claims"
+    },
+    {
+      "name": "wrong_origin",
+      "grant": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3QtazEiLCJ0eXAiOiJ2dC1sb2NhbC1wYWlyaW5nK2p3dCJ9.eyJvcmdfaWQiOiJvcmctdGVzdCIsInByb2plY3RfaWQiOiIxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMTEiLCJvcmlnaW4iOiJodHRwczovL2V2aWwuZXhhbXBsZS50ZXN0Iiwibm9uY2UiOiJBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBIiwidXNlcl9lbWFpbCI6ImRldkBleGFtcGxlLnRlc3QiLCJvcmdfbmFtZSI6IlRlc3QgT3JnIiwicHJvamVjdF9uYW1lIjoiVGVzdCBQcm9qZWN0IiwiaXNzIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS50ZXN0IiwiYXVkIjoidm9pY2V0aGVyZS1sb2NhbC1tY3AiLCJzdWIiOiJ1c2VyLXRlc3QiLCJpYXQiOjE4MDAwMDAwMDAsImV4cCI6MTgwMDAwMDMwMCwianRpIjoianRpLW9yaWdpbiJ9.tteQ_IIKLhoYOYg0hxAmZtF2Ga29Bi7odTZYHHpeVYeIj_0Dc7pNlW3iJM9gBxMtI2G-brEllrjjFmW2UmsUCQ",
+      "now": 1800000000,
+      "challenge": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "origin": "https://app.example.test",
+      "expect": "origin"
+    },
+    {
+      "name": "alg_hs256",
+      "grant": "eyJhbGciOiJIUzI1NiIsImtpZCI6InRlc3QtazEiLCJ0eXAiOiJ2dC1sb2NhbC1wYWlyaW5nK2p3dCJ9.eyJvcmdfaWQiOiJvcmctdGVzdCIsInByb2plY3RfaWQiOiIxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMTEiLCJvcmlnaW4iOiJodHRwczovL2FwcC5leGFtcGxlLnRlc3QiLCJub25jZSI6IkFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUEiLCJ1c2VyX2VtYWlsIjoiZGV2QGV4YW1wbGUudGVzdCIsIm9yZ19uYW1lIjoiVGVzdCBPcmciLCJwcm9qZWN0X25hbWUiOiJUZXN0IFByb2plY3QiLCJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLnRlc3QiLCJhdWQiOiJ2b2ljZXRoZXJlLWxvY2FsLW1jcCIsInN1YiI6InVzZXItdGVzdCIsImlhdCI6MTgwMDAwMDAwMCwiZXhwIjoxODAwMDAwMzAwLCJqdGkiOiJqdGktaHMifQ.Pse3qxnLH6HQwHg249KkLHMec-_-1BqRBpBzW7cC3FQ",
+      "now": 1800000000,
+      "challenge": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "origin": "https://app.example.test",
+      "expect": "alg"
+    },
+    {
+      "name": "alg_none",
+      "grant": "eyJhbGciOiJub25lIiwia2lkIjoidGVzdC1rMSIsInR5cCI6InZ0LWxvY2FsLXBhaXJpbmcrand0In0.eyJvcmdfaWQiOiJvcmctdGVzdCIsInByb2plY3RfaWQiOiIxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMTEiLCJvcmlnaW4iOiJodHRwczovL2FwcC5leGFtcGxlLnRlc3QiLCJub25jZSI6IkFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUEiLCJ1c2VyX2VtYWlsIjoiZGV2QGV4YW1wbGUudGVzdCIsIm9yZ19uYW1lIjoiVGVzdCBPcmciLCJwcm9qZWN0X25hbWUiOiJUZXN0IFByb2plY3QiLCJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLnRlc3QiLCJhdWQiOiJ2b2ljZXRoZXJlLWxvY2FsLW1jcCIsInN1YiI6InVzZXItdGVzdCIsImlhdCI6MTgwMDAwMDAwMCwiZXhwIjoxODAwMDAwMzAwLCJqdGkiOiJqdGktdmFsaWQifQ.",
+      "now": 1800000000,
+      "challenge": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "origin": "https://app.example.test",
+      "expect": "alg"
+    },
+    {
+      "name": "unknown_kid",
+      "grant": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3QtdW5rbm93biIsInR5cCI6InZ0LWxvY2FsLXBhaXJpbmcrand0In0.eyJvcmdfaWQiOiJvcmctdGVzdCIsInByb2plY3RfaWQiOiIxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMTEiLCJvcmlnaW4iOiJodHRwczovL2FwcC5leGFtcGxlLnRlc3QiLCJub25jZSI6IkFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUEiLCJ1c2VyX2VtYWlsIjoiZGV2QGV4YW1wbGUudGVzdCIsIm9yZ19uYW1lIjoiVGVzdCBPcmciLCJwcm9qZWN0X25hbWUiOiJUZXN0IFByb2plY3QiLCJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLnRlc3QiLCJhdWQiOiJ2b2ljZXRoZXJlLWxvY2FsLW1jcCIsInN1YiI6InVzZXItdGVzdCIsImlhdCI6MTgwMDAwMDAwMCwiZXhwIjoxODAwMDAwMzAwLCJqdGkiOiJqdGkta2lkIn0.ZqRAWbn8Gx8F8fX6pd5uid5HkqnLUfwrmJ2evcRIfjaSyybv8KaxtghiIk9THys7N2Tsd5ARlpSdM1_zQ-YMCw",
+      "now": 1800000000,
+      "challenge": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "origin": "https://app.example.test",
+      "expect": "kid"
+    },
+    {
+      "name": "tampered_payload",
+      "grant": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3QtazEiLCJ0eXAiOiJ2dC1sb2NhbC1wYWlyaW5nK2p3dCJ9.eyJvcmdfaWQiOiJvcmctdGVzdCIsInByb2plY3RfaWQiOiIyMjIyMjIyMi0yMjIyLTQyMjItODIyMi0yMjIyMjIyMjIyMjIiLCJvcmlnaW4iOiJodHRwczovL2FwcC5leGFtcGxlLnRlc3QiLCJub25jZSI6IkFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUEiLCJ1c2VyX2VtYWlsIjoiZGV2QGV4YW1wbGUudGVzdCIsIm9yZ19uYW1lIjoiVGVzdCBPcmciLCJwcm9qZWN0X25hbWUiOiJUZXN0IFByb2plY3QiLCJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLnRlc3QiLCJhdWQiOiJ2b2ljZXRoZXJlLWxvY2FsLW1jcCIsInN1YiI6InVzZXItdGVzdCIsImlhdCI6MTgwMDAwMDAwMCwiZXhwIjoxODAwMDAwMzAwLCJqdGkiOiJqdGktdmFsaWQifQ.23DH57PxF6Dm9eFk-J7YIpDxCFTJLJdzTLgU6YQpe518zN6D0qmOIVq0C2TQPHW9XTA7KWtIiaCAd9fzOwKpCw",
+      "now": 1800000000,
+      "challenge": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "origin": "https://app.example.test",
+      "expect": "signature"
+    },
+    {
+      "name": "second_kid_valid",
+      "grant": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3QtazIiLCJ0eXAiOiJ2dC1sb2NhbC1wYWlyaW5nK2p3dCJ9.eyJvcmdfaWQiOiJvcmctdGVzdCIsInByb2plY3RfaWQiOiIxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMTEiLCJvcmlnaW4iOiJodHRwczovL2FwcC5leGFtcGxlLnRlc3QiLCJub25jZSI6IkFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUEiLCJ1c2VyX2VtYWlsIjoiZGV2QGV4YW1wbGUudGVzdCIsIm9yZ19uYW1lIjoiVGVzdCBPcmciLCJwcm9qZWN0X25hbWUiOiJUZXN0IFByb2plY3QiLCJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlLnRlc3QiLCJhdWQiOiJ2b2ljZXRoZXJlLWxvY2FsLW1jcCIsInN1YiI6InVzZXItdGVzdCIsImlhdCI6MTgwMDAwMDAwMCwiZXhwIjoxODAwMDAwMzAwLCJqdGkiOiJqdGktazIifQ.tnSOowQ_JHdlTQtP5DrNr7mg4pXNu3nXrX0DmVtk37QaRTj7abw0TUn9cPiwY6nRZVLWK-c9f83RG3tGKIKmDA",
+      "now": 1800000000,
+      "challenge": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "origin": "https://app.example.test",
+      "expect": "ok"
+    }
+  ]
+}

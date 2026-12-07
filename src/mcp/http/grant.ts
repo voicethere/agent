@@ -1,5 +1,6 @@
 import { type KeyObject, timingSafeEqual, verify } from "node:crypto";
 import { z } from "zod";
+import { cleanLabel } from "./terminal.js";
 
 export const GRANT_AUDIENCE = "voicethere-local-mcp";
 export const GRANT_TYP = "vt-local-pairing+jwt";
@@ -47,7 +48,11 @@ const headerSchema = z.object({
   kid: z.string().min(1).max(128).optional(),
 });
 
-const label = z.string().max(256);
+/** Display labels: control characters removed, then cut to 256 chars. The signature still covers the full value. */
+const label = z
+  .string()
+  .max(2048)
+  .transform((s) => cleanLabel(s).slice(0, 256));
 const claimsSchema = z.object({
   iss: z.string().min(1).max(256),
   aud: z.literal(GRANT_AUDIENCE),

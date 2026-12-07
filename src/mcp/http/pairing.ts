@@ -28,7 +28,7 @@ interface Pairing {
   challenge: string;
   createdAt: number;
   expiresAt: number;
-  state: "new" | "granted" | "paired";
+  state: "new" | "verifying" | "granted" | "paired";
   codeFails: number;
   code?: string;
   grant?: VerifiedGrant;
@@ -131,6 +131,7 @@ export class PairingManager {
         "This pairing already has a grant",
       );
     }
+    p.state = "verifying";
     const refuse = (reason: string): never => {
       this.fail(p.id, true);
       this.deps.terminal.print(
@@ -152,6 +153,7 @@ export class PairingManager {
     } catch (err) {
       if (err instanceof GrantKeysError) {
         // Not an attacker failure: the pairing stays so the user can retry.
+        p.state = "new";
         this.deps.terminal.print(
           `Cannot verify a pairing request from ${cleanLabel(p.origin)}: ${err.code}`,
         );
@@ -192,7 +194,7 @@ export class PairingManager {
   ): PairedSession {
     this.disabledCheck();
     const p = this.get(pairingId);
-    if (p.state === "new") {
+    if (p.state === "new" || p.state === "verifying") {
       throw new HttpError(
         409,
         "GRANT_REQUIRED",

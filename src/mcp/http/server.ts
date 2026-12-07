@@ -220,6 +220,13 @@ export async function startHttpServer(
         if (method !== "POST" || !isInitializeRequest(body)) {
           throw new HttpError(400, "SESSION_REQUIRED", "Send initialize first");
         }
+        const live = new Set(tokens.pairingIds());
+        for (const e of [...all]) {
+          if (!live.has(e.pairingId)) {
+            dropEntry(e);
+            void e.transport.close().catch(() => undefined);
+          }
+        }
         const mine = [...all].filter(
           (e) => e.pairingId === session.pairingId,
         ).length;
@@ -251,7 +258,15 @@ export async function startHttpServer(
           throw err;
         }
       }
-      await entry.transport.handleRequest(req, res, body);
+      try {
+        await entry.transport.handleRequest(req, res, body);
+      } finally {
+        // A failed initialize never got a session id; do not keep its slot.
+        if (!entry.sid) {
+          dropEntry(entry);
+          void entry.transport.close().catch(() => undefined);
+        }
+      }
       return;
     }
     throw new HttpError(404, "NOT_FOUND", "Unknown route");

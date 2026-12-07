@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   type Harness,
   ORIGIN,
@@ -91,6 +91,25 @@ describe("pairing", () => {
           h.mintGrant({ nonce: c, iat: 1_799_999_000, exp: 1_799_999_300 }),
       ],
       ["kid", (c) => h.mintGrant({ nonce: c }, { kid: "unknown" })],
+      [
+        "claims",
+        (c) => {
+          const T = Math.floor(h.clock.t / 1000);
+          return h.mintGrant({ nonce: c, iat: T, exp: T + 301 });
+        },
+      ],
+      [
+        "claims",
+        (c) => {
+          const T = Math.floor(h.clock.t / 1000);
+          return h.mintGrant({ nonce: c, iat: T + 120, exp: T + 300 });
+        },
+      ],
+      ["claims", (c) => h.mintGrant({ nonce: c }, { typ: "JWT" })],
+      [
+        "origin",
+        (c) => h.mintGrant({ nonce: c, iss: "https://evil.example.test" }),
+      ],
     ];
     for (const [reason, make] of cases) {
       h.clock.t += 61_000; // stay under the start rate limit
@@ -102,6 +121,7 @@ describe("pairing", () => {
       expect(r.status, reason).toBe(401);
       expect(r.json.reason, reason).toBe(reason);
     }
+    expect(codeEvents()).toEqual([]);
     const tampered = (g: string): string => {
       const [a, b, c] = g.split(".");
       const bytes = Buffer.from(c!, "base64url");
@@ -264,5 +284,77 @@ describe("pairing", () => {
     const code = (codeEvents()[0] as { code: string }).code;
     const r = await h.post("/pair/complete", { pairingId, code });
     expect(r.status).toBe(409);
+  });
+
+  it("refuses a grant posted from another origin than start", async () => {
+    const other = "https://other.example.test";
+    const h2 = await startHarness({ allowedOrigins: [ORIGIN, other] });
+    try {
+      const s = await h2.post("/pair/start", { projectId: PROJECT });
+      const grant = h2.mintGrant({ nonce: s.json.challenge });
+      const r = await h2.post(
+        "/pair/grant",
+        { pairingId: s.json.pairingId, grant },
+        { origin: other },
+      );
+      expect(r.status).toBe(401);
+      expect(r.json).toMatchObject({ code: "GRANT_INVALID", reason: "origin" });
+      expect(h2.events.some((e) => e.event === "pairing_code")).toBe(false);
+      const again = await h2.post("/pair/grant", {
+        pairingId: s.json.pairingId,
+        grant,
+      });
+      expect(again.status).toBe(404);
+    } finally {
+      await h2.close();
+    }
+  });
+
+  it("a second grant for the same pairing is refused while the first is verifying and after it succeeds", async () => {
+    const s = await start();
+    const id = s.json.pairingId as string;
+    const release = h.holdKeys();
+    const first = h.post("/pair/grant", {
+      pairingId: id,
+      grant: h.mintGrant({ nonce: s.json.challenge }),
+    });
+    await vi.waitFor(() => expect(h.keysRequests()).toBe(1));
+    const during = await h.post("/pair/grant", {
+      pairingId: id,
+      grant: h.mintGrant({ nonce: s.json.challenge }),
+    });
+    expect(during.status).toBe(409);
+    expect(during.json.code).toBe("GRANT_ALREADY_USED");
+    const early = await h.post("/pair/complete", {
+      pairingId: id,
+      code: "00000000",
+    });
+    expect(early.status).toBe(409);
+    expect(early.json.code).toBe("GRANT_REQUIRED");
+    release();
+    expect((await first).status).toBe(200);
+    expect(codeEvents()).toHaveLength(1);
+    const after = await h.post("/pair/grant", {
+      pairingId: id,
+      grant: h.mintGrant({ nonce: s.json.challenge }),
+    });
+    expect(after.status).toBe(409);
+    expect(after.json.code).toBe("GRANT_ALREADY_USED");
+    expect(codeEvents()).toHaveLength(1);
+  });
+
+  it("a long org name is shown truncated and the grant is accepted", async () => {
+    const s = await start();
+    const r = await h.post("/pair/grant", {
+      pairingId: s.json.pairingId,
+      grant: h.mintGrant({
+        nonce: s.json.challenge,
+        org_name: `${"x".repeat(300)}\u001b[31m`,
+      }),
+    });
+    expect(r.status).toBe(200);
+    const line = h.lines.find((l) => l.startsWith("Pairing request from"))!;
+    expect(line).toContain(`org ${"x".repeat(256)},`);
+    expect(line).not.toContain("\u001b");
   });
 });

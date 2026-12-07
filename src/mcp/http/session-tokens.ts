@@ -90,8 +90,13 @@ export class SessionTokens {
   }
 
   pairingIds(): string[] {
+    const t = this.now();
     return [
-      ...new Set([...this.byHash.values()].map((e) => e.session.pairingId)),
+      ...new Set(
+        [...this.byHash.values()]
+          .filter((e) => t < e.expiresAt)
+          .map((e) => e.session.pairingId),
+      ),
     ];
   }
 }

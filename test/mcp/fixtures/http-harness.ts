@@ -73,6 +73,8 @@ export interface Harness {
   lines: string[];
   events: Array<Record<string, unknown>>;
   keysRequests: () => number;
+  /** Holds keys responses until the returned function is called. */
+  holdKeys: () => () => void;
   setKeysMode: (
     m: "ok" | "hang" | "500" | "redirect" | "html" | "private",
   ) => void;
@@ -117,8 +119,10 @@ export async function startHarness(
   let keysCount = 0;
   let mode: "ok" | "hang" | "500" | "redirect" | "html" | "private" = "ok";
   const sockets = new Set<import("node:net").Socket>();
-  const keysServer: Server = createServer((req, res) => {
+  let gate: Promise<void> | null = null;
+  const keysServer: Server = createServer(async (req, res) => {
     keysCount += 1;
+    if (gate) await gate;
     if (mode === "hang") return;
     if (mode === "500") {
       res.writeHead(500).end("x");
@@ -250,6 +254,16 @@ export async function startHarness(
     lines,
     events,
     keysRequests: () => keysCount,
+    holdKeys: () => {
+      let release!: () => void;
+      gate = new Promise<void>((r) => {
+        release = () => {
+          gate = null;
+          r();
+        };
+      });
+      return release;
+    },
     setKeysMode: (m) => {
       mode = m;
     },

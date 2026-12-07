@@ -225,4 +225,46 @@ describe("MCP over HTTP", () => {
     });
     expect(r.status).toBe(400);
   });
+
+  it("a failed initialize does not use up a session slot", async () => {
+    const { token } = await h.pair();
+    for (let i = 0; i < 10; i += 1) {
+      // Without text/event-stream in Accept the transport answers 406.
+      const r = await rawRequest(h.port, "/mcp", {
+        method: "POST",
+        headers: mcpHeaders(token, { accept: "application/json" }),
+        body: INIT,
+      });
+      expect(r.status).toBe(406);
+    }
+    const ok = await rawRequest(h.port, "/mcp", {
+      method: "POST",
+      headers: mcpHeaders(token),
+      body: INIT,
+    });
+    expect(ok.status).toBe(200);
+  });
+
+  it("sessions of a pairing whose tokens expired are swept before the limit", async () => {
+    const open = async (token: string, n: number): Promise<number[]> => {
+      const out: number[] = [];
+      for (let i = 0; i < n; i += 1) {
+        const r = await rawRequest(h.port, "/mcp", {
+          method: "POST",
+          headers: mcpHeaders(token),
+          body: INIT,
+        });
+        out.push(r.status);
+      }
+      return out;
+    };
+    const a = await h.pair();
+    expect(await open(a.token, 4)).toEqual([200, 200, 200, 200]);
+    h.clock.t += 61_000;
+    const b = await h.pair();
+    expect(await open(b.token, 4)).toEqual([200, 200, 200, 200]);
+    h.clock.t += 61 * 60_000;
+    const c = await h.pair();
+    expect(await open(c.token, 4)).toEqual([200, 200, 200, 200]);
+  });
 });

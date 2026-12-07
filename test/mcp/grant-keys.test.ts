@@ -1,7 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GrantError } from "../../src/mcp/http/grant.js";
 import {
   GrantKeysError,
+  KEYS_FETCH_TIMEOUT_MS,
   createGrantKeySource,
 } from "../../src/mcp/http/grant-keys.js";
 import { runMcpCommand } from "../../src/mcp/index.js";
@@ -39,9 +40,8 @@ describe("grant public keys", () => {
     expect(h.keysRequests()).toBe(1);
   });
 
-  it("refuses with 503 GRANT_KEYS_UNAVAILABLE when the keys server hangs, within the bound", async () => {
+  it("refuses with 503 GRANT_KEYS_UNAVAILABLE when the keys server hangs", async () => {
     h.setKeysMode("hang");
-    const started = Date.now();
     const s = await h.post("/pair/start", {
       projectId: "11111111-1111-4111-8111-111111111111",
     });
@@ -51,8 +51,23 @@ describe("grant public keys", () => {
     });
     expect(r.status).toBe(503);
     expect(r.json.code).toBe("GRANT_KEYS_UNAVAILABLE");
-    expect(Date.now() - started).toBeLessThan(3000);
     expect(h.events.some((e) => e.event === "pairing_code")).toBe(false);
+  });
+
+  it("uses a 5000 ms fetch bound by default", async () => {
+    expect(KEYS_FETCH_TIMEOUT_MS).toBe(5000);
+    const spy = vi.spyOn(AbortSignal, "timeout");
+    try {
+      const src = createGrantKeySource({
+        pinned: new Map([[ORIGIN, "http://127.0.0.1:1/keys"]]),
+      });
+      await expect(src.getKey(ORIGIN, "k")).rejects.toBeInstanceOf(
+        GrantKeysError,
+      );
+      expect(spy).toHaveBeenCalledWith(KEYS_FETCH_TIMEOUT_MS);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it.each(["500", "redirect", "html", "private"] as const)(

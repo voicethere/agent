@@ -4718,6 +4718,7 @@ function isIntInRange(value: unknown, min: number, max: number): boolean {
 const SEND_DTMF_RESULTS: ReadonlySet<string> = new Set([
   "sent",
   "invalid_digits",
+  "invalid_options",
   "invalid_client",
   "not_phone",
   "unsupported",

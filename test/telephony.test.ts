@@ -106,6 +106,21 @@ describe("telephony agent functions", () => {
       await expect(p).resolves.toBe("sent");
     });
 
+    it("passes a runner invalid_options ack through to the caller", async () => {
+      await start(capture, [PHONE]);
+      const p = sendDtmf("s1", { digits: "1" });
+      await vi.waitFor(() => expect(telephonySends(capture)).toHaveLength(1));
+      const sent = telephonySends(capture)[0]!;
+      capture.emit({
+        type: "telephony_control_ack",
+        sessionId: "s1",
+        action: "send_dtmf",
+        requestId: sent.requestId,
+        result: "invalid_options",
+      });
+      await expect(p).resolves.toBe("invalid_options");
+    });
+
     it("omits durationMs and gapMs when not given", async () => {
       await start(capture, [PHONE]);
       const p = sendDtmf("s1", { digits: "5" });

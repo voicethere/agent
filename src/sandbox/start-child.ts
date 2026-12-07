@@ -44,7 +44,7 @@ export interface StartSandboxedChildOptions {
    * Callers that run customer code on a server turn it off: the text is the customer's.
    */
   printNodeWarnings?: boolean;
-  /** Discard the child's stdout instead of leaving the pipe unread (default false). */
+  /** Discard the child's stdout: it is customer output and nothing reads it. */
   ignoreStdout?: boolean;
   /** Replaces `child_process.fork`; for tests that need a failing spawn. */
   forkFn?: typeof fork;
@@ -131,8 +131,19 @@ export function startSandboxedChild(
 
   const errorHandlers = new Set<() => void>();
   // Without a listener a failed fork (EAGAIN, ENOMEM) would be an uncaught exception.
+  let exitDelivered = false;
+  const deliverExit = (
+    code: number | null,
+    signal: NodeJS.Signals | null,
+  ): void => {
+    if (exitDelivered) return;
+    exitDelivered = true;
+    for (const handler of exitHandlers) handler(code, signal);
+  };
   child.on("error", () => {
     for (const handler of errorHandlers) handler();
+    // A failed spawn never emits 'exit': report it as one so callers waiting on exit end.
+    if (child.pid === undefined) deliverExit(null, null);
   });
 
   const messageHandlers = new Set<(message: ChildToParentMessage) => void>();
@@ -153,11 +164,7 @@ export function startSandboxedChild(
     }
   });
 
-  child.on("exit", (code, signal) => {
-    for (const handler of exitHandlers) {
-      handler(code, signal);
-    }
-  });
+  child.on("exit", (code, signal) => deliverExit(code, signal));
 
   return {
     pid: child.pid ?? -1,

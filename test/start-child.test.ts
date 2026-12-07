@@ -1,3 +1,5 @@
+import { EventEmitter } from "node:events";
+import type { fork } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -186,4 +188,34 @@ describe("startSandboxedChild node_warning local print", () => {
       await exitPromise;
     }
   }, 15_000);
+});
+
+describe("startSandboxedChild failed spawn", () => {
+  it("reports a failed spawn as one exit", async () => {
+    const forkFn = (() => {
+      const fake = new EventEmitter() as EventEmitter & {
+        kill: () => boolean;
+        stderr: null;
+      };
+      fake.stderr = null;
+      fake.kill = () => false;
+      setImmediate(() => fake.emit("error", new Error("spawn EAGAIN")));
+      return fake;
+    }) as unknown as typeof fork;
+    const child = startSandboxedChild({
+      sessionId: "spawn-fail",
+      bundlePath: ECHO_FIXTURE,
+      forkFn,
+    });
+    const onExit = vi.fn();
+    const onError = vi.fn();
+    child.onExit(onExit);
+    child.onError(onError);
+    await waitForAssertion(() => expect(onExit).toHaveBeenCalled());
+    // A late duplicate would arrive on the next turn of the loop.
+    await new Promise((r) => setImmediate(r));
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onExit).toHaveBeenCalledTimes(1);
+    expect(onExit).toHaveBeenCalledWith(null, null);
+  });
 });

@@ -20,8 +20,6 @@ export interface ReadBundleToolNamesOptions {
   cwd?: string;
   /** Receives one line (never child output) on a failed read. Defaults to `console.error`. */
   log?: (line: string) => void;
-  /** Test seam: replaces `child_process.fork`. */
-  forkFn?: RunChildOptions["forkFn"];
 }
 
 /**
@@ -31,9 +29,18 @@ export interface ReadBundleToolNamesOptions {
  * before the promise settles. It never throws: a failure is `names: null` plus a reason,
  * and one log line with `waitedMs`.
  */
-export async function readBundleToolNames(
+export function readBundleToolNames(
   bundlePath: string,
   opts: ReadBundleToolNamesOptions = {},
+): Promise<BundleToolNames> {
+  return readBundleToolNamesWith(bundlePath, opts);
+}
+
+/** Internal: `readBundleToolNames` with test seams. Not part of the package API. */
+export async function readBundleToolNamesWith(
+  bundlePath: string,
+  opts: ReadBundleToolNamesOptions = {},
+  internal: { forkFn?: RunChildOptions["forkFn"] } = {},
 ): Promise<BundleToolNames> {
   const start = Date.now();
   const timeoutMs = opts.timeoutMs ?? TOOL_NAMES_LOAD_TIMEOUT_MS;
@@ -60,7 +67,7 @@ export async function readBundleToolNames(
       // The bundle is customer code: its warnings and stdout never reach our logs.
       printNodeWarnings: false,
       ignoreStdout: true,
-      forkFn: opts.forkFn,
+      forkFn: internal.forkFn,
     });
     if (!result.complete) {
       return failed(

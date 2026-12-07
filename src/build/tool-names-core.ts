@@ -108,7 +108,7 @@ function parseNames(message: unknown): ChildToolNamesResult {
 export interface RunChildOptions {
   /** Print the bundle's own Node warnings to our stderr (default true). */
   printNodeWarnings?: boolean;
-  /** Discard the child's stdout so a chatty bundle never blocks on a full pipe. */
+  /** Discard the child's stdout: it is customer output and nothing reads it. */
   ignoreStdout?: boolean;
   /** Test seam: replaces `child_process.fork`. */
   forkFn?: StartSandboxedChildOptions["forkFn"];

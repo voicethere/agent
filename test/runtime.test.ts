@@ -200,6 +200,37 @@ describe("defineAgent", () => {
     }
   });
 
+  it("passes via and conversationId to onSessionStart only when sent", async () => {
+    const onSessionStart = vi.fn();
+    capture = installProcessMessageCapture();
+    defineAgent({ onSessionStart });
+
+    capture.emit({
+      type: "session_start",
+      sessionId: "peer-via",
+      env: { SESSION_ID: "peer-via" },
+      via: "telegram_miniapp",
+      conversationId: "conv-1",
+    });
+    capture.emit({
+      type: "session_start",
+      sessionId: "peer-plain",
+      env: { SESSION_ID: "peer-plain" },
+    });
+
+    await vi.waitFor(() => expect(onSessionStart).toHaveBeenCalledTimes(2));
+    const byId = (id: string) =>
+      onSessionStart.mock.calls
+        .map((c) => c[0])
+        .find((c) => c.sessionId === id);
+    expect(byId("peer-via")).toMatchObject({
+      via: "telegram_miniapp",
+      conversationId: "conv-1",
+    });
+    expect(byId("peer-plain")).not.toHaveProperty("via");
+    expect(byId("peer-plain")).not.toHaveProperty("conversationId");
+  });
+
   it("dispatches onSessionStart with sessionId and env", async () => {
     const onSessionStart = vi.fn();
     capture = installProcessMessageCapture();

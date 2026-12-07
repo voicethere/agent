@@ -280,6 +280,7 @@ export function createFlowAgent(opts: CreateFlowAgentOptions): AgentHandlers {
       const session = new FlowSession(compiled, effects, {
         sessionId,
         channel: "voice",
+        ...(ctx.via !== undefined ? { via: ctx.via } : {}),
       });
       sessions.set(sessionId, session);
       if (!mocks && isVoiceLanguageSwitchAvailable(ctx)) {

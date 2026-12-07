@@ -11,4 +11,6 @@ export interface McpContext {
   secretNames?(): string[];
   /** Bound of one custom tool-name load. Tests only; the default is TOOL_NAMES_LOAD_TIMEOUT_MS. */
   toolNamesTimeoutMs?: number;
+  /** Resolved `--models-dir`; absent means the env/default location. */
+  modelsDir?: string;
 }

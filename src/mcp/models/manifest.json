@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "allowedHosts": ["github.com", "release-assets.githubusercontent.com"],
+  "models": [
+    {
+      "id": "en",
+      "kind": "stt",
+      "language": "en",
+      "label": "English (Kroko)",
+      "bundle": "sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06.tar.bz2",
+      "sha256": "c8676e5ff9ac2a85296e53ee0fd4d5fb1db6770e7a7647166eeafe349ade6834",
+      "sizeBytes": 57267600
+    },
+    {
+      "id": "es",
+      "kind": "stt",
+      "language": "es",
+      "label": "Spanish",
+      "bundle": "sherpa-onnx-streaming-zipformer-es-kroko-2025-08-06",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-es-kroko-2025-08-06.tar.bz2",
+      "sha256": "31b2230a95d23290b308b393da930015a4b2105cb3abb9367aed35f7fcf29cf1",
+      "sizeBytes": 124394665
+    },
+    {
+      "id": "fr",
+      "kind": "stt",
+      "language": "fr",
+      "label": "French",
+      "bundle": "sherpa-onnx-streaming-zipformer-fr-kroko-2025-08-06",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-fr-kroko-2025-08-06.tar.bz2",
+      "sha256": "e6ffd3dc43725cd6c8137b05c739f15607d0df946b9b90eb141e10059efca024",
+      "sizeBytes": 57220361
+    },
+    {
+      "id": "de",
+      "kind": "stt",
+      "language": "de",
+      "label": "German",
+      "bundle": "sherpa-onnx-streaming-zipformer-de-kroko-2025-08-06",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-de-kroko-2025-08-06.tar.bz2",
+      "sha256": "9e27b783c20e67b0d0f13a258c1861fce199917c969d9176a438bee38df64962",
+      "sizeBytes": 57565698
+    },
+    {
+      "id": "en",
+      "kind": "tts",
+      "language": "en",
+      "label": "English (Amy, Piper medium)",
+      "bundle": "vits-piper-en_US-amy-medium",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-amy-medium.tar.bz2",
+      "sha256": "9a5d1fc497f85e8022b785bff5f8105203b1e33099ee6265203efc70b0cb0264",
+      "sizeBytes": 67223746,
+      "speakerId": "0"
+    },
+    {
+      "id": "es",
+      "kind": "tts",
+      "language": "es",
+      "label": "Spanish (GLaDOS medium)",
+      "bundle": "vits-piper-es-glados-medium",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-es-glados-medium.tar.bz2",
+      "sha256": "6d65dba9ca1bb59f2241b6f8f3f5f03b8a12544244b7caf405672bdb6c2d4d08",
+      "sizeBytes": 67204723,
+      "speakerId": "0"
+    },
+    {
+      "id": "de",
+      "kind": "tts",
+      "language": "de",
+      "label": "German (Thorsten medium)",
+      "bundle": "vits-piper-de_DE-thorsten-medium",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-de_DE-thorsten-medium.tar.bz2",
+      "sha256": "50487d9c95fdf2191f31d2588569381063ba1591dcd4c7d4bdd30f12b2191714",
+      "sizeBytes": 67214254,
+      "speakerId": "0"
+    },
+    {
+      "id": "fr",
+      "kind": "tts",
+      "language": "fr",
+      "label": "French (Siwis, Piper medium)",
+      "bundle": "vits-piper-fr_FR-siwis-medium",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-fr_FR-siwis-medium.tar.bz2",
+      "sha256": "375909aa30842b3a4efa10b1beb1d761af792960ae6873b4d53889f96c66195b",
+      "sizeBytes": 67207459,
+      "speakerId": "0"
+    },
+    {
+      "id": "whisper-tiny-lid",
+      "kind": "lid",
+      "language": "multi",
+      "label": "Spoken language ID (Whisper tiny)",
+      "bundle": "sherpa-onnx-whisper-tiny",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-tiny.tar.bz2",
+      "sha256": "c46116994e539aa165266d96b325252728429c12535eb9d8b6a2b10f129e66b1",
+      "sizeBytes": 116204861
+    }
+  ]
+}

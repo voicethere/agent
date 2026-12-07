@@ -12,7 +12,11 @@ import {
 } from "./schema.js";
 import { FLOW_DEFAULT_CHANNELS, FLOW_LOOP_MAX } from "./types.js";
 import type { FlowChannel } from "./types.js";
-import { isoDurationMs, nodeSupportsChannel } from "./channel-support.js";
+import {
+  isMessagingChannel,
+  isoDurationMs,
+  nodeSupportsChannel,
+} from "./channel-support.js";
 import { isIsoLanguage } from "./language.js";
 import { parseTemplate, templateVars } from "./template.js";
 import type {
@@ -41,6 +45,7 @@ const BUILTINS = new Set([
   "last.utteranceId",
   "session.id",
   "session.channel",
+  "session.via",
   "session.language",
   "lastError.code",
   "lastError.node",
@@ -162,6 +167,7 @@ function targetsOf(n: FlowNode, b: string): { path: string; target: string }[] {
       add("next", n.next);
       break;
     case "msg_send_text":
+    case "tg_call_button":
     case "http":
     case "mcp":
     case "tool":
@@ -218,6 +224,10 @@ function templatesOf(
       break;
     case "msg_send_text":
       cb(`${b}/text`, n.text);
+      break;
+    case "tg_call_button":
+      cb(`${b}/text`, n.text);
+      cb(`${b}/buttonLabel`, n.buttonLabel);
       break;
     case "route":
       cb(`${b}/input`, n.input ?? "{{last.transcript}}");
@@ -515,6 +525,7 @@ export function validateFlow(
   const loopRefs: { sc: Scope; path: string; qid: string }[] = [];
   const errorCapable = new Set([
     "msg_send_text",
+    "tg_call_button",
     "route",
     "http",
     "mcp",
@@ -1083,7 +1094,7 @@ export function validateFlow(
             }
           }
           if (
-            r.channel === "whatsapp" &&
+            isMessagingChannel(r.channel) &&
             n.type === "llm" &&
             n.speak === true
           ) {
@@ -1223,6 +1234,21 @@ export function validateFlow(
         e.path,
         e.qid,
       );
+    }
+    if (e.n.type === "tg_call_button") {
+      // Telegram sendMessage text is 1-4096 characters; the 64-character button
+      // caption is our own cap (the Bot API documents no limit).
+      if (e.n.text.trim() === "") {
+        err("FLOW_SCHEMA", "Text must not be empty", `${e.path}/text`, e.qid);
+      }
+      if (e.n.buttonLabel.trim() === "") {
+        err(
+          "FLOW_SCHEMA",
+          "Button label must not be empty",
+          `${e.path}/buttonLabel`,
+          e.qid,
+        );
+      }
     }
     if (e.n.type === "msg_listen" && e.n.timeout !== undefined) {
       const ms = isoDurationMs(e.n.timeout);

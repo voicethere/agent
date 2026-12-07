@@ -226,6 +226,14 @@ type CompiledNodeBody =
       onError: number | undefined;
     }
   | {
+      type: "tg_call_button";
+      id: string;
+      text: TemplatePart[];
+      buttonLabel: TemplatePart[];
+      next: number;
+      onError: number | undefined;
+    }
+  | {
       type: "msg_listen";
       id: string;
       saveAs: string | undefined;
@@ -518,6 +526,15 @@ export function compileFlow(flow: FlowDocument): CompiledFlow {
           type: "msg_send_text",
           id: n.id,
           text: parseTemplate(n.text),
+          next: ix(n.next),
+          onError: errTarget(n.onError),
+        };
+      case "tg_call_button":
+        return {
+          type: "tg_call_button",
+          id: n.id,
+          text: parseTemplate(n.text),
+          buttonLabel: parseTemplate(n.buttonLabel),
           next: ix(n.next),
           onError: errTarget(n.onError),
         };

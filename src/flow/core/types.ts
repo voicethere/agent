@@ -225,12 +225,13 @@ export interface FlowLoopNode extends FlowNodeBase {
 }
 
 /** A channel a flow can serve. */
-export type FlowChannel = "voice" | "chat" | "whatsapp";
+export type FlowChannel = "voice" | "chat" | "whatsapp" | "telegram";
 
 export const FLOW_CHANNELS: readonly FlowChannel[] = [
   "voice",
   "chat",
   "whatsapp",
+  "telegram",
 ];
 
 /** Channels the `start` entry serves when the document has no `channels`. */
@@ -253,6 +254,17 @@ export interface FlowMsgSendTextNode extends FlowNodeBase {
   onError?: string;
 }
 
+/** Telegram: sends a message with a button that opens the call page. */
+export interface FlowTgCallButtonNode extends FlowNodeBase {
+  type: "tg_call_button";
+  /** Message text, 1-4096 characters. */
+  text: string;
+  /** Button caption, 1-64 characters (not the node's display `label`). */
+  buttonLabel: string;
+  next: string;
+  onError?: string;
+}
+
 /** Messaging: waits for the next inbound message. */
 export interface FlowMsgListenNode extends FlowNodeBase {
   type: "msg_listen";
@@ -268,6 +280,7 @@ export type FlowNode =
   | FlowChannelEntryNode
   | FlowMsgSendTextNode
   | FlowMsgListenNode
+  | FlowTgCallButtonNode
   | FlowSubflowNode
   | FlowExitNode
   | FlowLoopNode

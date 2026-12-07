@@ -322,4 +322,58 @@ describe("scanCustomToolNames", () => {
     const src = `const m = import("x");\nconst k = 1; export { k } from "y";\ndefineTool({ name: name1, handler: h });`;
     expect(scanCustomToolNames(file(src)).complete).toBe(false);
   });
+
+  const T = `export const t = defineTool({ name: "hidden", handler: async () => "" });`;
+
+  it("a backtick inside a template expression makes the scan incomplete", () => {
+    const src =
+      "const a = `x${`'`}`; const b = '`';\n" + T + "const c = `y`; // `";
+    expect(scanCustomToolNames(file(src)).complete).toBe(false);
+  });
+
+  it("a template expression without a backtick stays complete", () => {
+    const src = "const g = `hi ${name}`;" + T;
+    expect(scanCustomToolNames(file(src))).toEqual({
+      names: ["hidden"],
+      complete: true,
+    });
+  });
+
+  it("a regex after ) with // in a class is incomplete", () => {
+    expect(
+      scanCustomToolNames(file("if (ok) /[a//]/.test(s) && " + T)).complete,
+    ).toBe(false);
+  });
+
+  it("a regex after ) with /* in a class is incomplete", () => {
+    const src = "if (ok) /[/*]/.test(s);\n" + T + "const re2 = /x*/;";
+    expect(scanCustomToolNames(file(src)).complete).toBe(false);
+  });
+
+  it("a single division stays complete", () => {
+    const src = "const x = (a + b) / 2;\n" + T;
+    expect(scanCustomToolNames(file(src))).toEqual({
+      names: ["hidden"],
+      complete: true,
+    });
+  });
+
+  it("a computed object key makes the scan incomplete", () => {
+    const src = `const k = "hand" + "ler"; export const tools = [{ name: "p", [k]: async () => "" }];`;
+    expect(scanCustomToolNames(file(src)).complete).toBe(false);
+  });
+
+  it("a unicode escape in an identifier makes the scan incomplete", () => {
+    const src = 'const t = { name: "p", h\\u0061ndler: async () => "" };';
+    expect(src).toContain("\\u0061");
+    expect(scanCustomToolNames(file(src)).complete).toBe(false);
+  });
+
+  it("\\u inside a string stays complete", () => {
+    const src = 'const s = "\\u00e9";\n' + T;
+    expect(scanCustomToolNames(file(src))).toEqual({
+      names: ["hidden"],
+      complete: true,
+    });
+  });
 });

@@ -106,11 +106,29 @@ function skeleton(src: string): { text: string; ok: boolean } {
         blank(i + 1, end);
         i = end + 1;
       } else {
+        // A division is the only `/` on its line. A second `/` may belong to a regex literal
+        // this scan took for a division (after `)` or `]`), so it is unsure.
+        const eol = src.indexOf("\n", i + 1);
+        if (src.slice(i + 1, eol === -1 ? src.length : eol).includes("/")) {
+          return giveUp;
+        }
         i++;
       }
     } else if (c === '"' || c === "'" || c === "`") {
       let j = i + 1;
       while (j < src.length && src[j] !== c) {
+        if (c === "`" && src[j] === "$" && src[j + 1] === "{") {
+          // A template expression may hold its own strings and templates, which this scan
+          // does not lex: a backtick inside one is unsure.
+          let d = 0;
+          for (; j < src.length; j++) {
+            if (src[j] === "`") return { text: out.join(""), ok: false };
+            if (src[j] === "{") d++;
+            else if (src[j] === "}" && --d === 0) break;
+          }
+          j++;
+          continue;
+        }
         if (src[j] === "\\") j++;
         else if (c !== "`" && src[j] === "\n") break;
         j++;
@@ -318,6 +336,8 @@ export function scanCustomToolNames(files: readonly ScanFile[]): ScanResult {
     }
     // A quoted or computed `handler` key is not counted below.
     if (/(["'`])handler\1/.test(file.content)) complete = false;
+    // A computed key or a unicode escape in an identifier can spell `handler` or `name`.
+    if (/[{,]\s*\[/.test(skel) || skel.includes("\\u")) complete = false;
     const handlers = (noImports.match(/(?<![\w$.])handler\s*[:(,}]/g) ?? [])
       .length;
     let calls = 0;

@@ -1,4 +1,5 @@
 export * from "./types.js";
+export * from "./dtmf.js";
 export * from "./schema.js";
 export * from "./template.js";
 export * from "./host.js";

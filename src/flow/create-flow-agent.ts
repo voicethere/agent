@@ -17,6 +17,7 @@ import {
 } from "../runtime.js";
 import type { AgentHandlers, SessionContext } from "../runtime.js";
 import type { MessageContext } from "../messaging.js";
+import type { CallInfo } from "../protocol.js";
 import { LLM_AGENT_CONFIG_DEFAULTS } from "../llm/agent/config.js";
 import { buildToolRegistry } from "../llm/agent/build-tool-registry.js";
 import { createLlmProvider } from "../llm/providers.js";
@@ -80,6 +81,16 @@ function literalCallLanguages(flow: FlowDocument): string[] {
     }
   }
   return [...out];
+}
+
+/** Flow variables of a phone call: `call.from`, `call.to`, `call.callId`, `call.headers.<name>`. */
+function callVars(call: CallInfo): Record<string, unknown> {
+  return {
+    "call.from": call.from.number,
+    "call.to": call.to.number,
+    "call.callId": call.callId,
+    "call.headers": { ...call.headers },
+  };
 }
 
 function flowError(message: string, code: string): Error {
@@ -194,6 +205,8 @@ export function createFlowAgent(opts: CreateFlowAgentOptions): AgentHandlers {
     }
     return v;
   });
+  /** The session's default phone client (same default as `sendDtmf`); keypad digits count only from it. */
+  const phoneClient = new Map<string, string>();
 
   function providerFor(model: FlowModel): LlmProvider {
     if (opts.provider) return opts.provider;
@@ -287,7 +300,13 @@ export function createFlowAgent(opts: CreateFlowAgentOptions): AgentHandlers {
         sessionId,
         channel: "voice",
         ...(ctx.via !== undefined ? { via: ctx.via } : {}),
+        initialVars: {
+          "session.transport": ctx.channel,
+          ...(ctx.call ? callVars(ctx.call) : {}),
+        },
       });
+      if (ctx.client?.kind === "phone")
+        phoneClient.set(sessionId, ctx.client.clientId);
       sessions.set(sessionId, session);
       if (!mocks && isVoiceLanguageSwitchAvailable(ctx)) {
         // Warm the pools of every literal call language; never blocks the start.
@@ -328,6 +347,14 @@ export function createFlowAgent(opts: CreateFlowAgentOptions): AgentHandlers {
             : {}),
         }),
       );
+    },
+
+    onDtmf(ctx) {
+      const s = sessions.get(ctx.sessionId);
+      if (!s) return;
+      const want = phoneClient.get(ctx.sessionId);
+      if (want !== undefined && ctx.clientId !== want) return;
+      fire(ctx.sessionId, s.onDtmf(ctx.digit));
     },
 
     onDataChannelMessage(ctx) {
@@ -383,6 +410,7 @@ export function createFlowAgent(opts: CreateFlowAgentOptions): AgentHandlers {
       }
       sessions.get(sessionId)?.stop();
       sessions.delete(sessionId);
+      phoneClient.delete(sessionId);
     },
   };
 

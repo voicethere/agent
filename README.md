@@ -843,6 +843,28 @@ A sub-flow can run in its own language, so one flow serves callers in several la
 
 The `airline-support` template is a bilingual (English and Spanish) support desk built this way: the main flow asks which language the caller wants and calls a `desk` sub-flow with `"language": "{{lang}}"`, and the desk calls the baggage, rebooking, refund and hand-off sub-flows without a `language` of their own. In a tests file, `expect.languages` lists the languages the run switched to, in order, restores included: `["es", "en"]` for a Spanish call that ended normally, `[]` for a call that never switched.
 
+#### Phone calls in flows
+
+On a phone session (`ctx.call` is set) a flow can read the call and work with the keypad. Nothing here changes a flow that never runs on a phone.
+
+- `{{session.transport}}` is `sip` on a phone session and `webrtc` otherwise. (`{{session.channel}}` is unchanged: `voice` or `chat`, how the caller is answered.)
+- Variables: `{{call.from}}`, `{{call.to}}` (numbers), `{{call.callId}}` and `{{call.headers.<name>}}` (only headers the trunk passes through). On a browser session they render empty and a rule sees them as missing.
+- `listen` takes `dtmf: { maxDigits, terminator, timeoutMs }`. `maxDigits` is 1 to 32 (default 1), `terminator` is `#` or `*` and is not stored, and `timeoutMs` (500 to 60000, default 5000) is the longest pause between two digits once the first has arrived. The first digit replaces the node's no-input timer. When the entry ends, `{{last.source}}` is `dtmf` and `{{last.digits}}` holds the digits. Speech still ends the node as before; then `{{last.source}}` is `speech` and `{{last.transcript}}` holds the words. These two variables are set only on a `listen` node that has `dtmf`. Digits that arrive while no such `listen` node waits are dropped, and only digits from the session's phone client count (the same default `send_dtmf` uses); digits from another client are ignored.
+- `recording` with `action` `start`, `pause`, `resume` or `stop` calls the matching recording function. It goes to `next` when the runner applied it and to `onFailed` otherwise (recording disabled, not supported, timeout).
+- `send_dtmf` plays `digits` to the phone caller, for example to move through a remote menu. `digits` is a literal or a template such as `{{extension}}#`; after rendering it must be 1 to 32 characters from `0-9`, `*`, `#`, `A-D` and `,` (a 500 ms pause). A literal that breaks this is a validation error (`FLOW_DTMF_DIGITS_INVALID`); a rendered one that breaks it takes `onFailed` without sending anything. `client` optionally names the client id to send to (a template is allowed); by default it is the session's phone client. It goes to `next` when the digits were sent and to `onFailed` for any other result, including a session without a phone leg.
+
+```json
+{
+  "id": "ask-pin",
+  "type": "listen",
+  "dtmf": { "maxDigits": 4, "terminator": "#" },
+  "next": "check",
+  "onNoInput": "ask-pin"
+}
+```
+
+In flow tests, `run.dtmf("1234#")` presses keys and `run.sentDtmf` lists the digit strings the flow sent.
+
 #### Complete example
 
 A main flow that asks for an order number, looks the order up in an isolated sub-flow, and hands any unhandled failure to an error-handler sub-flow.
@@ -965,7 +987,7 @@ test("an invoice question gets the invoice status", async () => {
 
 `createFlowTestRun(flow, options)` validates the flow first and throws `FlowTestError` with `FLOW_INVALID` (or `MOCKS_INVALID`, `CASE_UNKNOWN`). Options: `mocks`, `cases` (node id to case name), `override` (an inline answer for a node, wins over `cases`), `vars`, `channel` (`"chat"` by default), `now`, `maxStepsPerTurn` and `http`. A node with no mock answer fails with `MOCK_MISSING` and the node id. Node ids inside a sub-flow are `<sub-flow>/<node id>`.
 
-The run gives you `start()`, `say(text)`, `silence()` and `stop()`, and the state `replies`, `path`, `vars`, `ended`, `errors` and `trace`. `silence()` is a caller who stays quiet: it fires the `listen` node's no-input timer. A `wait` node advances a virtual clock, so a test never sleeps. Calling `say` before `start` throws `NOT_STARTED`, and after the call ended `ALREADY_ENDED`. Each turn returns the replies, path and end state of that turn only; `run.path` covers the whole run.
+The run gives you `start()`, `say(text)`, `dtmf(digits)`, `silence()` and `stop()`, and the state `replies`, `path`, `vars`, `ended`, `errors` and `trace`. `silence()` is a caller who stays quiet: it fires the `listen` node's no-input timer. A `wait` node advances a virtual clock, so a test never sleeps. Calling `say` before `start` throws `NOT_STARTED`, and after the call ended `ALREADY_ENDED`. Each turn returns the replies, path and end state of that turn only; `run.path` covers the whole run.
 
 Matchers: `toHaveVisited(id | ids)` (in order, other nodes may sit between), `toHaveSaid(text | regex)`, `toHaveEndedWith(reason)`, `toHaveHandledError(nodeId, code?)`, `toHaveUnhandledError(code?)` and `toHaveVar(name, value?)`.
 

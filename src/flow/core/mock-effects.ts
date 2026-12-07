@@ -25,6 +25,8 @@ export type MockBaseEffects = Pick<
   >;
 
 export interface MockEffectsOptions {
+  /** Receives every digit string the flow sends with a `send_dtmf` node (answered `sent`). */
+  sentDtmf?: string[];
   /** Which case answers a node. Default: the first one. */
   pick?: (nodeId: string, cases: FlowMockCase[]) => FlowMockCase | undefined;
 }
@@ -137,6 +139,13 @@ export function createMockEffects(
           ? { ...e, via: "mock" }
           : e,
       );
+    },
+    async recording() {
+      return { ok: true };
+    },
+    async sendDtmf(req) {
+      opts.sentDtmf?.push(req.digits);
+      return "sent";
     },
     async setLanguage() {
       const cases = Object.hasOwn(mocks.nodes, current)

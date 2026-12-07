@@ -11,6 +11,7 @@ import type {
   FlowSpeakHandle,
 } from "./effects.js";
 import { resolvePointer } from "./json-pointer.js";
+import { isValidDtmfDigits } from "./dtmf.js";
 import { isIsoLanguage, pickText } from "./language.js";
 import { matchRule } from "./route.js";
 import { renderTemplate, type TemplatePart } from "./template.js";
@@ -102,6 +103,9 @@ export interface UserInputOptions {
   wasVoice?: boolean;
 }
 
+/** Backstop for one `recording` or `send_dtmf` call (the runtime has its own ack bounds). */
+export const CALL_CONTROL_TIMEOUT_MS = 30_000;
+
 /** Backstop for a whole llm node (all rounds and tool calls). */
 export const LLM_NODE_TIMEOUT_MS = 120_000;
 
@@ -121,6 +125,8 @@ interface Waiting {
   cancelTimer: () => void;
   enterAt: number;
   eventSeq: number;
+  /** Keypad digits collected so far (listen node with `dtmf`). */
+  digits?: string;
 }
 
 interface Frame {
@@ -263,6 +269,44 @@ export class FlowSession {
       replaced: this.pendingFinal !== undefined,
     });
     this.pendingFinal = { text, ...o };
+    return Promise.resolve();
+  }
+
+  /**
+   * A keypad digit (`0-9*#A-D`) from a phone caller. It counts only while a
+   * `listen` node with `dtmf` is waiting; otherwise it is dropped.
+   */
+  onDtmf(digit: string): Promise<void> {
+    if (this._ended || !this.started) return Promise.resolve();
+    const w = this.waiting;
+    if (!w || !/^[0-9*#A-D]$/.test(digit)) return Promise.resolve();
+    const node = this.compiled.nodes[w.index]!;
+    if (node.type !== "listen" || node.dtmf === undefined)
+      return Promise.resolve();
+    const cfg = node.dtmf;
+    if (digit === cfg.terminator) {
+      this.resumeListen(w, "dtmf", undefined, w.digits ?? "");
+      return this.drive();
+    }
+    w.digits = (w.digits ?? "") + digit;
+    if (w.digits.length >= cfg.maxDigits) {
+      this.resumeListen(w, "dtmf", undefined, w.digits);
+      return this.drive();
+    }
+    // The first digit replaces the no-input timer; every digit restarts the pause timer.
+    w.cancelTimer();
+    const seq = w.seq;
+    w.cancelTimer = this.fx.clock.setTimeout(() => {
+      const cur = this.waiting;
+      if (!cur || cur !== w || cur.seq !== seq || this._ended) return;
+      try {
+        this.resumeListen(cur, "dtmf", undefined, cur.digits ?? "");
+      } catch {
+        this.failEffect();
+        return;
+      }
+      void this.drive();
+    }, cfg.timeoutMs);
     return Promise.resolve();
   }
 
@@ -643,8 +687,9 @@ export class FlowSession {
 
   private resumeListen(
     w: Waiting,
-    how: "input" | "timeout",
+    how: "input" | "timeout" | "dtmf",
     input?: UserInput,
+    digits?: string,
   ): void {
     const node = this.compiled.nodes[w.index]!;
     if (
@@ -669,8 +714,14 @@ export class FlowSession {
           this.scope[node.saveAs] = input.text;
           changed.push(node.saveAs);
         }
+        if (node.type === "listen" && node.dtmf !== undefined)
+          this.markSource("speech", changed);
         target = node.next;
       }
+    } else if (how === "dtmf") {
+      this.cancelChatSpeech();
+      this.markSource("dtmf", changed, digits ?? "");
+      target = node.next;
     } else {
       target = node.onNoInput!;
     }
@@ -700,6 +751,23 @@ export class FlowSession {
         ? node.buttons
         : node.sections.flatMap((sec) => sec.rows);
     return options.find((o) => o.id === input.buttonId)?.next ?? node.onOther;
+  }
+
+  /** `last.source` is `speech` or `dtmf`; `last.digits` exists only for `dtmf`. */
+  private markSource(
+    source: "speech" | "dtmf",
+    changed: string[],
+    digits?: string,
+  ): void {
+    this.vars["last.source"] = source;
+    changed.push("last.source");
+    if (source === "dtmf") {
+      this.vars["last.digits"] = digits ?? "";
+      changed.push("last.digits");
+    } else if (Object.hasOwn(this.vars, "last.digits")) {
+      delete this.vars["last.digits"];
+      changed.push("last.digits");
+    }
   }
 
   private applyInput(input: UserInput, changed: string[]): void {
@@ -1172,6 +1240,7 @@ export class FlowSession {
             this.pendingFinal = undefined;
             const changed: string[] = [];
             this.applyInput(p, changed);
+            if (node.dtmf !== undefined) this.markSource("speech", changed);
             this.stepsThisTurn = 0;
             this.turnStartSeq = this.stepSeq;
             done(node.next, { varsChanged: changed });
@@ -1461,6 +1530,41 @@ export class FlowSession {
             });
           }
           done(node.next);
+          break;
+        }
+        case "recording": {
+          const out = await this.bounded(CALL_CONTROL_TIMEOUT_MS, async () =>
+            this.fx.recording
+              ? this.fx.recording(node.action)
+              : { ok: false, reason: "unsupported" },
+          );
+          if (this.stale(seq)) return;
+          const ok = out.k === "ok" && out.v.ok;
+          done(ok ? node.next : node.onFailed, { edge: ok ? "ok" : "failed" });
+          break;
+        }
+        case "send_dtmf": {
+          const digits = this.render(node.digits);
+          let result: string;
+          if (!isValidDtmfDigits(digits)) result = "invalid_digits";
+          else {
+            const client =
+              node.client === undefined ? "" : this.render(node.client).trim();
+            const out = await this.bounded(CALL_CONTROL_TIMEOUT_MS, async () =>
+              this.fx.sendDtmf
+                ? this.fx.sendDtmf({
+                    digits,
+                    ...(client !== "" ? { clientId: client } : {}),
+                  })
+                : "unsupported",
+            );
+            if (this.stale(seq)) return;
+            result = out.k === "ok" ? out.v : "failed";
+          }
+          const ok = result === "sent";
+          done(ok ? node.next : node.onFailed, {
+            edge: ok ? "sent" : "failed",
+          });
           break;
         }
         case "wait": {

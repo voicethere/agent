@@ -89,8 +89,30 @@ type CompiledNodeBody =
       type: "listen";
       id: string;
       timeoutMs: number;
+      dtmf:
+        | {
+            maxDigits: number;
+            terminator: string | undefined;
+            timeoutMs: number;
+          }
+        | undefined;
       next: number;
       onNoInput: number;
+    }
+  | {
+      type: "recording";
+      id: string;
+      action: "start" | "pause" | "resume" | "stop";
+      next: number;
+      onFailed: number;
+    }
+  | {
+      type: "send_dtmf";
+      id: string;
+      digits: TemplatePart[];
+      client: TemplatePart[] | undefined;
+      next: number;
+      onFailed: number;
     }
   | { type: "wait"; id: string; ms: number; next: number }
   | {
@@ -426,8 +448,33 @@ export function compileFlow(flow: FlowDocument): CompiledFlow {
           type: "listen",
           id: n.id,
           timeoutMs: n.timeoutMs ?? 8000,
+          dtmf:
+            n.dtmf === undefined
+              ? undefined
+              : {
+                  maxDigits: n.dtmf.maxDigits ?? 1,
+                  terminator: n.dtmf.terminator,
+                  timeoutMs: n.dtmf.timeoutMs ?? 5000,
+                },
           next: ix(n.next),
           onNoInput: ix(n.onNoInput),
+        };
+      case "recording":
+        return {
+          type: "recording",
+          id: n.id,
+          action: n.action,
+          next: ix(n.next),
+          onFailed: ix(n.onFailed),
+        };
+      case "send_dtmf":
+        return {
+          type: "send_dtmf",
+          id: n.id,
+          digits: parseTemplate(n.digits),
+          client: n.client === undefined ? undefined : parseTemplate(n.client),
+          next: ix(n.next),
+          onFailed: ix(n.onFailed),
         };
       case "wait":
         return { type: "wait", id: n.id, ms: n.ms, next: ix(n.next) };

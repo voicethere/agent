@@ -10,7 +10,11 @@ import {
   FLOW_SCHEMA_VERSION,
   type JsonSchema,
 } from "./schema.js";
-import { FLOW_DEFAULT_CHANNELS, FLOW_LOOP_MAX } from "./types.js";
+import {
+  FLOW_DEFAULT_CHANNELS,
+  FLOW_DTMF_MAX_DIGITS,
+  FLOW_LOOP_MAX,
+} from "./types.js";
 import type { FlowChannel } from "./types.js";
 import {
   FLOW_CHANNEL_LIMITS,
@@ -20,6 +24,7 @@ import {
   isoDurationMs,
   type FlowChannelLimits,
 } from "./channel-support.js";
+import { isValidDtmfDigits } from "./dtmf.js";
 import { isIsoLanguage } from "./language.js";
 import { parseTemplate, templateVars } from "./template.js";
 import type {
@@ -49,9 +54,15 @@ const BUILTINS = new Set([
   "last.messageType",
   "last.buttonId",
   "last.wasVoice",
+  "last.source",
+  "last.digits",
+  "call.from",
+  "call.to",
+  "call.callId",
   "session.id",
   "session.channel",
   "session.via",
+  "session.transport",
   "session.language",
   "lastError.code",
   "lastError.node",
@@ -163,6 +174,11 @@ function targetsOf(n: FlowNode, b: string): { path: string; target: string }[] {
     case "set":
     case "wait":
       add("next", n.next);
+      break;
+    case "recording":
+    case "send_dtmf":
+      add("next", n.next);
+      add("onFailed", n.onFailed);
       break;
     case "listen":
     case "msg_listen":
@@ -289,6 +305,10 @@ function templatesOf(
       break;
     case "route":
       cb(`${b}/input`, n.input ?? "{{last.transcript}}");
+      break;
+    case "send_dtmf":
+      cb(`${b}/digits`, n.digits);
+      if (n.client !== undefined) cb(`${b}/client`, n.client);
       break;
     case "set":
       for (const [k, v] of Object.entries(n.assign)) {
@@ -1100,6 +1120,18 @@ export function validateFlow(
       );
     }
 
+    // send_dtmf: a literal digit string is checked at save time; a templated one at run time
+    nodes.forEach((n, i) => {
+      if (n.type !== "send_dtmf" || typeof n.digits !== "string") return;
+      if (n.digits.includes("{{") || isValidDtmfDigits(n.digits)) return;
+      err(
+        "FLOW_DTMF_DIGITS_INVALID",
+        `Digits must be 1 to ${FLOW_DTMF_MAX_DIGITS} characters from 0-9, *, #, A-D and "," (500 ms pause)`,
+        `${base}/nodes/${i}/digits`,
+        qid(n.id),
+      );
+    });
+
     // routes
     nodes.forEach((n, i) => {
       if (n.type !== "route") return;
@@ -1148,6 +1180,8 @@ export function validateFlow(
         if (head === "route")
           return nodes.some((n) => n.type === "route" && n.id === tail);
         if (head === "error") return byId.has(tail);
+        // Phone call headers the trunk passes through; unknown names render empty.
+        if (head === "call" && tail.startsWith("headers.")) return true;
       }
       const parts = name.split(".");
       for (let k = parts.length - 1; k >= 1; k--) {

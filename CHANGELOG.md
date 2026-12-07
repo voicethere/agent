@@ -6,6 +6,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+## [0.47.0] - 2026-12-08
+
 ### Added
 
 - Telegram as a messaging channel. `MessageContext.channel` and flow channels accept `"telegram"`, and `MessageContext.user.telegramId` carries the sender. Button ids on Telegram are checked as at most 64 UTF-8 bytes (the `callback_data` limit); buttons are capped at 8 with 64-character titles (our own limits, Telegram documents none). `MSG_UNSUPPORTED_ON_CHANNEL` means the feature does not exist on the channel (lists and templates on Telegram, `sendCallButton` outside Telegram); `MSG_INVALID_MESSAGE` stays for limit and shape violations.

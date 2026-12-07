@@ -62,15 +62,30 @@ describe("mcp over stdio", () => {
     expect(list.result.tools.map((t) => t.name)).toContain("project_info");
   });
 
-  it("exits 2 with a message for --http until HTTP mode lands", async () => {
-    const child = spawn(process.execPath, [CLI, "mcp", dir, "--http"]);
+  it("serves HTTP on loopback with --http, prints the banner, and exits 0 on SIGTERM", async () => {
+    const child = spawn(
+      process.execPath,
+      [CLI, "mcp", dir, "--http", "--port", "0"],
+      { stdio: ["pipe", "pipe", "pipe"] },
+    );
     let err = "";
     child.stderr.setEncoding("utf8");
     child.stderr.on("data", (d: string) => {
       err += d;
     });
-    const code = await new Promise<number | null>((r) => child.on("close", r));
-    expect(code).toBe(2);
-    expect(err).toContain("HTTP mode arrives in the next version");
+    const exited = new Promise<number | null>((r) => child.on("close", r));
+    const deadline = Date.now() + 10_000;
+    let port = 0;
+    while (Date.now() < deadline && !port) {
+      const m = /Listening on http:\/\/127\.0\.0\.1:(\d+)/.exec(err);
+      if (m) port = Number(m[1]);
+      else await new Promise((r) => setTimeout(r, 25));
+    }
+    expect(port).toBeGreaterThan(0);
+    expect(err).toContain("Connect local project");
+    const res = await fetch(`http://127.0.0.1:${port}/healthz`);
+    expect(res.status).toBe(200);
+    child.kill("SIGTERM");
+    expect(await exited).toBe(0);
   });
 });

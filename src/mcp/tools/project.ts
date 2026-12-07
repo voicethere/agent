@@ -28,7 +28,7 @@ const MAX_SCAN_BYTES = 1024 * 1024;
 
 type Kind = "flow" | "llm" | "code" | "none";
 
-function detect(ctx: McpContext): {
+export function detect(ctx: McpContext): {
   kind: Kind;
   entryPath: string | null;
   unsupported: string[];

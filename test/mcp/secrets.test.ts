@@ -26,7 +26,11 @@ let root: string;
 let client: Client;
 const seen: string[] = [];
 
-async function connect(): Promise<void> {
+async function connect(
+  beforeConnect?: (
+    server: ReturnType<typeof createVoiceThereMcpServer>,
+  ) => void,
+): Promise<void> {
   const workspace = createWorkspace(root);
   const ctx: McpContext = {
     root: workspace.root,
@@ -35,6 +39,7 @@ async function connect(): Promise<void> {
     log: (l) => seen.push(l),
   };
   const server = createVoiceThereMcpServer(ctx);
+  beforeConnect?.(server);
   const [a, b] = InMemoryTransport.createLinkedPair();
   client = new Client({ name: "test", version: "0.0.0" });
   await Promise.all([server.connect(a), client.connect(b)]);
@@ -223,6 +228,26 @@ describe("secrets tools", () => {
     expect(seen.join("\n")).not.toContain(CANARY);
   });
 
+  it("redacts a tool that throws, registered after server creation", async () => {
+    await client.close();
+    await connect((server) => {
+      server.registerTool(
+        "late_throw",
+        { description: "x", inputSchema: {} },
+        async () => {
+          throw new Error("boom " + CANARY);
+        },
+      );
+    });
+    await call("secrets_set", { name: "AGENT_X", value: CANARY });
+    const res = await call("late_throw", {});
+    expect(res.isError).toBe(true);
+    expect((res.content as Array<{ text: string }>)[0]!.text).toBe(
+      "boom [redacted:AGENT_X]",
+    );
+    expect(seen.join("\n")).not.toContain(CANARY);
+  });
+
   it("refuses to write back a redacted placeholder", async () => {
     await call("secrets_set", { name: "AGENT_X", value: CANARY });
     const rev = (
@@ -249,6 +274,12 @@ describe("secrets tools", () => {
 });
 
 describe("redactSecrets", () => {
+  it("redacts the JSON-escaped form", () => {
+    const V = 'pa"ss\\wo\trd1';
+    expect(redactSecrets(JSON.stringify({ m: V }), new Map([["K", V]]))).toBe(
+      '{"m":"[redacted:K]"}',
+    );
+  });
   it("replaces a value of length >= 6 with its name", () => {
     expect(
       redactSecrets("x canary-value-123456 y", new Map([["K", CANARY]])),

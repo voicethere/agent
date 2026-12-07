@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { McpToolError } from "./errors.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { McpContext } from "./context.js";
@@ -72,7 +73,10 @@ function guardWorkspace(ws: Workspace, store: SecretsStore): Workspace {
   });
 }
 
-/** Wraps registerTool so every result (and tool error) is redacted once, whatever tool made it. */
+/**
+ * Register tools only via server.registerTool; tool() and raw setRequestHandler bypass redaction.
+ * Wraps registerTool so every result (and tool error) is redacted once, whatever tool made it.
+ */
 function redactEveryToolResult(server: McpServer, store: SecretsStore): void {
   const reg = server.registerTool.bind(server) as (...a: unknown[]) => unknown;
   (server as { registerTool: unknown }).registerTool = (
@@ -82,7 +86,28 @@ function redactEveryToolResult(server: McpServer, store: SecretsStore): void {
   ) =>
     reg(name, config, async (...a: unknown[]) => {
       const values = store.allValues();
-      const res = redactDeep(await cb(...a), values) as {
+      let out: unknown;
+      try {
+        out = await cb(...a);
+      } catch (err) {
+        // Redact a thrown error too: the SDK would otherwise map it unredacted.
+        if (
+          err instanceof McpError &&
+          err.code === ErrorCode.UrlElicitationRequired
+        ) {
+          throw err;
+        }
+        out = {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: err instanceof Error ? err.message : String(err),
+            },
+          ],
+        };
+      }
+      const res = redactDeep(out, values) as {
         structuredContent?: unknown;
         content?: Array<{ type: string; text?: string }>;
       };

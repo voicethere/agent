@@ -1,3 +1,4 @@
+import { isMessagingChannel } from "./channel-support.js";
 import { renderValue } from "./compile.js";
 import { cancelReason } from "./abort.js";
 import type { CompiledFlow, CompiledNode } from "./compile.js";
@@ -81,6 +82,8 @@ export interface FlowSessionOptions {
   maxStepsPerTurn?: number;
   /** Starting `session.language` (ISO 639-1), when known. */
   language?: string;
+  /** How the session was started (`session.via`), e.g. `telegram_miniapp`. Default: empty. */
+  via?: string;
 }
 
 export interface UserInputOptions {
@@ -187,7 +190,11 @@ export class FlowSession {
       Object.create(null) as Record<string, unknown>,
       compiled.defaults,
       opts.initialVars ?? {},
-      { "session.id": opts.sessionId, "session.channel": opts.channel },
+      {
+        "session.id": opts.sessionId,
+        "session.channel": opts.channel,
+        "session.via": opts.via ?? "",
+      },
     );
     const startLang =
       opts.language ?? this.fx.getLanguage?.() ?? compiled.language;
@@ -375,6 +382,7 @@ export class FlowSession {
     const base = {
       "session.id": this.opts.sessionId,
       "session.channel": this.channel,
+      "session.via": this.opts.via ?? "",
     };
     if (!ok) {
       this.vars = Object.assign(
@@ -1150,6 +1158,31 @@ export class FlowSession {
           done(node.next);
           break;
         }
+        case "tg_call_button": {
+          const text = this.render(node.text);
+          const label = this.render(node.buttonLabel);
+          this.history.push({ role: "assistant", text });
+          if (this.channel !== "telegram" || !this.fx.sendCallButton) {
+            fail("FLOW_NODE_UNSUPPORTED_ON_CHANNEL");
+            break;
+          }
+          const r = await this.fx
+            .sendCallButton(text, label, { turnId: this.turnId })
+            .then(
+              () => ({ ok: true as const }),
+              (e: unknown) => ({
+                ok: false as const,
+                code: errorCode(e, "MSG_SEND_FAILED"),
+              }),
+            );
+          if (this.stale(seq)) return;
+          if (!r.ok) {
+            fail(r.code);
+            break;
+          }
+          done(node.next);
+          break;
+        }
         case "channel_entry": {
           if (node.flow !== undefined) {
             const sf = this.compiled.subflows[node.flow]!;
@@ -1218,7 +1251,7 @@ export class FlowSession {
               this.pushChatSpeech(
                 this.fx.chat?.(text, { turnId: this.turnId }),
               );
-            } else if (this.channel === "whatsapp") {
+            } else if (isMessagingChannel(this.channel)) {
               // A closing message; the session ends whether it was sent or not.
               const sent = await (
                 this.fx.sendText?.(text, {

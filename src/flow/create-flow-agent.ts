@@ -5,6 +5,7 @@ import {
   isVoiceLanguageSwitchAvailable,
   parseChatText,
   prepareVoiceLanguage,
+  sendCallButton as messagingSendCallButton,
   sendText as messagingSendText,
   setMessagingStateProvider,
 } from "../runtime.js";
@@ -409,6 +410,11 @@ export function createFlowAgent(opts: CreateFlowAgentOptions): AgentHandlers {
           baseEffects.sendText ??
           (async (text: string) => {
             await messagingSendText(sessionId, text);
+          }),
+        sendCallButton:
+          baseEffects.sendCallButton ??
+          (async (text: string, label: string) => {
+            await messagingSendCallButton(sessionId, { text, label });
           }),
       };
       const effects = mocks ? createMockEffects(withSend, mocks) : withSend;

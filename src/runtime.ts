@@ -83,6 +83,7 @@ import {
   MessagingError,
   validateButtons,
   validateList,
+  validateCallButton,
   validateMedia,
   validateTemplate,
   validateText,
@@ -1870,6 +1871,21 @@ export async function sendList(
   });
 }
 
+/**
+ * Send a Telegram message with a button that opens the call page.
+ * Throws `MSG_INVALID_MESSAGE` on any other channel.
+ */
+export async function sendCallButton(
+  sessionId: string,
+  options: { text: string; label: string },
+): Promise<MessagingSendResult> {
+  validateCallButton(messagingChannelOf(sessionId), options);
+  return sendMessagingRequest(sessionId, "call_button", {
+    text: options.text,
+    label: options.label,
+  });
+}
+
 /** Send a media message by URL. */
 export async function sendMedia(
   sessionId: string,
@@ -1909,6 +1925,7 @@ export const messaging = {
   sendButtons,
   sendList,
   sendMedia,
+  sendCallButton,
   reply,
 };
 

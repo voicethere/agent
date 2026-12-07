@@ -3,7 +3,7 @@
  * Pure module: no IPC, no state.
  */
 
-export type MessagingChannel = "whatsapp";
+export type MessagingChannel = "whatsapp" | "telegram";
 
 export type MessagingMessageType = "text" | "audio" | "interactive" | "media";
 
@@ -20,7 +20,7 @@ export interface MessageContext {
   interactiveReplyId?: string;
   media?: { mimeType: string; bytes: number };
   receivedAt: string;
-  user: { key: string; waId?: string };
+  user: { key: string; waId?: string; telegramId?: string };
 }
 
 export interface MessagingSendResult {
@@ -76,6 +76,8 @@ export interface ChannelLimits {
   listRowDescription: number;
   listSectionTitle: number;
   supportsTemplates: boolean;
+  /** False when the channel has no list messages (validateList throws). */
+  supportsLists: boolean;
 }
 
 export const CHANNEL_LIMITS: Record<MessagingChannel, ChannelLimits> = {
@@ -94,19 +96,51 @@ export const CHANNEL_LIMITS: Record<MessagingChannel, ChannelLimits> = {
     listRowDescription: 72,
     listSectionTitle: 24,
     supportsTemplates: true,
+    supportsLists: true,
+  },
+  // buttonId: Telegram `callback_data` is 1-64 BYTES (not characters), see
+  // https://core.telegram.org/bots/api#inlinekeyboardbutton ; buttonBody: the
+  // `sendMessage` text limit, 1-4096 characters.
+  // maxButtons (8) and buttonTitle (64) are OUR UI caps: Telegram documents no
+  // limit for either. Lists and templates do not exist on Telegram.
+  telegram: {
+    maxButtons: 8,
+    buttonTitle: 64,
+    buttonId: 64,
+    buttonBody: 4096,
+    listBody: 0,
+    listButtonText: 0,
+    listRows: 0,
+    listRowTitle: 0,
+    listRowId: 0,
+    listRowDescription: 0,
+    listSectionTitle: 0,
+    supportsTemplates: false,
+    supportsLists: false,
   },
 };
+
+/** UTF-8 byte length of `value`. */
+function byteLength(value: string): number {
+  return new TextEncoder().encode(value).length;
+}
 
 function invalid(message: string): MessagingError {
   return new MessagingError("MSG_INVALID_MESSAGE", message);
 }
 
-function requireText(value: unknown, field: string, max?: number): string {
+function requireText(
+  value: unknown,
+  field: string,
+  max?: number,
+  unit: "characters" | "bytes" = "characters",
+): string {
   if (typeof value !== "string" || value.trim().length === 0) {
     throw invalid(`${field} must be a non-empty string`);
   }
-  if (max !== undefined && value.length > max) {
-    throw invalid(`${field} must be at most ${max} characters`);
+  const size = unit === "bytes" ? byteLength(value) : value.length;
+  if (max !== undefined && size > max) {
+    throw invalid(`${field} must be at most ${max} ${unit}`);
   }
   return value;
 }
@@ -120,10 +154,12 @@ export function validateTemplate(
   template: { name: unknown; language: unknown },
 ): void {
   if (!CHANNEL_LIMITS[channel].supportsTemplates) {
-    throw new MessagingError(
-      "MSG_UNSUPPORTED_ON_CHANNEL",
-      `templates are not supported on ${channel}`,
-    );
+    throw channel === "telegram"
+      ? invalid("templates are not available on Telegram")
+      : new MessagingError(
+          "MSG_UNSUPPORTED_ON_CHANNEL",
+          `templates are not supported on ${channel}`,
+        );
   }
   requireText(template.name, "name");
   requireText(template.language, "language");
@@ -145,7 +181,12 @@ export function validateButtons(
   }
   const seen = new Set<string>();
   for (const button of buttons as MessagingButton[]) {
-    requireText(button?.id, "button id", limits.buttonId);
+    requireText(
+      button?.id,
+      "button id",
+      limits.buttonId,
+      channel === "telegram" ? "bytes" : "characters",
+    );
     requireText(button?.title, "button title", limits.buttonTitle);
     if (seen.has(button.id)) throw invalid("button ids must be unique");
     seen.add(button.id);
@@ -161,6 +202,9 @@ export function validateList(
   },
 ): void {
   const limits = CHANNEL_LIMITS[channel];
+  if (!limits.supportsLists) {
+    throw invalid("lists are not available on Telegram; use buttons");
+  }
   requireText(list.body, "body", limits.listBody);
   requireText(list.buttonText, "buttonText", limits.listButtonText);
   if (!Array.isArray(list.sections) || list.sections.length === 0) {
@@ -190,6 +234,19 @@ export function validateList(
   if (rows > limits.listRows) {
     throw invalid(`a list holds at most ${limits.listRows} rows`);
   }
+}
+
+/** A Telegram message with a button that opens the call page. */
+export function validateCallButton(
+  channel: MessagingChannel,
+  options: { text: unknown; label: unknown },
+): void {
+  if (channel !== "telegram") {
+    throw invalid("call buttons are only available on Telegram");
+  }
+  const limits = CHANNEL_LIMITS.telegram;
+  requireText(options.text, "text", limits.buttonBody);
+  requireText(options.label, "label", limits.buttonTitle);
 }
 
 export function validateMedia(media: {

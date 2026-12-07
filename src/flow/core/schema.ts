@@ -129,7 +129,7 @@ const DEFS: Record<string, JsonSchema> = {
   },
 };
 
-const CHANNEL: JsonSchema = { enum: ["voice", "chat", "whatsapp"] };
+const CHANNEL: JsonSchema = { enum: ["voice", "chat", "whatsapp", "telegram"] };
 
 export const FLOW_NODE_SCHEMAS: Record<string, JsonSchema> = {
   channel_entry: {
@@ -146,6 +146,14 @@ export const FLOW_NODE_SCHEMAS: Record<string, JsonSchema> = {
   },
   msg_send_text: node("msg_send_text", ["text", "next"], {
     text: TEXT,
+    next: TARGET,
+    onError: TARGET,
+  }),
+  tg_call_button: node("tg_call_button", ["text", "buttonLabel", "next"], {
+    // sendMessage text limit (core.telegram.org/bots/api#sendmessage).
+    text: { type: "string", maxLength: 4096 },
+    // Our own cap: the Bot API documents no button text limit.
+    buttonLabel: { type: "string", maxLength: 64 },
     next: TARGET,
     onError: TARGET,
   }),

@@ -73,6 +73,16 @@ export interface FlowEffects {
    */
   sendText?(text: string, o: { turnId: string }): Promise<void>;
   /**
+   * A Telegram message with a button that opens the call page. Resolves after
+   * the channel accepted it; rejects with an error carrying `code`. Absent
+   * outside Telegram.
+   */
+  sendCallButton?(
+    text: string,
+    label: string,
+    o: { turnId: string },
+  ): Promise<void>;
+  /**
    * Awaited before each node is entered; the node runs only after the promise
    * resolves. Used by step debuggers. Absent = no await. A rejection ends the
    * session through the effect-failure path.

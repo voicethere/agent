@@ -104,7 +104,7 @@ export interface SessionStartMessage {
   /** Browser/signaling peer id for this conversation leg. */
   sessionId: string;
   /** Set on a peerless messaging session (no voice, no data channel). */
-  channel?: "whatsapp";
+  channel?: "whatsapp" | "telegram";
   /**
    * Allowlisted environment variables copied from the runner process.
    * Keys are a subset of {@link ALLOWED_CHILD_ENV_KEYS}.
@@ -1351,7 +1351,7 @@ export interface MessagingMessage {
   type: "messaging_message";
   sessionId: string;
   conversationId: string;
-  channel: "whatsapp";
+  channel: "whatsapp" | "telegram";
   messageId: string;
   kind: "text" | "audio" | "interactive" | "media";
   text?: string;
@@ -1359,7 +1359,7 @@ export interface MessagingMessage {
   interactiveReplyId?: string;
   media?: { mimeType: string; bytes: number };
   receivedAt: string;
-  user: { key: string; waId?: string };
+  user: { key: string; waId?: string; telegramId?: string };
   flowState?: unknown | null;
 }
 
@@ -1383,7 +1383,8 @@ export interface MessagingSendMessage {
     | "template"
     | "interactive_buttons"
     | "interactive_list"
-    | "media";
+    | "media"
+    | "call_button";
   payload: Record<string, unknown>;
 }
 

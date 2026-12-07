@@ -6,6 +6,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+### Added
+
+- Telegram as a messaging channel. `MessageContext.channel` and flow channels accept `"telegram"`, and `MessageContext.user.telegramId` carries the sender. Button ids on Telegram are checked as at most 64 UTF-8 bytes (the `callback_data` limit); buttons are capped at 8 with 64-character titles (our own limits, Telegram documents none). Lists and templates throw `MSG_INVALID_MESSAGE` on Telegram.
+- `messaging.sendCallButton(sessionId, { text, label })` and the flow node `tg_call_button { text, buttonLabel, next }` send a message with a button that opens the call page. Both are Telegram-only.
+- The built-in flow variable `session.via` (empty unless the session says how it started, for example `telegram_miniapp`).
+
 ## [0.46.2] - 2026-12-08
 
 ### Fixed

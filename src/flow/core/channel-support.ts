@@ -1,8 +1,14 @@
 import type { FlowChannel, FlowNodeType } from "./types.js";
 
-const ALL: readonly FlowChannel[] = ["voice", "chat", "whatsapp"];
+const ALL: readonly FlowChannel[] = ["voice", "chat", "whatsapp", "telegram"];
 const VOICE_CHAT: readonly FlowChannel[] = ["voice", "chat"];
-const MESSAGING: readonly FlowChannel[] = ["chat", "whatsapp"];
+const MESSAGING: readonly FlowChannel[] = ["chat", "whatsapp", "telegram"];
+const TELEGRAM_ONLY: readonly FlowChannel[] = ["telegram"];
+
+/** True for a channel that exchanges text messages: WhatsApp or Telegram. */
+export function isMessagingChannel(channel: FlowChannel): boolean {
+  return channel === "whatsapp" || channel === "telegram";
+}
 
 /**
  * Which channels each node type runs on: one row per node type (a new type
@@ -32,6 +38,7 @@ export const FLOW_NODE_CHANNEL_SUPPORT: Record<
   channel_entry: ALL,
   msg_send_text: MESSAGING,
   msg_listen: MESSAGING,
+  tg_call_button: TELEGRAM_ONLY,
 };
 
 /** True when a node of `type` runs on `channel`. */

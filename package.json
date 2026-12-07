@@ -218,14 +218,18 @@
     "@node-webrtc-rust/sdk": ">=0.9.0",
     "openai": "7.43.0",
     "@anthropic-ai/sdk": "1.3.0",
-    "@google/genai": "2.31.0"
+    "@google/genai": "2.31.0",
+    "@node-webrtc-rust/helpers": ">=0.23.5",
+    "@node-webrtc-rust/signaling": ">=0.23.5",
+    "@node-webrtc-rust/voice-catalog": ">=0.23.5"
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "1.3.0",
     "@google/genai": "2.31.0",
-    "@node-webrtc-rust/helpers": "0.9.9",
-    "@node-webrtc-rust/sdk": "0.9.9",
-    "@node-webrtc-rust/signaling": "0.9.9",
+    "@node-webrtc-rust/helpers": "0.23.5",
+    "@node-webrtc-rust/sdk": "0.23.5",
+    "@node-webrtc-rust/signaling": "0.23.5",
+    "@node-webrtc-rust/voice-catalog": "0.23.5",
     "@types/node": "22.20.1",
     "ajv": "8.20.0",
     "expect": "29.7.0",
@@ -247,6 +251,15 @@
       "optional": true
     },
     "@google/genai": {
+      "optional": true
+    },
+    "@node-webrtc-rust/helpers": {
+      "optional": true
+    },
+    "@node-webrtc-rust/signaling": {
+      "optional": true
+    },
+    "@node-webrtc-rust/voice-catalog": {
       "optional": true
     }
   }

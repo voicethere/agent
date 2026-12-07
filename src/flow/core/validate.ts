@@ -1082,6 +1082,27 @@ export function validateFlow(
               );
             }
           }
+          if (
+            r.channel === "whatsapp" &&
+            n.type === "llm" &&
+            n.speak === true
+          ) {
+            // The reply is stored as text; "speak" has no voice to use here.
+            const target = at ?? own;
+            const rk = `speak\u0000${target?.qid ?? ""}`;
+            if (target && !reported.has(rk)) {
+              reported.add(rk);
+              issue(
+                warnings,
+                "FLOW_LLM_SPEAK_UNSERVED_ON_CHANNEL",
+                at
+                  ? `This call reaches an "llm" node with speak on, which has no voice on ${r.channel}`
+                  : `An "llm" node with speak on has no voice on ${r.channel}`,
+                at ? at.path : (own?.path ?? ""),
+                target.qid,
+              );
+            }
+          }
           if (n.type === "subflow" || n.type === "loop") {
             const cg = graphs.get(n.flow);
             const cs = cg?.byId.get(cg.sc.start);

@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createFlowAgent } from "../../src/flow/create-flow-agent.js";
+import {
+  createFlowAgent,
+  FLOW_SESSION_END_TURN_WAIT_MS,
+} from "../../src/flow/create-flow-agent.js";
+import { FlowSession } from "../../src/flow/core/index.js";
 import type { FlowEffects } from "../../src/flow/core/index.js";
 import {
   defineAgent,
@@ -204,6 +208,84 @@ describe("flow agent on a messaging channel", () => {
     const done = await turnDone(1);
     expect(done.flowState).not.toBeNull();
     expect(done.flowState).toMatchObject({ v: 1, nodeId: "waAsk" });
+  });
+
+  describe("onSessionEnd turn wait", () => {
+    const msgCtx: any = {
+      sessionId: "s1",
+      conversationId: "c1",
+      channel: "whatsapp",
+      messageId: "m1",
+      type: "text",
+      text: "pizza",
+      receivedAt: "2026-12-07T10:00:00.000Z",
+      user: { key: "u1" },
+    };
+    const waitLogs = () =>
+      capture.send.mock.calls
+        .map((c) => c[0] as Sent)
+        .filter((m) => m?.message === "flow_session_end_turn_wait_timeout");
+
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    });
+
+    it("a turn that never settles: stop() runs after the bound and the wait is logged", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+      const stop = vi.spyOn(FlowSession.prototype, "stop");
+      const handlers = createFlowAgent({
+        flow: waFlow(),
+        effectsFactory,
+        provider: {} as any,
+        env: () => ({}),
+      });
+      sendGate = new Promise<void>(() => {});
+      void handlers.onMessage!(msgCtx);
+      await vi
+        .waitFor(() => expect(sentTexts).toEqual(["Hi on WhatsApp"]), {
+          interval: 1,
+        })
+        .catch(async () => {
+          await vi.advanceTimersByTimeAsync(0);
+          expect(sentTexts).toEqual(["Hi on WhatsApp"]);
+        });
+      const ended = handlers.onSessionEnd!({ sessionId: "s1" } as any);
+      await vi.advanceTimersByTimeAsync(FLOW_SESSION_END_TURN_WAIT_MS - 1);
+      expect(stop).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await ended;
+      expect(stop).toHaveBeenCalledTimes(1);
+      const logs = waitLogs();
+      expect(logs).toHaveLength(1);
+      expect(logs[0]).toMatchObject({
+        level: "warn",
+        fields: { waitedMs: FLOW_SESSION_END_TURN_WAIT_MS },
+      });
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("a turn that settles at once: stop() runs, no warn and no pending timer", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+      const stop = vi.spyOn(FlowSession.prototype, "stop");
+      const handlers = createFlowAgent({
+        flow: waFlow(),
+        effectsFactory,
+        provider: {} as any,
+        env: () => ({}),
+      });
+      let open!: () => void;
+      sendGate = new Promise<void>((r) => (open = r));
+      const turn = handlers.onMessage!(msgCtx);
+      await vi.advanceTimersByTimeAsync(0);
+      const ended = handlers.onSessionEnd!({ sessionId: "s1" } as any);
+      open();
+      await turn;
+      await ended;
+      expect(stop).toHaveBeenCalledTimes(1);
+      expect(waitLogs()).toEqual([]);
+      expect(vi.getTimerCount()).toBe(0);
+    });
   });
 
   it("a code agent without onMessage answers FLOW_CHANNEL_UNSERVED", async () => {

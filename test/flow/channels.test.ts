@@ -447,6 +447,48 @@ describe("channel support matrix and validator parity", () => {
     expect(ids).toEqual(["A", "B"]);
   });
 
+  it("an llm node with speak false or unset on a WhatsApp path has no warning", () => {
+    for (const speakField of [{ speak: false }, {}]) {
+      const d = doc({}, [
+        { id: "hello", type: "speak", text: "Hi", next: "bye" },
+        { id: "wa", type: "channel_entry", channel: "whatsapp", next: "ask" },
+        {
+          id: "ask",
+          type: "llm",
+          instructions: "Answer",
+          send: "conversation",
+          next: "bye",
+          onError: "bye",
+          ...speakField,
+        },
+        end("bye"),
+      ]);
+      const r = validateFlow(d);
+      expect(r.errors).toEqual([]);
+      expect(r.warnings.map((w) => w.code)).not.toContain(
+        "FLOW_LLM_SPEAK_UNSERVED_ON_CHANNEL",
+      );
+    }
+  });
+
+  it("an llm node with speak on, reachable only from voice, has no warning", () => {
+    const d = doc({ channels: ["voice"] }, [
+      {
+        id: "ask",
+        type: "llm",
+        instructions: "Answer",
+        send: "conversation",
+        speak: true,
+        next: "bye",
+        onError: "bye",
+      },
+      end("bye"),
+    ]);
+    expect(validateFlow(d).warnings.map((w) => w.code)).not.toContain(
+      "FLOW_LLM_SPEAK_UNSERVED_ON_CHANNEL",
+    );
+  });
+
   it("the shipped templates still validate", () => {
     for (const t of ["flow-agent", "airline-support"]) {
       const raw = JSON.parse(
@@ -582,6 +624,50 @@ describe("ended and error-handler snapshots", () => {
     expect(b.s.variables["last.resetReason"]).toBeUndefined();
     await b.s.onUserText("ok", { source: "whatsapp" });
     expect(b.h.ends).toEqual(["handled"]);
+  });
+});
+
+describe("end node text on WhatsApp", () => {
+  function byeDoc(): any {
+    return doc({ channels: ["voice", "chat", "whatsapp"] }, [
+      { id: "bye", type: "end", reason: "done", text: "Bye {{x}}" },
+    ]);
+  }
+  function raw(sendText: (t: string) => Promise<void>) {
+    const h = makeHarness();
+    const s = new FlowSession(
+      compileFlow(byeDoc()),
+      { ...h.effects, sendText },
+      { sessionId: "s1", channel: "whatsapp", initialVars: { x: "you" } },
+    );
+    return { h, s };
+  }
+
+  it("an end node's text is sent as a WhatsApp message", async () => {
+    const sent: string[] = [];
+    const { h, s } = raw(async (t) => {
+      sent.push(t);
+    });
+    await s.start();
+    expect(sent.at(-1)).toBe("Bye you");
+    expect(h.ends).toEqual(["done"]);
+    expect(h.speaks).toEqual([]);
+  });
+
+  it("a failed end-text send still ends the session", async () => {
+    const { h, s } = raw(() => Promise.reject(new Error("down")));
+    await s.start();
+    expect(h.ends).toEqual(["done"]);
+    expect(
+      h.logs.filter((l) => l.message === "flow_end_text_not_sent"),
+    ).toEqual([
+      {
+        level: "warn",
+        message: "flow_end_text_not_sent",
+        fields: { nodeId: "bye" },
+      },
+    ]);
+    expect(s.snapshot().ended).toBe(true);
   });
 });
 

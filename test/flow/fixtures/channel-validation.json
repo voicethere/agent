@@ -299,6 +299,56 @@
           "path": "/nodes/0"
         }
       ]
+    },
+    {
+      "name": "an llm node with speak on the WhatsApp entry path",
+      "flow": {
+        "version": 2,
+        "start": "hello",
+        "models": {
+          "default": {
+            "provider": "openrouter",
+            "model": "m",
+            "apiKeySecret": "AGENT_K"
+          }
+        },
+        "nodes": [
+          {
+            "id": "hello",
+            "type": "speak",
+            "text": "Hi",
+            "next": "bye"
+          },
+          {
+            "id": "wa",
+            "type": "channel_entry",
+            "channel": "whatsapp",
+            "next": "ask"
+          },
+          {
+            "id": "ask",
+            "type": "llm",
+            "instructions": "Answer",
+            "send": "conversation",
+            "speak": true,
+            "next": "bye",
+            "onError": "bye"
+          },
+          {
+            "id": "bye",
+            "type": "end",
+            "reason": "done"
+          }
+        ]
+      },
+      "severity": "warning",
+      "expected": [
+        {
+          "code": "FLOW_LLM_SPEAK_UNSERVED_ON_CHANNEL",
+          "nodeId": "ask",
+          "path": "/nodes/2"
+        }
+      ]
     }
   ]
 }

@@ -91,6 +91,12 @@ function codeOf(err: unknown): string {
  * task and return (`rt.serial-queue-head-of-line`): they never await a speak,
  * an HTTP call or an LLM round.
  */
+/**
+ * Longest `onSessionEnd` waits for a running turn: the runner's 120 s turn
+ * bound plus 5 s. After that the session is stopped without the turn's report.
+ */
+export const FLOW_SESSION_END_TURN_WAIT_MS = 125_000;
+
 /** Global key of the tool-name capture hook (see `createFlowAgent`). */
 export const FLOW_TOOL_CAPTURE_KEY = Symbol.for("voicethere.flowToolCapture");
 
@@ -340,10 +346,30 @@ export function createFlowAgent(opts: CreateFlowAgentOptions): AgentHandlers {
       const sessionId = ctx.sessionId;
       const running = inflight.get(sessionId);
       if (running) {
-        // The turn still reports its snapshot (turn_done); the runner's turn
-        // bound caps this wait.
+        // The turn still reports its snapshot (turn_done), so wait for it, but
+        // only up to the runner's turn bound plus a margin: a hung llm, http or
+        // mcp node must not outlive the session. stop() runs either way.
         endedDuringTurn.add(sessionId);
-        await running;
+        const startedAt = Date.now();
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const timedOut = new Promise<"timeout">((resolve) => {
+          timer = setTimeout(
+            () => resolve("timeout"),
+            FLOW_SESSION_END_TURN_WAIT_MS,
+          );
+        });
+        try {
+          const r = await Promise.race([running.then(() => "done"), timedOut]);
+          if (r === "timeout")
+            agentLog(
+              "warn",
+              "flow_session_end_turn_wait_timeout",
+              { waitedMs: Date.now() - startedAt },
+              sessionId,
+            );
+        } finally {
+          clearTimeout(timer);
+        }
       } else {
         lastSnapshot.delete(sessionId);
       }

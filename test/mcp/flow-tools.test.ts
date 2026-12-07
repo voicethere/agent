@@ -379,8 +379,7 @@ describe("flow tools", () => {
     await connect(root, 5);
     const { out } = await call("tools_list_custom");
     expect(out).toMatchObject({ names: [], complete: false });
-    const until = Date.now() + 5000;
-    while (buildDirFiles().length > 0 && Date.now() < until) {
+    for (let i = 0; i < 100 && buildDirFiles().length > 0; i++) {
       await new Promise((r) => setTimeout(r, 50));
     }
     expect(buildDirFiles()).toEqual([]);
@@ -455,7 +454,7 @@ describe("flow tools", () => {
   const rewrite = (rel: string, content: string): void => {
     const p = join(root, rel);
     writeFileSync(p, content);
-    const t = new Date(Date.now() + 5000 * ++rewrites);
+    const t = new Date(1_900_000_000_000 + 5000 * ++rewrites);
     utimesSync(p, t, t);
   };
   let rewrites = 0;

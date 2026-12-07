@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { statSync } from "node:fs";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import {
@@ -115,6 +116,19 @@ const toolNamesCache = new Map<
   { key: string; result: ToolNamesResult }
 >();
 
+/** True while every input the bundle was built from still has its mtime and size. */
+function inputsUnchanged(result: ToolNamesResult): boolean {
+  if (result.inputs === undefined) return false;
+  try {
+    return result.inputs.every((i) => {
+      const st = statSync(i.abs);
+      return st.mtimeMs === i.mtimeMs && st.size === i.size;
+    });
+  } catch {
+    return false;
+  }
+}
+
 /** Loads the tool names from the project's own entry. Incomplete when there is no flow project. */
 async function scanProject(ctx: McpContext): Promise<ToolNamesResult> {
   const located = locate(ctx);
@@ -123,14 +137,18 @@ async function scanProject(ctx: McpContext): Promise<ToolNamesResult> {
   }
   const key = `${ctx.root}:${ctx.workspace.revision()}`;
   const cached = toolNamesCache.get(ctx.root);
-  if (cached?.key === key) return cached.result;
+  if (cached?.key === key && inputsUnchanged(cached.result)) {
+    return cached.result;
+  }
   const result = await loadCustomToolNames(ctx, {
     entryPath: located.entryPath,
     ...(ctx.toolNamesTimeoutMs === undefined
       ? {}
       : { timeoutMs: ctx.toolNamesTimeoutMs }),
   });
-  if (result.complete) toolNamesCache.set(ctx.root, { key, result });
+  if (result.complete && result.inputs !== undefined) {
+    toolNamesCache.set(ctx.root, { key, result });
+  }
   return result;
 }
 

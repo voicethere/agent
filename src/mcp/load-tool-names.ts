@@ -1,5 +1,5 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { buildAgentBundle } from "../build-bundle.js";
 import { startSandboxedChild } from "../sandbox/start-child.js";
 import type { McpContext } from "./context.js";
@@ -7,9 +7,20 @@ import type { McpContext } from "./context.js";
 /** Bound of one tool-name load: the bundle step plus a run of the project's entry. */
 export const TOOL_NAMES_LOAD_TIMEOUT_MS = 30_000;
 
+export interface ToolNamesInput {
+  abs: string;
+  mtimeMs: number;
+  size: number;
+}
+
 export interface ToolNamesResult {
   names: string[];
   complete: boolean;
+  /**
+   * Files the bundle was built from, with the stat seen at load time. Absent when a
+   * stat failed: the result is then not cacheable.
+   */
+  inputs?: ToolNamesInput[];
   /** A short message of ours. Never child output or environment. */
   error?: string;
 }
@@ -127,6 +138,29 @@ function runChild(
   });
 }
 
+const PLUGIN_NAMESPACE = /^[\w-]+:/;
+
+/** Stat of every real input of the bundle, or null when any stat fails. */
+function statInputs(
+  root: string,
+  keys: string[],
+  wrapperPath: string,
+): ToolNamesInput[] | null {
+  const inputs: ToolNamesInput[] = [];
+  for (const key of keys) {
+    if (PLUGIN_NAMESPACE.test(key)) continue;
+    const abs = resolve(root, key);
+    if (abs === wrapperPath) continue;
+    try {
+      const st = statSync(abs);
+      inputs.push({ abs, mtimeMs: st.mtimeMs, size: st.size });
+    } catch {
+      return null;
+    }
+  }
+  return inputs;
+}
+
 /**
  * Learns the names of the project's custom tools by running its own entry in a sandboxed
  * child (the same trust as running the agent). The entry is bundled behind a wrapper that
@@ -156,11 +190,13 @@ export async function loadCustomToolNames(
   try {
     mkdirSync(buildDir, { recursive: true });
     writeFileSync(wrapperPath, wrapperSource(join(ctx.root, opts.entryPath)));
-    build = buildAgentBundle({
+    const built = buildAgentBundle({
       entry: wrapperPath,
       outfile: bundlePath,
       cwd: ctx.root,
+      metafile: true,
     });
+    build = built;
     void build.then(
       () => {
         buildSettled = true;
@@ -169,8 +205,10 @@ export async function loadCustomToolNames(
         buildSettled = true;
       },
     );
+    let metafileInputs: string[] = [];
     try {
-      await withTimeout(build, timeoutMs);
+      const done = await withTimeout(built, timeoutMs);
+      metafileInputs = Object.keys(done.metafile?.inputs ?? {});
     } catch (err) {
       return err instanceof TimeoutError
         ? failed("build", BUILD_TIMEOUT_MESSAGE)
@@ -183,7 +221,9 @@ export async function loadCustomToolNames(
     if (!result.complete) {
       failed("run", result.error ?? "The agent entry failed to load.");
     }
-    return result;
+    if (!result.complete) return result;
+    const inputs = statInputs(ctx.root, metafileInputs, wrapperPath);
+    return inputs === null ? result : { ...result, inputs };
   } catch {
     return failed("load", "Loading the tool names failed.");
   } finally {

@@ -7,6 +7,7 @@ import {
   readFileSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -448,6 +449,71 @@ describe("flow tools", () => {
     await connect(root);
     const { out } = await call("tools_list_custom");
     expect(out).toEqual({ names: [], complete: false });
+  });
+
+  /** Rewrites a file and bumps its mtime so the test does not depend on timestamp resolution. */
+  const rewrite = (rel: string, content: string): void => {
+    const p = join(root, rel);
+    writeFileSync(p, content);
+    const t = new Date(Date.now() + 5000 * ++rewrites);
+    utimesSync(p, t, t);
+  };
+  let rewrites = 0;
+  const toolsFile = (name: string): string =>
+    `export const tools = [${TOOL_SRC(JSON.stringify(name))}];\n`;
+
+  it("an edit to an imported *.local.ts reloads the names", async () => {
+    useTemplate("airline-support");
+    writeFileSync(
+      join(root, "tools.ts"),
+      'export { tools } from "./tools.local";\n',
+    );
+    writeFileSync(join(root, "tools.local.ts"), toolsFile("first"));
+    await connect(root);
+    expect((await call("tools_list_custom")).out.names).toEqual(["first"]);
+    rewrite("tools.local.ts", toolsFile("second"));
+    expect((await call("tools_list_custom")).out.names).toEqual(["second"]);
+  });
+
+  it("an edit inside node_modules reloads the names", async () => {
+    useTemplate("airline-support");
+    const dir = join(root, "node_modules", "vt-test-tools");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "package.json"),
+      '{"name":"vt-test-tools","version":"1.0.0","main":"index.js"}',
+    );
+    writeFileSync(
+      join(root, "tools.ts"),
+      'export { tools } from "vt-test-tools";\n',
+    );
+    rewrite(
+      "node_modules/vt-test-tools/index.js",
+      toolsFile("first").replace("export const tools", "exports.tools"),
+    );
+    await connect(root);
+    expect((await call("tools_list_custom")).out.names).toEqual(["first"]);
+    rewrite(
+      "node_modules/vt-test-tools/index.js",
+      toolsFile("second").replace("export const tools", "exports.tools"),
+    );
+    expect((await call("tools_list_custom")).out.names).toEqual(["second"]);
+  });
+
+  it("an edit through a symlinked dir reloads the names", async () => {
+    useTemplate("airline-support");
+    const target = join(root, "real-shared");
+    mkdirSync(target);
+    symlinkSync(target, join(root, "shared"));
+    writeFileSync(join(target, "tools.ts"), toolsFile("first"));
+    writeFileSync(
+      join(root, "tools.ts"),
+      'export { tools } from "./shared/tools";\n',
+    );
+    await connect(root);
+    expect((await call("tools_list_custom")).out.names).toEqual(["first"]);
+    rewrite("real-shared/tools.ts", toolsFile("second"));
+    expect((await call("tools_list_custom")).out.names).toEqual(["second"]);
   });
 
   it("a second validate at the same revision reuses the loaded names", async () => {

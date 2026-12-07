@@ -11,6 +11,8 @@ export interface BuildAgentBundleOptions {
   outfile: string;
   /** Working directory for relative paths. Defaults to `process.cwd()`. */
   cwd?: string;
+  /** Also return esbuild's metafile (the inputs of the bundle). Off by default. */
+  metafile?: boolean;
 }
 
 const NODE_BUILTIN_MODULE_IDS = new Set<string>([
@@ -107,5 +109,6 @@ export async function buildAgentBundle(
     banner: { js: AGENT_BUNDLE_BANNER },
     loader: { ".md": "text", ".txt": "text" },
     plugins: [nodeBuiltinExternalPlugin(), bundleStubPlugin()],
+    ...(options.metafile ? { metafile: true, absWorkingDir: cwd } : {}),
   });
 }

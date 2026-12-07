@@ -6,6 +6,16 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+## [0.45.0] - 2026-12-07
+
+### Added
+
+- `readBundleToolNames(bundlePath, opts?)` in `@voicethere/agent/build`: loads a built bundle in the sandboxed child of the local MCP server and returns the names of its custom tools, or `{ names: null, reason }` with `reason` one of `timeout`, `load_failed` or `no_tools`. The child is killed on timeout; a failed read logs one line with `waitedMs`.
+
+### Changed
+
+- The tool-name loader core behind `tools_list_custom` moved to a shared module; its behaviour is unchanged.
+
 ## [0.44.0] - 2026-12-07
 
 ### Added

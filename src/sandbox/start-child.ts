@@ -39,6 +39,15 @@ export interface StartSandboxedChildOptions {
   buildId?: string;
   allowlistedEnv?: Record<string, string>;
   onStderr?: (message: string, childPid: number) => void;
+  /**
+   * Print the child's `node_warning` messages to this process's stderr (default true).
+   * Callers that run customer code on a server turn it off: the text is the customer's.
+   */
+  printNodeWarnings?: boolean;
+  /** Discard the child's stdout: it is customer output and nothing reads it. */
+  ignoreStdout?: boolean;
+  /** Replaces `child_process.fork`; for tests that need a failing spawn. */
+  forkFn?: typeof fork;
 }
 
 export interface SandboxedChild {
@@ -51,6 +60,8 @@ export interface SandboxedChild {
   onExit(
     handler: (code: number | null, signal: NodeJS.Signals | null) => void,
   ): () => void;
+  /** The child could not be spawned or killed, or its IPC failed. Carries no detail. */
+  onError(handler: () => void): () => void;
 }
 
 export function resolveBundlePath(
@@ -105,9 +116,9 @@ export function startSandboxedChild(
     warningForwarderPath: WARNING_FORWARDER,
   });
 
-  const child: ChildProcess = fork(LOADER_ENTRY, [], {
+  const child: ChildProcess = (options.forkFn ?? fork)(LOADER_ENTRY, [], {
     env,
-    stdio: ["ignore", "pipe", "pipe", "ipc"],
+    stdio: ["ignore", options.ignoreStdout ? "ignore" : "pipe", "pipe", "ipc"],
     execArgv,
     // Preserve real Buffer / TypedArray for send_binary_to_client IPC.
     serialization: "advanced",
@@ -116,6 +127,23 @@ export function startSandboxedChild(
   child.stderr?.on("data", (chunk) => {
     const message = String(chunk).trim();
     if (message) options.onStderr?.(message, child.pid ?? -1);
+  });
+
+  const errorHandlers = new Set<() => void>();
+  // Without a listener a failed fork (EAGAIN, ENOMEM) would be an uncaught exception.
+  let exitDelivered = false;
+  const deliverExit = (
+    code: number | null,
+    signal: NodeJS.Signals | null,
+  ): void => {
+    if (exitDelivered) return;
+    exitDelivered = true;
+    for (const handler of exitHandlers) handler(code, signal);
+  };
+  child.on("error", () => {
+    for (const handler of errorHandlers) handler();
+    // A failed spawn never emits 'exit': report it as one so callers waiting on exit end.
+    if (child.pid === undefined) deliverExit(null, null);
   });
 
   const messageHandlers = new Set<(message: ChildToParentMessage) => void>();
@@ -128,18 +156,15 @@ export function startSandboxedChild(
     const payload = message as ChildToParentMessage;
     if (payload.type === "node_warning") {
       // Local dev: show warnings in the developer's terminal.
-      process.stderr.write(formatNodeWarning(child.pid ?? -1, payload));
+      if (options.printNodeWarnings !== false)
+        process.stderr.write(formatNodeWarning(child.pid ?? -1, payload));
     }
     for (const handler of messageHandlers) {
       handler(payload);
     }
   });
 
-  child.on("exit", (code, signal) => {
-    for (const handler of exitHandlers) {
-      handler(code, signal);
-    }
-  });
+  child.on("exit", (code, signal) => deliverExit(code, signal));
 
   return {
     pid: child.pid ?? -1,
@@ -155,6 +180,10 @@ export function startSandboxedChild(
     onMessage(handler) {
       messageHandlers.add(handler);
       return () => messageHandlers.delete(handler);
+    },
+    onError(handler) {
+      errorHandlers.add(handler);
+      return () => errorHandlers.delete(handler);
     },
     onExit(handler) {
       exitHandlers.add(handler);

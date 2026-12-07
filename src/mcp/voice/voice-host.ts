@@ -66,6 +66,8 @@ export interface VoiceHostDeps {
   loadStack?: (root: string) => Promise<VoiceStack>;
   /** Tests only: replaces the settings resolver (e.g. `{provider:"mock"}`, never allowed in settings). */
   resolveOverride?: () => { config: VoiceAgentConfig; missing: VoiceMissing };
+  /** Environment read for WEBRTC_DEBUG; defaults to process.env. */
+  env?: NodeJS.ProcessEnv;
   tickets?: VoiceTickets;
   pods?: PodSecrets;
 }
@@ -148,8 +150,6 @@ interface InternalSignaling {
   target: SignalTarget;
   /** Pipe or socket path of the attached server (no TCP port). */
   address: string;
-  /** Lets the pod's server peer through the proxy. */
-  secret: string;
   cleanup(): void;
 }
 
@@ -174,6 +174,17 @@ type VoiceCtx = Parameters<
   >
 >[0];
 
+/** Same parsing as nwr signaling debug.js: 1, true or yes, trimmed, case-insensitive. */
+export function webrtcDebugOn(value: string | undefined): boolean {
+  return (
+    value !== undefined &&
+    ["1", "true", "yes"].includes(value.trim().toLowerCase())
+  );
+}
+
+export const WEBRTC_DEBUG_WARNING =
+  "WEBRTC_DEBUG is on: debug output includes a per-session voice credential; do not share these logs.";
+
 interface LiveVoice {
   id: string;
   pairingId: string;
@@ -182,6 +193,8 @@ interface LiveVoice {
   queued: string[];
   joinTimer?: ReturnType<typeof setTimeout>;
   startedAt: number;
+  /** Lets this session's pod server peer through the proxy; revoked at teardown. */
+  podSecret?: string;
 }
 
 export function createVoiceHost(
@@ -236,6 +249,7 @@ export function createVoiceHost(
           () => log("[mcp] voice pod close failed"),
         );
       }
+      if (s?.podSecret) pods.revoke(s.podSecret);
       if (s) log(`[mcp] voice session ended reason=${reason}`);
     });
     closing = run;
@@ -283,7 +297,6 @@ export function createVoiceHost(
         server,
         target,
         address: path,
-        secret: pods.create(target),
         cleanup,
       };
       return signaling;
@@ -425,6 +438,9 @@ export function createVoiceHost(
         );
       }
       const stack = await loadStack(ctx.root);
+      if (webrtcDebugOn((deps.env ?? process.env).WEBRTC_DEBUG)) {
+        log(WEBRTC_DEBUG_WARNING);
+      }
       const { config, missing } = resolve(stack, readSettings(ctx));
       if (missing.models.length > 0 || missing.secrets.length > 0) {
         const e = new McpToolError(
@@ -472,9 +488,10 @@ export function createVoiceHost(
             "SESSION_NOT_FOUND",
             "The session was closed.",
           );
+        s.podSecret = pods.create(internal.target);
         pod = new stack.helpers.SessionPod(internal.sig, {
           // The pod's server peer joins through the authenticated endpoint with its own secret.
-          signalingUrl: `ws://127.0.0.1:${signalPort}${SIGNAL_PATH}?pod=${internal.secret}`,
+          signalingUrl: `ws://127.0.0.1:${signalPort}${SIGNAL_PATH}?pod=${s.podSecret}`,
           iceServers: [],
           sessionMode: "voice",
           voiceConfig: config,

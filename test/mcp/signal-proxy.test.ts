@@ -1,9 +1,11 @@
 import { request } from "node:http";
+import { createRequire } from "node:module";
 import { connect } from "node:net";
 import type { Socket } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createSecretsStore } from "../../src/mcp/settings/secrets-store.js";
 import { createWorkspace } from "../../src/mcp/workspace.js";
+import { loadVoiceStack } from "../../src/mcp/voice/load-nwr.js";
 import {
   type SignalTarget,
   podSecrets,
@@ -338,5 +340,88 @@ describe("voice host behind the proxy", () => {
     expect(agent.stops).toEqual(["shutdown"]);
     expect(voiceTickets.size()).toBe(0);
     expect(voice.live).toBe(false);
+  });
+});
+
+describe("pod secret and the real signaling server", () => {
+  const podOf = (url: string): string => new URL(url).searchParams.get("pod")!;
+
+  it("the pod secret is per session and refused after the session stops", async () => {
+    const { pairingId } = await h.pair();
+    const f = fakeStack();
+    const voice = createVoiceHost(
+      hostCtx(),
+      fakeAgentHost(),
+      createSecretsStore(h.root),
+      {
+        loadStack: async () => f.stack,
+        resolveOverride: MOCK_RESOLVE,
+      },
+    );
+    const caller = { id: pairingId, transport: "http" as const, pairingId };
+    const first = await voice.start(caller, {});
+    const old = podOf(f.pods[0]!.options.signalingUrl);
+    const live = await upgrade(`/voice/signal?pod=${old}`, null);
+    expect(live.kind).toBe("upgraded");
+    (live as { socket: Socket }).socket.destroy();
+    await voice.stop(pairingId, first.sessionId, "user_stop");
+    expect(await upgrade(`/voice/signal?pod=${old}`, null)).toEqual({
+      kind: "status",
+      status: 401,
+    });
+    await voice.start(caller, {});
+    const next = podOf(f.pods[1]!.options.signalingUrl);
+    expect(next).not.toBe(old);
+    expect(await upgrade(`/voice/signal?pod=${old}`, null)).toEqual({
+      kind: "status",
+      status: 401,
+    });
+    await voice.close("shutdown");
+  });
+
+  it("real SignalingServer on the pipe binds no TCP port and accepts the in-process upgrade", async () => {
+    const { pairingId } = await h.pair();
+    const real = await loadVoiceStack(h.root);
+    const voice = createVoiceHost(
+      hostCtx(),
+      fakeAgentHost(),
+      createSecretsStore(h.root),
+      {
+        loadStack: async () => ({
+          ...real,
+          helpers: fakeStack().stack.helpers,
+        }),
+        resolveOverride: MOCK_RESOLVE,
+      },
+    );
+    const s = await voice.start(
+      { id: pairingId, transport: "http", pairingId },
+      {},
+    );
+    expect(typeof voice.signalingAddress()).toBe("string");
+    const req = createRequire(require.resolve("@node-webrtc-rust/signaling"));
+    // `ws` comes with @node-webrtc-rust/signaling; only the calls used here are typed.
+    type Ws = {
+      once(e: "open" | "close", f: () => void): void;
+      once(e: "error", f: (err: unknown) => void): void;
+      close(): void;
+    };
+    const WebSocket = req("ws") as new (
+      url: string,
+      o: { origin: string },
+    ) => Ws;
+    const ws = new WebSocket(`${s.signalingUrl}?token=${s.joinToken}`, {
+      origin: ORIGIN,
+    });
+    await new Promise<void>((resolve, reject) => {
+      ws.once("open", () => resolve());
+      ws.once("error", reject);
+    });
+    const wsClosed = new Promise<void>((resolve) =>
+      ws.once("close", () => resolve()),
+    );
+    await voice.close("shutdown");
+    await wsClosed;
+    expect(voice.signalingAddress()).toBeNull();
   });
 });

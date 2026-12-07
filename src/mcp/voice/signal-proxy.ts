@@ -107,6 +107,15 @@ export class PodSecrets {
     }
   }
 
+  /** Removes the entry for one secret (a session's pod secret at teardown). */
+  revoke(secret: string): void {
+    const d = sha(secret);
+    for (let i = this.entries.length - 1; i >= 0; i--) {
+      if (timingSafeEqual(d, this.entries[i]!.digest))
+        this.entries.splice(i, 1);
+    }
+  }
+
   /** Constant-time compare of the digests. */
   match(secret: string): SignalTarget | null {
     const d = sha(secret);

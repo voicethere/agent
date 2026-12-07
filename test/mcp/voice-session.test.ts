@@ -30,6 +30,7 @@ import {
 import { voiceTickets } from "../../src/mcp/voice/signal-proxy.js";
 import {
   POD_CLOSE_TIMEOUT_MS,
+  WEBRTC_DEBUG_WARNING,
   type VoiceHostDeps,
   closeAllVoiceHosts,
   createVoiceHost,
@@ -163,6 +164,33 @@ describe("voice host (fake agent host and stack)", () => {
     expect(agent.stops).toEqual(["replaced_by_voice"]);
     expect(voice.live).toBe(true);
   });
+
+  it.each([
+    ["1", true],
+    ["yes", true],
+    [" TRUE ", true],
+    ["0", false],
+    [undefined, false],
+  ])(
+    "WEBRTC_DEBUG=%s logs the credential warning: %s",
+    async (value, warned) => {
+      const voice = createVoiceHost(
+        ctxFor(root),
+        fakeAgentHost(),
+        createSecretsStore(root),
+        {
+          loadStack: async () => fakeStack().stack,
+          resolveOverride: MOCK_RESOLVE,
+          env: value === undefined ? {} : { WEBRTC_DEBUG: value },
+        },
+      );
+      await voice.start(caller, {});
+      expect(logs.filter((l) => l === WEBRTC_DEBUG_WARNING)).toHaveLength(
+        warned ? 1 : 0,
+      );
+      await voice.close("shutdown");
+    },
+  );
 
   it("stop waits for the pod to close", async () => {
     let release!: () => void;

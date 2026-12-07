@@ -223,7 +223,11 @@ export async function loadCustomToolNames(
     }
     if (!result.complete) return result;
     const inputs = statInputs(ctx.root, metafileInputs, wrapperPath);
-    return inputs === null ? result : { ...result, inputs };
+    // An input changed after the load started may not be what was bundled: do not cache.
+    if (inputs === null || inputs.some((i) => i.mtimeMs >= start - 1000)) {
+      return result;
+    }
+    return { ...result, inputs };
   } catch {
     return failed("load", "Loading the tool names failed.");
   } finally {

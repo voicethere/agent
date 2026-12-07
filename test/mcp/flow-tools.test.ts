@@ -515,8 +515,28 @@ describe("flow tools", () => {
     expect((await call("tools_list_custom")).out.names).toEqual(["second"]);
   });
 
+  it("an input modified after the load started is not cached", async () => {
+    useTemplate("airline-support");
+    writeFileSync(
+      join(root, "tools.ts"),
+      'export { tools } from "./tools.local";\n',
+    );
+    writeFileSync(join(root, "tools.local.ts"), toolsFile("first"));
+    const future = new Date(4102444800000);
+    utimesSync(join(root, "tools.local.ts"), future, future);
+    await connect(root);
+    await call("tools_list_custom");
+    await call("tools_list_custom");
+    expect(bundleCalls.count).toBe(2);
+  });
+
   it("a second validate at the same revision reuses the loaded names", async () => {
     useTemplate("airline-support");
+    // Inputs younger than the load are never cached, so age the copied files.
+    const old = new Date(1_700_000_000_000);
+    for (const f of readdirSync(root, { withFileTypes: true })) {
+      if (f.isFile()) utimesSync(join(root, f.name), old, old);
+    }
     await connect(root);
     const { out: loaded } = await call("flow_load");
     expect(loaded.customToolsComplete).toBe(true);

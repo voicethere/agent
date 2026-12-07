@@ -46,6 +46,11 @@ export interface StartSandboxedChildOptions {
   printNodeWarnings?: boolean;
   /** Discard the child's stdout: it is customer output and nothing reads it. */
   ignoreStdout?: boolean;
+  /**
+   * Grant the child outbound network (`--allow-net`). Defaults to true; a caller that
+   * needs no network passes false and the child starts under `--permission` without it.
+   */
+  allowNet?: boolean;
   /** Replaces `child_process.fork`; for tests that need a failing spawn. */
   forkFn?: typeof fork;
 }
@@ -114,6 +119,7 @@ export function startSandboxedChild(
     loaderDir: SANDBOX_DIR,
     bundlePath,
     warningForwarderPath: WARNING_FORWARDER,
+    allowInternet: options.allowNet !== false,
   });
 
   const child: ChildProcess = (options.forkFn ?? fork)(LOADER_ENTRY, [], {

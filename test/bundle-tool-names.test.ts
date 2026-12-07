@@ -11,6 +11,8 @@ import { basename, join } from "node:path";
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fork } from "node:child_process";
+import { createServer } from "node:net";
+import type { AddressInfo } from "node:net";
 import { readBundleToolNames } from "../src/build-bundle.js";
 import { readBundleToolNamesWith } from "../src/build/bundle-tool-names.js";
 
@@ -171,5 +173,48 @@ describe("readBundleToolNames", () => {
     expect(res).toEqual({ names: ["a_tool"] });
     expect(recorded).toHaveLength(1);
     expect((recorded[0] as unknown[])[1]).toBe("ignore");
+  });
+  it("the bundle cannot open a network connection", async () => {
+    let connections = 0;
+    const server = createServer((sock) => {
+      connections += 1;
+      sock.destroy();
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const port = (server.address() as AddressInfo).port;
+    try {
+      const path = bundle(
+        "agent.mjs",
+        `import net from "node:net";
+await new Promise((done) => {
+  try {
+    const s = net.connect(${port}, "127.0.0.1");
+    s.on("connect", () => { s.destroy(); done(); });
+    s.on("error", () => done());
+  } catch {
+    done();
+  }
+});
+${HOOK}(["a_tool"]);
+`,
+      );
+      const argvs: string[][] = [];
+      const forkFn = ((...args: Parameters<typeof fork>) => {
+        argvs.push([...((args[2] as { execArgv?: string[] }).execArgv ?? [])]);
+        return fork(...args);
+      }) as typeof fork;
+      const res = await readBundleToolNamesWith(
+        path,
+        { log: (l) => logs.push(l) },
+        { forkFn },
+      );
+      expect(res).toEqual({ names: ["a_tool"] });
+      expect(connections).toBe(0);
+      expect(argvs).toHaveLength(1);
+      expect(argvs[0]).toContain("--permission");
+      expect(argvs[0].some((a) => a.startsWith("--allow-net"))).toBe(false);
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
   });
 });

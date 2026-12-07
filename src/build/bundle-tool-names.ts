@@ -67,6 +67,8 @@ export async function readBundleToolNamesWith(
       // The bundle is customer code: its warnings and stdout never reach our logs.
       printNodeWarnings: false,
       ignoreStdout: true,
+      // Reading names needs no network: the capture hook stops the agent at createFlowAgent.
+      allowNet: false,
       forkFn: internal.forkFn,
     });
     if (!result.complete) {

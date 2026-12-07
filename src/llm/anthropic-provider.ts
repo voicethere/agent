@@ -1,4 +1,4 @@
-import Anthropic from "@anthropic-ai/sdk";
+import type Anthropic from "@anthropic-ai/sdk";
 import type {
   ContentBlock,
   ContentBlockParam,
@@ -14,6 +14,7 @@ import type {
   LlmStreamEvent,
   LlmToolCall,
 } from "./types.js";
+import { lazy, loadPeerSdk } from "./peer-sdk.js";
 
 export interface AnthropicConfig {
   apiKey: string;
@@ -84,10 +85,18 @@ function mapStop(reason: string | null | undefined): LlmStopReason {
 }
 
 export function createAnthropicProvider(config: AnthropicConfig): LlmProvider {
-  const client = new Anthropic({
-    apiKey: config.apiKey,
-    baseURL: config.baseUrl,
-    maxRetries: 0,
+  // Optional peer: loaded when the provider is first used (see peer-sdk.ts).
+  const client = lazy(async (): Promise<Anthropic> => {
+    const { default: AnthropicClient } = await loadPeerSdk(
+      "@anthropic-ai/sdk",
+      "anthropic",
+      () => import("@anthropic-ai/sdk"),
+    );
+    return new AnthropicClient({
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl,
+      maxRetries: 0,
+    });
   });
   return {
     id: "anthropic",
@@ -97,7 +106,7 @@ export function createAnthropicProvider(config: AnthropicConfig): LlmProvider {
         description: t.description,
         input_schema: t.inputSchema as Tool["input_schema"],
       }));
-      const stream = client.messages.stream(
+      const stream = (await client()).messages.stream(
         {
           ...(req.vendorConfig ?? {}),
           model: req.model,

@@ -79,6 +79,41 @@ function exposedNames(source: string, tool: string): string[] {
   return [clean(tool), clean(`${source}__${tool}`)];
 }
 
+interface SpokenCaption {
+  sessionId: string;
+  /** The flow's turn id. */
+  turnId: string;
+  /** The id the client pairs the caption by. */
+  id: string;
+  text: string;
+  pending: number;
+  status: "completed" | "interrupted" | "cancelled" | "failed";
+  closed: boolean;
+}
+
+/** One speak of the caption ended; the last one sends `assistant_done`. */
+function settleCaption(c: SpokenCaption, status: string): void {
+  // "unsupported": a runner without speak control; the audio still plays.
+  if (
+    c.status === "completed" &&
+    status !== "played" &&
+    status !== "unsupported"
+  ) {
+    c.status =
+      status === "interrupted" || status === "cancelled" ? status : "failed";
+  }
+  c.pending--;
+  if (c.pending > 0 || c.closed) return;
+  c.closed = true;
+  sendToClient(c.sessionId, {
+    type: "assistant_done",
+    turnId: c.id,
+    text: c.text,
+    spoken: true,
+    status: c.status,
+  });
+}
+
 /** Effects of a flow session wired to the agent runtime. */
 export function createNodeEffects(o: NodeEffectsOptions): FlowEffects {
   const log: FlowLog =
@@ -88,15 +123,56 @@ export function createNodeEffects(o: NodeEffectsOptions): FlowEffects {
   const doFetch = o.fetchImpl ?? fetch;
   const sid = o.sessionId;
 
+  // The caption of spoken text: the same assistant_delta / assistant_done (spoken: true)
+  // an LLM agent sends. One caption covers the speaks of a turn that overlap; a speak
+  // after the caption was closed starts the next caption of that turn (`<turnId>:<n>`).
+  let caption: SpokenCaption | undefined;
+  let captionsOfTurn = 0;
+
   return {
     speak(text, so) {
+      const shown = so.filler ? "" : text.trim();
+      let c: SpokenCaption | undefined;
+      if (shown) {
+        if (!caption || caption.turnId !== so.turnId) captionsOfTurn = 0;
+        if (!caption || caption.closed || caption.turnId !== so.turnId) {
+          const n = captionsOfTurn++;
+          caption = {
+            sessionId: sid,
+            turnId: so.turnId,
+            id: n === 0 ? so.turnId : `${so.turnId}:${n}`,
+            text: "",
+            pending: 0,
+            status: "completed",
+            closed: false,
+          };
+        }
+        c = caption;
+        c.text = c.text ? `${c.text} ${shown}` : shown;
+        c.pending++;
+        // Before the speak: the client pairs the text with the audio that follows.
+        sendToClient(sid, {
+          type: "assistant_delta",
+          turnId: c.id,
+          text: shown,
+          spoken: true,
+        });
+      }
       const h = speak(sid, text, {
         interruptible: so.interruptible,
         turnId: so.turnId,
         ...(so.filler ? { kind: "filler" as const } : {}),
       });
+      const done = h.done.then((r) => ({ status: r.status }));
+      if (c) {
+        const cap = c;
+        void done.then(
+          (r) => settleCaption(cap, r.status),
+          () => settleCaption(cap, "failed"),
+        );
+      }
       return {
-        done: h.done.then((r) => ({ status: r.status })),
+        done,
         cancel: () => h.cancel(),
       };
     },

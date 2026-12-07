@@ -339,6 +339,80 @@ describe("voice host (fake agent host and stack)", () => {
     expect(voice.live).toBe(false);
   });
 
+  it("drops client messages past the pre-join cap and logs it", async () => {
+    const agent = fakeAgentHost();
+    const f = fakeStack();
+    const voice = createVoiceHost(
+      ctxFor(root),
+      agent,
+      createSecretsStore(root),
+      {
+        loadStack: async () => f.stack,
+        resolveOverride: MOCK_RESOLVE,
+      },
+    );
+    const s = await voice.start(caller, {});
+    const bridge = agent.bridge() as VoiceBridge;
+    for (let i = 0; i < 70; i++) bridge.sendToClient({ n: i });
+    const peer = fakePeer(s.sessionId);
+    f.pods[0]!.options.voiceHandler.onPeerConnected!(peer.ctx);
+    expect(peer.sent).toEqual(Array.from({ length: 64 }, (_, i) => ({ n: i })));
+    expect(
+      logs.filter((l) => /pre-join client messages over cap=64/.test(l)),
+    ).toHaveLength(1);
+    expect(
+      logs.filter((l) => /pre-join dropped speaks=0 clientMessages=6/.test(l)),
+    ).toHaveLength(1);
+  });
+
+  it("holds client messages until the peer connects and replays them in order with the speaks", async () => {
+    const agent = fakeAgentHost();
+    const f = fakeStack();
+    const voice = createVoiceHost(
+      ctxFor(root),
+      agent,
+      createSecretsStore(root),
+      {
+        loadStack: async () => f.stack,
+        resolveOverride: MOCK_RESOLVE,
+      },
+    );
+    const s = await voice.start(caller, {});
+    const bridge = agent.bridge() as VoiceBridge;
+    const delta = {
+      type: "assistant_delta",
+      turnId: "t1",
+      text: "hello",
+      spoken: true,
+    };
+    const done = {
+      type: "assistant_done",
+      turnId: "t1",
+      text: "hello",
+      spoken: true,
+      status: "completed",
+    };
+    // The greeting: its caption and its audio arrive before the peer joined.
+    bridge.sendToClient(delta);
+    await bridge.speak("hello");
+    bridge.sendToClient(done);
+    const order: unknown[] = [];
+    const peer = fakePeer(s.sessionId);
+    peer.ctx.speak = async (t: string) => {
+      order.push({ speak: t });
+    };
+    peer.ctx.sendToClient = (p: unknown) => order.push(p);
+    f.pods[0]!.options.voiceHandler.onPeerConnected!(peer.ctx);
+    expect(order).toEqual([delta, { speak: "hello" }, done]);
+    // After the join, both go straight to the peer.
+    bridge.sendToClient({ ...delta, turnId: "t2" });
+    await bridge.speak("again");
+    expect(order.slice(3)).toEqual([
+      { ...delta, turnId: "t2" },
+      { speak: "again" },
+    ]);
+  });
+
   it("queues speak until the peer connects, then routes speech and data to the agent", async () => {
     const agent = fakeAgentHost();
     const f = fakeStack();

@@ -80,6 +80,7 @@ export async function loadCustomToolNames(
       outfile: bundlePath,
       cwd: ctx.root,
       metafile: true,
+      allowMissingOptionalPeers: true,
     });
     build = built;
     void build.then(

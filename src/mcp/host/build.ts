@@ -101,6 +101,7 @@ export async function buildProject(
         outfile: bundleRel,
         cwd: ctx.root,
         metafile: true,
+        allowMissingOptionalPeers: true,
       }),
       timeout,
     ]);

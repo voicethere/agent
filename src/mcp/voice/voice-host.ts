@@ -38,6 +38,11 @@ export const SIGNAL_JOIN_TIMEOUT_MS = 60_000;
 export const ANSWER_TIMEOUT_MS = 10_000;
 export const ICE_CONNECT_TIMEOUT_MS = 20_000;
 export const MAX_QUEUED_SPEAK = 32;
+/** Cap of client messages (`send_to_client`) held until the peer joins. */
+export const MAX_QUEUED_CLIENT_MESSAGES = 64;
+
+/** What the agent sent before the peer joined, in the order it was sent. */
+type QueuedItem = { speak: string } | { payload: unknown };
 /** Bound of one SessionPod close; on timeout the teardown logs and continues. */
 export const POD_CLOSE_TIMEOUT_MS = 5_000;
 /** Bound of the internal SignalingServer close. */
@@ -190,7 +195,11 @@ interface LiveVoice {
   pairingId: string;
   ownerId: string;
   peer: VoiceCtx | null;
-  queued: string[];
+  queued: QueuedItem[];
+  /** Pre-join speaks dropped over `MAX_QUEUED_SPEAK`. */
+  droppedSpeaks: number;
+  /** Pre-join client messages dropped over `MAX_QUEUED_CLIENT_MESSAGES`. */
+  droppedClientMessages: number;
   joinTimer?: ReturnType<typeof setTimeout>;
   startedAt: number;
   /** Lets this session's pod server peer through the proxy; revoked at teardown. */
@@ -310,12 +319,33 @@ export function createVoiceHost(
   const bridgeFor = (s: LiveVoice): VoiceBridge => ({
     async speak(text) {
       if (!s.peer) {
-        if (s.queued.length < MAX_QUEUED_SPEAK) s.queued.push(text);
+        if (s.queued.filter((q) => "speak" in q).length < MAX_QUEUED_SPEAK)
+          s.queued.push({ speak: text });
+        else if (s.droppedSpeaks++ === 0)
+          ctx.log(
+            `[mcp] voice pre-join speaks over cap=${MAX_QUEUED_SPEAK}; dropping newer ones`,
+          );
         return;
       }
       await s.peer.speak(text, { nonBlocking: true });
     },
-    sendToClient: (payload) => s.peer?.sendToClient(payload),
+    // Held until the peer joins, in order with the speaks: the greeting's caption
+    // (assistant_delta) is sent before the peer exists.
+    sendToClient(payload) {
+      if (!s.peer) {
+        if (
+          s.queued.filter((q) => "payload" in q).length <
+          MAX_QUEUED_CLIENT_MESSAGES
+        )
+          s.queued.push({ payload });
+        else if (s.droppedClientMessages++ === 0)
+          ctx.log(
+            `[mcp] voice pre-join client messages over cap=${MAX_QUEUED_CLIENT_MESSAGES}; dropping newer ones`,
+          );
+        return;
+      }
+      s.peer.sendToClient(payload);
+    },
     sendBinaryToClient: (data, channel) =>
       s.peer?.sendBinaryToClient(
         data,
@@ -343,8 +373,15 @@ export function createVoiceHost(
         `[mcp] voice signaling join waitedMs=${Date.now() - s.startedAt}`,
       );
       s.peer = v;
-      for (const text of s.queued.splice(0))
-        void v.speak(text, { nonBlocking: true }).catch(() => undefined);
+      if (s.droppedSpeaks > 0 || s.droppedClientMessages > 0)
+        ctx.log(
+          `[mcp] voice pre-join dropped speaks=${s.droppedSpeaks} clientMessages=${s.droppedClientMessages}`,
+        );
+      for (const q of s.queued.splice(0)) {
+        if ("speak" in q)
+          void v.speak(q.speak, { nonBlocking: true }).catch(() => undefined);
+        else v.sendToClient(q.payload);
+      }
     },
     onSpeechEvent(v: VoiceCtx, event: unknown) {
       if (!session || session.peer !== v) return;
@@ -461,6 +498,8 @@ export function createVoiceHost(
         ownerId: callerId,
         peer: null,
         queued: [],
+        droppedSpeaks: 0,
+        droppedClientMessages: 0,
         startedAt: Date.now(),
       };
       session = s;

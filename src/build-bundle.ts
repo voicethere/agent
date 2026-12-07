@@ -4,6 +4,8 @@ import { dirname, resolve } from "node:path";
 
 import * as esbuild from "esbuild";
 
+import { OPTIONAL_PEER_SDK_VERSIONS } from "./llm/peer-sdk.js";
+
 export {
   readBundleToolNames,
   type BundleToolNames,
@@ -20,6 +22,13 @@ export interface BuildAgentBundleOptions {
   cwd?: string;
   /** Also return esbuild's metafile (the inputs of the bundle). Off by default. */
   metafile?: boolean;
+  /**
+   * Leave a vendor SDK (an optional peer: `openai`, `@anthropic-ai/sdk`, `@google/genai`)
+   * that the project has not installed out of the bundle instead of failing the build.
+   * The provider loads it on first use and names the missing package then. Local runs
+   * only (the local MCP server): a deployable bundle must inline every dependency.
+   */
+  allowMissingOptionalPeers?: boolean;
 }
 
 const NODE_BUILTIN_MODULE_IDS = new Set<string>([
@@ -89,6 +98,41 @@ export function nodeBuiltinExternalPlugin(): esbuild.Plugin {
   };
 }
 
+const OPTIONAL_PEER_IDS = new Set<string>(
+  Object.keys(OPTIONAL_PEER_SDK_VERSIONS),
+);
+
+/**
+ * Marks a lazily loaded (`import("openai")`) optional peer SDK external when it does not
+ * resolve from the importer. A static import of a missing package still fails the build,
+ * and an installed SDK is still bundled.
+ */
+export function missingOptionalPeerExternalPlugin(): esbuild.Plugin {
+  return {
+    name: "missing-optional-peer-external",
+    setup(build) {
+      build.onResolve(
+        { filter: /^(openai|@anthropic-ai\/sdk|@google\/genai)$/ },
+        async (args) => {
+          if (args.kind !== "dynamic-import") return undefined;
+          if (!OPTIONAL_PEER_IDS.has(args.path)) return undefined;
+          if ((args.pluginData as { probe?: boolean } | undefined)?.probe) {
+            return undefined;
+          }
+          const found = await build.resolve(args.path, {
+            kind: args.kind,
+            importer: args.importer,
+            resolveDir: args.resolveDir,
+            pluginData: { probe: true },
+          });
+          if (found.errors.length === 0) return undefined;
+          return { path: args.path, external: true };
+        },
+      );
+    },
+  };
+}
+
 /**
  * Bundle customer agent source into a single ESM file for the sandboxed child.
  */
@@ -115,7 +159,13 @@ export async function buildAgentBundle(
     logLevel: "warning",
     banner: { js: AGENT_BUNDLE_BANNER },
     loader: { ".md": "text", ".txt": "text" },
-    plugins: [nodeBuiltinExternalPlugin(), bundleStubPlugin()],
+    plugins: [
+      nodeBuiltinExternalPlugin(),
+      ...(options.allowMissingOptionalPeers
+        ? [missingOptionalPeerExternalPlugin()]
+        : []),
+      bundleStubPlugin(),
+    ],
     ...(options.metafile ? { metafile: true, absWorkingDir: cwd } : {}),
   });
 }

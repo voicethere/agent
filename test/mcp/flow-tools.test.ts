@@ -1,8 +1,11 @@
+import { execFileSync } from "node:child_process";
 import {
   cpSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -37,7 +40,10 @@ let root: string;
 let client: Client;
 let secrets: string[];
 
-async function connect(dir: string): Promise<void> {
+async function connect(
+  dir: string,
+  toolNamesTimeoutMs?: number,
+): Promise<void> {
   const workspace = createWorkspace(dir);
   const ctx: McpContext = {
     root: workspace.root,
@@ -45,6 +51,7 @@ async function connect(dir: string): Promise<void> {
     transport: "stdio",
     log: () => {},
     secretNames: () => secrets,
+    ...(toolNamesTimeoutMs === undefined ? {} : { toolNamesTimeoutMs }),
   };
   const server = createVoiceThereMcpServer(ctx);
   const [a, b] = InMemoryTransport.createLinkedPair();
@@ -75,7 +82,16 @@ function allNodes(doc: any): any[] {
 
 function useTemplate(name: string): void {
   cpSync(join(TEMPLATES, name), root, { recursive: true });
+  // The project resolves @voicethere/agent from the built package of this checkout.
+  mkdirSync(join(root, "node_modules", "@voicethere"), { recursive: true });
+  symlinkSync(
+    join(__dirname, "../.."),
+    join(root, "node_modules", "@voicethere", "agent"),
+  );
 }
+
+const TOOL_SRC = (name: string): string =>
+  `{ name: ${name}, description: "d", inputSchema: {}, handler: async () => "" }`;
 
 beforeEach(() => {
   realHttpCalls.count = 0;
@@ -310,13 +326,55 @@ describe("flow tools", () => {
     );
   });
 
-  it("flow_validate skips the tool check when the scan is incomplete", async () => {
+  it("loads the names of tools built by an imported helper in another file", async () => {
     useTemplate("airline-support");
-    const p = join(root, "tools.ts");
     writeFileSync(
-      p,
-      `${readFileSync(p, "utf8")}\nconst extra = { name: "x", description: "d", inputSchema: {}, handler: async () => "" };\n`,
+      join(root, "helper.ts"),
+      `export const makeTools = () => ["zeta", "alpha"].map((n) => (${TOOL_SRC("n")}));\n`,
     );
+    writeFileSync(
+      join(root, "tools.ts"),
+      'import { makeTools } from "./helper";\nexport const tools = makeTools();\n',
+    );
+    await connect(root);
+    const { out } = await call("tools_list_custom");
+    expect(out).toEqual({ names: ["alpha", "zeta"], complete: true });
+  });
+
+  it("a timeout is incomplete and leaves no child running", async () => {
+    useTemplate("airline-support");
+    writeFileSync(join(root, "tools.ts"), "for (;;) {}\n");
+    await connect(root, 50);
+    const quick = await call("tools_list_custom");
+    expect(quick.out).toMatchObject({ names: [], complete: false });
+    await client.close();
+    await connect(root, 4000);
+    const { out } = await call("tools_list_custom");
+    expect(out).toMatchObject({ names: [], complete: false });
+    await new Promise((r) => setTimeout(r, 300));
+    const ps = execFileSync("ps", ["-axo", "command"], { encoding: "utf8" });
+    expect(ps).not.toContain(root);
+  }, 30_000);
+
+  it("the entry cannot see the parent's AGENT_ secrets", async () => {
+    useTemplate("airline-support");
+    process.env.AGENT_SECRET_X = "hunter2";
+    try {
+      writeFileSync(
+        join(root, "tools.ts"),
+        `export const tools = [${TOOL_SRC("`env_${String(process.env.AGENT_SECRET_X)}`")}];\n`,
+      );
+      await connect(root);
+      const { out } = await call("tools_list_custom");
+      expect(out).toEqual({ names: ["env_undefined"], complete: true });
+    } finally {
+      delete process.env.AGENT_SECRET_X;
+    }
+  });
+
+  it("flow_validate skips the tool check when the load is incomplete", async () => {
+    useTemplate("airline-support");
+    writeFileSync(join(root, "tools.ts"), 'throw new Error("boom");\n');
     await connect(root);
     const { out: loaded } = await call("flow_load");
     expect(loaded.customToolsComplete).toBe(false);

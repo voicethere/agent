@@ -1,0 +1,171 @@
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { buildAgentBundle } from "../build-bundle.js";
+import { startSandboxedChild } from "../sandbox/start-child.js";
+import type { McpContext } from "./context.js";
+
+/** Bound of one tool-name load: the bundle step plus a run of the project's entry. */
+export const TOOL_NAMES_LOAD_TIMEOUT_MS = 30_000;
+
+export interface ToolNamesResult {
+  names: string[];
+  complete: boolean;
+  /** A short message of ours. Never child output or environment. */
+  error?: string;
+}
+
+export interface LoadToolNamesOptions {
+  /** The flow entry (`agent.ts`), relative to the project root. */
+  entryPath: string;
+  timeoutMs?: number;
+}
+
+const MESSAGE_TYPE = "vt_tool_names";
+const MAX_NAMES = 500;
+const MAX_NAME_LENGTH = 200;
+/** Exit codes of the wrapper when nothing was captured. */
+const EXIT_NOT_CAPTURED = 3;
+
+const fail = (error: string): ToolNamesResult => ({
+  names: [],
+  complete: false,
+  error: error.slice(0, 200),
+});
+
+class TimeoutError extends Error {}
+
+function wrapperSource(entryAbs: string): string {
+  return `const KEY = Symbol.for("voicethere.flowToolCapture");
+let captured = false;
+function done() {
+  process.exit(0);
+}
+globalThis[KEY] = (names) => {
+  captured = true;
+  // Only the names leave this process, as one IPC message.
+  process.send({ type: ${JSON.stringify(MESSAGE_TYPE)}, names }, done);
+  setTimeout(done, 2000).unref();
+};
+process.on("uncaughtException", () => {
+  if (!captured) process.exit(2);
+});
+process.on("unhandledRejection", () => {
+  if (!captured) process.exit(2);
+});
+try {
+  await import(${JSON.stringify(entryAbs)});
+} catch {
+  if (!captured) process.exit(2);
+}
+if (!captured) process.exit(${EXIT_NOT_CAPTURED});
+`;
+}
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const t = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new TimeoutError()), ms);
+  });
+  return Promise.race([p, t]).finally(() => clearTimeout(timer));
+}
+
+function parseNames(message: unknown): ToolNamesResult {
+  const names = (message as { names?: unknown }).names;
+  if (
+    !Array.isArray(names) ||
+    names.length > MAX_NAMES ||
+    !names.every(
+      (n) =>
+        typeof n === "string" && n.length > 0 && n.length <= MAX_NAME_LENGTH,
+    )
+  ) {
+    return fail("The agent reported its tools in an unexpected shape.");
+  }
+  return { names: [...new Set(names as string[])].sort(), complete: true };
+}
+
+function runChild(
+  bundlePath: string,
+  timeoutMs: number,
+): Promise<ToolNamesResult> {
+  return new Promise((resolve) => {
+    let settled = false;
+    let message: unknown;
+    const finish = (result: ToolNamesResult): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+    // The child's stderr is dropped: it can carry the project's own output.
+    const child = startSandboxedChild({
+      sessionId: "tool-names",
+      bundlePath,
+      onStderr: () => {},
+    });
+    const timer = setTimeout(() => {
+      finish(fail("Loading the tool names timed out."));
+      child.kill("SIGKILL");
+    }, timeoutMs);
+    child.onMessage((m) => {
+      const payload = m as unknown as { type?: unknown };
+      if (payload?.type === MESSAGE_TYPE && message === undefined) message = m;
+    });
+    child.onExit((code) => {
+      if (message !== undefined) return finish(parseNames(message));
+      finish(
+        code === EXIT_NOT_CAPTURED
+          ? fail(
+              "The agent entry never called createFlowAgent, or its agent version has no capture hook.",
+            )
+          : fail("The agent entry failed to load."),
+      );
+    });
+  });
+}
+
+/**
+ * Learns the names of the project's custom tools by running its own entry in a sandboxed
+ * child (the same trust as running the agent). The entry is bundled behind a wrapper that
+ * installs the capture hook of `createFlowAgent`; the hook reports the names and stops the
+ * entry before it starts a session. The child gets the sandbox env allowlist only: no
+ * secrets, no `.env` files. It never throws: any failure is `complete: false` with a short
+ * message of ours.
+ */
+export async function loadCustomToolNames(
+  ctx: McpContext,
+  opts: LoadToolNamesOptions,
+): Promise<ToolNamesResult> {
+  const timeoutMs = opts.timeoutMs ?? TOOL_NAMES_LOAD_TIMEOUT_MS;
+  const buildDir = join(ctx.root, ".voicethere", "build");
+  const id = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const wrapperPath = join(buildDir, `tool-names-${id}.mjs`);
+  const bundlePath = join(buildDir, `tool-names-${id}.bundle.mjs`);
+  const deadline = Date.now() + timeoutMs;
+  try {
+    mkdirSync(buildDir, { recursive: true });
+    writeFileSync(wrapperPath, wrapperSource(join(ctx.root, opts.entryPath)));
+    try {
+      await withTimeout(
+        buildAgentBundle({
+          entry: wrapperPath,
+          outfile: bundlePath,
+          cwd: ctx.root,
+        }),
+        timeoutMs,
+      );
+    } catch (err) {
+      return fail(
+        err instanceof TimeoutError
+          ? "Loading the tool names timed out."
+          : "The agent entry did not build.",
+      );
+    }
+    return await runChild(bundlePath, Math.max(1, deadline - Date.now()));
+  } catch {
+    return fail("Loading the tool names failed.");
+  } finally {
+    rmSync(wrapperPath, { force: true });
+    rmSync(bundlePath, { force: true });
+  }
+}

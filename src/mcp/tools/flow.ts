@@ -16,11 +16,11 @@ import {
 } from "../../flow/testing/index.js";
 import type { FlowTestRun } from "../../flow/testing/index.js";
 import type { McpContext } from "../context.js";
-import { scanCustomToolNames } from "../custom-tool-names.js";
-import type { ScanResult } from "../custom-tool-names.js";
 import { McpToolError, toolError } from "../errors.js";
 import { locateFlowFiles } from "../flow-locate.js";
 import type { LocatedFlow } from "../flow-locate.js";
+import { loadCustomToolNames } from "../load-tool-names.js";
+import type { ToolNamesResult } from "../load-tool-names.js";
 
 type ToolOut = Record<string, unknown>;
 
@@ -28,7 +28,6 @@ const CONFLICT_MESSAGE = "The code changed since you opened this page.";
 const MAX_LIVE_SIMS = 4;
 const SIM_IDLE_MS = 10 * 60 * 1000;
 const MAX_TRACE_EVENTS = 2000;
-const SCAN_EXT = /\.(ts|tsx|js|mjs|cjs)$/;
 
 function ok(out: ToolOut) {
   return {
@@ -110,19 +109,18 @@ function readJson(ctx: McpContext, path: string): ReadJson {
   }
 }
 
-function scanProject(ctx: McpContext): ScanResult {
-  const files: Array<{ path: string; content: string }> = [];
-  let readable = true;
-  for (const f of ctx.workspace.list()) {
-    if (!SCAN_EXT.test(f.path)) continue;
-    try {
-      files.push({ path: f.path, content: ctx.workspace.readContent(f.path) });
-    } catch {
-      readable = false;
-    }
+/** Loads the tool names from the project's own entry. Incomplete when there is no flow project. */
+async function scanProject(ctx: McpContext): Promise<ToolNamesResult> {
+  const located = locate(ctx);
+  if (!located) {
+    return { names: [], complete: false, error: "No flow project." };
   }
-  const scan = scanCustomToolNames(files);
-  return { names: scan.names, complete: scan.complete && readable };
+  return loadCustomToolNames(ctx, {
+    entryPath: located.entryPath,
+    ...(ctx.toolNamesTimeoutMs === undefined
+      ? {}
+      : { timeoutMs: ctx.toolNamesTimeoutMs }),
+  });
 }
 
 function hasMcpSource(doc: unknown): boolean {
@@ -133,7 +131,7 @@ function hasMcpSource(doc: unknown): boolean {
 }
 
 /** Tool names for the validator, or null when the project's tool list is not fully known. */
-function toolNamesFor(scan: ScanResult, doc: unknown): string[] | null {
+function toolNamesFor(scan: ToolNamesResult, doc: unknown): string[] | null {
   // The local server has no MCP discovery, so any MCP source leaves the names unknown.
   if (!scan.complete || hasMcpSource(doc)) return null;
   return scan.names;
@@ -144,15 +142,19 @@ function secretNames(ctx: McpContext): string[] {
   return names.filter((n) => n.startsWith("AGENT_")).sort();
 }
 
-function validationContext(ctx: McpContext, scan: ScanResult, doc: unknown) {
+function validationContext(
+  ctx: McpContext,
+  scan: ToolNamesResult,
+  doc: unknown,
+) {
   const toolNames = toolNamesFor(scan, doc);
   return toolNames === null
     ? { projectSecrets: secretNames(ctx) }
     : { projectSecrets: secretNames(ctx), toolNames };
 }
 
-function runValidate(ctx: McpContext, doc: unknown) {
-  const scan = scanProject(ctx);
+async function runValidate(ctx: McpContext, doc: unknown) {
+  const scan = await scanProject(ctx);
   const result = validateFlow(doc, validationContext(ctx, scan, doc));
   return {
     errors: result.ok ? [] : toIssues(result.errors),
@@ -267,7 +269,7 @@ export function registerFlowTools(server: McpServer, ctx: McpContext): void {
       },
       annotations: { readOnlyHint: true },
     },
-    wrap(ctx, () => {
+    wrap(ctx, async () => {
       const located = requireFlow(ctx);
       const flow = readJson(ctx, located.flowPath);
       const mocks = readJson(ctx, located.mocksPath);
@@ -281,7 +283,7 @@ export function registerFlowTools(server: McpServer, ctx: McpContext): void {
           migratedFrom = migration.from;
         }
       }
-      const scan = scanProject(ctx);
+      const scan = await scanProject(ctx);
       return {
         ...located,
         doc,
@@ -304,7 +306,7 @@ export function registerFlowTools(server: McpServer, ctx: McpContext): void {
     {
       title: "Validate a flow",
       description:
-        "Run the flow validator on a document with the project's secret names and, when the custom tool scan is complete, its tool names.",
+        "Run the flow validator on a document with the project's secret names and, when the custom tool load is complete, its tool names.",
       inputSchema: { doc: z.unknown() },
       outputSchema: {
         ok: z.boolean(),
@@ -313,8 +315,8 @@ export function registerFlowTools(server: McpServer, ctx: McpContext): void {
       },
       annotations: { readOnlyHint: true },
     },
-    wrap(ctx, ({ doc }: { doc: unknown }) => {
-      const r = runValidate(ctx, doc);
+    wrap(ctx, async ({ doc }: { doc: unknown }) => {
+      const r = await runValidate(ctx, doc);
       return { ok: r.errors.length === 0, ...r };
     }),
   );
@@ -341,7 +343,7 @@ export function registerFlowTools(server: McpServer, ctx: McpContext): void {
     },
     wrap(
       ctx,
-      ({
+      async ({
         expectedRevision,
         doc,
         mocks,
@@ -388,7 +390,7 @@ export function registerFlowTools(server: McpServer, ctx: McpContext): void {
             };
           }
         }
-        const errors: Issue[] = runValidate(ctx, doc).errors;
+        const errors: Issue[] = (await runValidate(ctx, doc)).errors;
         if (mocks !== undefined && mocks !== null) {
           const mv = validateMocks(mocks, doc as FlowDocument);
           if (!mv.ok) errors.push(...toIssues(mv.errors));
@@ -651,11 +653,14 @@ export function registerFlowTools(server: McpServer, ctx: McpContext): void {
     {
       title: "List custom tools",
       description:
-        "Names of the tools the project defines with defineTool. complete is false when some tool is defined in a way the scan cannot read; then the list may be partial.",
+        "Names of the tools the project defines with defineTool. The names come from loading the project\'s own entry in a sandboxed child. complete is false when that load failed; then the list is empty.",
       inputSchema: {},
       outputSchema: { names: z.array(z.string()), complete: z.boolean() },
       annotations: { readOnlyHint: true },
     },
-    wrap(ctx, () => ({ ...scanProject(ctx) })),
+    wrap(ctx, async () => {
+      const r = await scanProject(ctx);
+      return { names: r.names, complete: r.complete };
+    }),
   );
 }

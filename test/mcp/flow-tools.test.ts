@@ -9,11 +9,27 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { McpContext } from "../../src/mcp/context.js";
 import { createVoiceThereMcpServer } from "../../src/mcp/server.js";
 import { liveFlowSimCount, stopAllFlowSims } from "../../src/mcp/tools/flow.js";
 import { createWorkspace } from "../../src/mcp/workspace.js";
+
+const realHttpCalls = vi.hoisted(() => ({ count: 0 }));
+vi.mock("../../src/flow/testing/node.js", async (importOriginal) => {
+  const original =
+    await importOriginal<typeof import("../../src/flow/testing/node.js")>();
+  return {
+    ...original,
+    // Counts the http nodes that ask for a real call; answers none, so the mock stays.
+    realHttp: () => ({
+      forNode: () => {
+        realHttpCalls.count++;
+        return undefined;
+      },
+    }),
+  };
+});
 
 const TEMPLATES = join(__dirname, "../../templates");
 
@@ -62,6 +78,7 @@ function useTemplate(name: string): void {
 }
 
 beforeEach(() => {
+  realHttpCalls.count = 0;
   root = mkdtempSync(join(tmpdir(), "vt-flow-"));
   secrets = [];
 });
@@ -346,5 +363,55 @@ describe("flow tools", () => {
       ],
       complete: true,
     });
+  });
+
+  it("flow_run_tests uses mocks unless realHttp is true", async () => {
+    useTemplate("flow-agent");
+    await connect(root);
+    const mocked = await call("flow_run_tests");
+    expect(mocked.isError).toBe(false);
+    expect(realHttpCalls.count).toBe(0);
+    const real = await call("flow_run_tests", { realHttp: true });
+    expect(real.isError).toBe(false);
+    expect(realHttpCalls.count).toBeGreaterThanOrEqual(1);
+  });
+
+  it("flow_sim_start sends http to the network only with useMocks false", async () => {
+    useTemplate("flow-agent");
+    await connect(root);
+    const a = await call("flow_sim_start");
+    await call("flow_sim_say", { simId: a.out.simId, text: "billing" });
+    expect(realHttpCalls.count).toBe(0);
+    const b = await call("flow_sim_start", { useMocks: false });
+    expect(b.isError).toBe(false);
+    await call("flow_sim_say", { simId: b.out.simId, text: "billing" });
+    expect(realHttpCalls.count).toBeGreaterThanOrEqual(1);
+  });
+
+  it("an idle simulator is stopped after 10 minutes and say resets the timer", async () => {
+    useTemplate("airline-support");
+    await connect(root);
+    // The runner yields with setTimeout(0), so the fake clock also follows real time.
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout"],
+      shouldAdvanceTime: true,
+    });
+    try {
+      const start = await call("flow_sim_start");
+      const simId = start.out.simId;
+      const min = 60 * 1000;
+      await vi.advanceTimersByTimeAsync(9 * min);
+      const said = await call("flow_sim_say", { simId, text: "hello" });
+      expect(said.isError).toBe(false);
+      await vi.advanceTimersByTimeAsync(9 * min);
+      expect(liveFlowSimCount()).toBe(1);
+      await vi.advanceTimersByTimeAsync(1 * min);
+      expect(liveFlowSimCount()).toBe(0);
+      const gone = await call("flow_sim_say", { simId, text: "hello" });
+      expect(gone.isError).toBe(true);
+      expect(gone.out.code).toBe("SESSION_NOT_FOUND");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

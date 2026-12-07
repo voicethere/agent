@@ -230,4 +230,96 @@ describe("scanCustomToolNames", () => {
     ]);
     expect(r).toEqual({ names: ["a"], complete: false });
   });
+
+  it("a // inside a regex literal makes the scan incomplete", () => {
+    const src = `const re = /\\/\\//; export const t = defineTool({ name: "hidden", handler: async () => "" });`;
+    expect(scanCustomToolNames(file(src)).complete).toBe(false);
+  });
+
+  it("a /* inside a regex literal makes the scan incomplete", () => {
+    const src = `const re = /a\\/*/;\ndefineTool({ name: "hidden", handler: async () => "" });`;
+    expect(scanCustomToolNames(file(src)).complete).toBe(false);
+  });
+
+  it("a regex quote that opens an unterminated template is incomplete", () => {
+    const src =
+      'const re = /"/; const q = `"`;\ndefineTool({ name: "hidden", handler: async () => "" });';
+    expect(scanCustomToolNames(file(src)).complete).toBe(false);
+  });
+
+  it("an unterminated template or block comment is incomplete", () => {
+    expect(scanCustomToolNames(file("const q = `abc")).complete).toBe(false);
+    expect(scanCustomToolNames(file("/* open")).complete).toBe(false);
+  });
+
+  it("a regex with a quote after return, typeof or an opening bracket is incomplete", () => {
+    for (const pre of ["return ", "x = (", "typeof "]) {
+      expect(scanCustomToolNames(file(`${pre}/"/.test(b);`)).complete).toBe(
+        false,
+      );
+    }
+  });
+
+  it("a simple regex literal is lexed and does not make the scan incomplete", () => {
+    const src = `const a = x.replace(/[^A-Z0-9]/g, "");\ndefineTool({ name: "r", handler: h })`;
+    expect(scanCustomToolNames(file(src))).toEqual({
+      names: ["r"],
+      complete: true,
+    });
+  });
+
+  it("a regex after } or < (JSX, blocks) is incomplete", () => {
+    expect(scanCustomToolNames(file("if (a) {} /x/.test(b);")).complete).toBe(
+      false,
+    );
+    expect(scanCustomToolNames(file("const a = <b>x</b>;")).complete).toBe(
+      false,
+    );
+  });
+
+  it("division is not a regex", () => {
+    const src = `const x = a / b; defineTool({ name: "d", handler: h })`;
+    expect(scanCustomToolNames(file(src))).toEqual({
+      names: ["d"],
+      complete: true,
+    });
+  });
+
+  it("a plain-object tool with shorthand handler is incomplete", () => {
+    const src = `const handler = async () => "";\nexport const tools = [{ name: "plain", description: "x", handler }];`;
+    expect(scanCustomToolNames(file(src)).complete).toBe(false);
+  });
+
+  it("shorthand handlers in defineTool calls do not hide a plain-object tool", () => {
+    const src = `defineTool({ name: "a", handler });\ndefineTool({ name: "b", handler });\nconst p = { name: "plain", handler: async () => "" };`;
+    expect(scanCustomToolNames(file(src)).complete).toBe(false);
+  });
+
+  it("a quoted handler key is incomplete", () => {
+    const quoted = `const t = { name: "q", "handler": async () => "" };`;
+    expect(scanCustomToolNames(file(quoted)).complete).toBe(false);
+    const computed = `const t = { name: "q", ["handler"]: async () => "" };`;
+    expect(scanCustomToolNames(file(computed)).complete).toBe(false);
+  });
+
+  it("a spread in the defineTool object is incomplete", () => {
+    expect(
+      scanCustomToolNames(file(`defineTool({ name: "a", ...base })`)).complete,
+    ).toBe(false);
+    expect(
+      scanCustomToolNames(file(`defineTool({ ...base, name: "a" })`)).complete,
+    ).toBe(false);
+  });
+
+  it("a destructured or assigned defineTool alias is incomplete", () => {
+    const destructured = `const { defineTool: dt } = vt; dt({ name: "hidden", handler })`;
+    expect(scanCustomToolNames(file(destructured)).complete).toBe(false);
+    const assigned = `const dt = defineTool; dt({ name: "x", handler: h })`;
+    expect(scanCustomToolNames(file(assigned)).complete).toBe(false);
+  });
+
+  it("a dynamic import does not hide a later defineTool call", () => {
+    const src = `const m = import("x");\nconst k = 1; export { k } from "y";\ndefineTool({ name: name1, handler: h });`;
+    expect(scanCustomToolNames(file(src)).complete).toBe(false);
+  });
 });

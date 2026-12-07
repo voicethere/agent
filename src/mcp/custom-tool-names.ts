@@ -16,6 +16,49 @@ const SOURCE_EXT = /\.(ts|tsx|js|mjs|cjs)$/;
  * Same length as `src`: comments become spaces and the inside of string literals becomes
  * spaces (quotes stay), so structure can be scanned without being fooled by text.
  */
+const REGEX_PRECEDERS = "(,=:[!&|?{};+-*%<>~^";
+/** Preceders after which a regex literal is lexed. After the others the scan gives up. */
+const REGEX_LEXABLE = "(,=:[!&|?;";
+
+/**
+ * End index (the closing `/`) of a simple regex literal opened at `open`, or -1 when it is not
+ * simple: it crosses a line, or contains a quote, a backtick, an escaped slash or `/*`.
+ * Those are the bodies that could fool this scan, so they stay "unsure".
+ */
+function simpleRegexEnd(src: string, open: number): number {
+  let inClass = false;
+  for (let j = open + 1; j < src.length; j++) {
+    const ch = src[j]!;
+    if (ch === "\n") return -1;
+    if (ch === "\\") {
+      if (src[j + 1] === "/" || src[j + 1] === "\n" || j + 1 >= src.length)
+        return -1;
+      j++;
+    } else if (ch === '"' || ch === "'" || ch === "`") return -1;
+    else if (ch === "[") inClass = true;
+    else if (ch === "]") inClass = false;
+    else if (ch === "/" && !inClass)
+      return src[j + 1] === "*" || j === open + 1 ? -1 : j;
+    else if (ch === "*" && src[j - 1] === "/") return -1;
+  }
+  return -1;
+}
+const REGEX_KEYWORDS = new Set([
+  "return",
+  "typeof",
+  "case",
+  "do",
+  "else",
+  "in",
+  "of",
+  "void",
+  "yield",
+  "await",
+  "delete",
+  "new",
+  "throw",
+]);
+
 function skeleton(src: string): { text: string; ok: boolean } {
   const out = src.split("");
   let i = 0;
@@ -32,9 +75,39 @@ function skeleton(src: string): { text: string; ok: boolean } {
       i = stop;
     } else if (c === "/" && n === "*") {
       const end = src.indexOf("*/", i + 2);
-      const stop = end === -1 ? src.length : end + 2;
-      blank(i, stop);
-      i = stop;
+      // An unterminated block comment hides the rest of the file: give up on it.
+      if (end === -1) return { text: out.join(""), ok: false };
+      blank(i, end + 2);
+      i = end + 2;
+    } else if (c === "/") {
+      // A `/` is a division or the start of a regex literal. A regex body can hide quotes and
+      // comment openers, so it is lexed only when simple; anything unsure gives up on the file.
+      const giveUp = { text: out.join(""), ok: false };
+      let p = i - 1;
+      while (p >= 0 && /\s/.test(out[p]!)) p--;
+      if (p < 0) return giveUp;
+      const prev = out[p]!;
+      let regex: boolean;
+      if (REGEX_PRECEDERS.includes(prev)) {
+        if (!REGEX_LEXABLE.includes(prev)) return giveUp;
+        regex = true;
+      } else if (/[\w$]/.test(prev)) {
+        let w = p;
+        while (w >= 0 && /[\w$]/.test(out[w]!)) w--;
+        regex = REGEX_KEYWORDS.has(out.slice(w + 1, p + 1).join(""));
+      } else if (prev === ")" || prev === "]" || /["'`]/.test(prev)) {
+        regex = false;
+      } else {
+        return giveUp;
+      }
+      if (regex) {
+        const end = simpleRegexEnd(src, i);
+        if (end === -1) return giveUp;
+        blank(i + 1, end);
+        i = end + 1;
+      } else {
+        i++;
+      }
     } else if (c === '"' || c === "'" || c === "`") {
       let j = i + 1;
       while (j < src.length && src[j] !== c) {
@@ -45,6 +118,10 @@ function skeleton(src: string): { text: string; ok: boolean } {
       // A quoted string cannot cross a newline. If it does, this was a regex literal or
       // something else the scan does not understand: give up on the file.
       if (c !== "`" && (j >= src.length || src[j] !== c)) {
+        return { text: out.join(""), ok: false };
+      }
+      // An unterminated template swallowed the rest of the file.
+      if (c === "`" && j >= src.length) {
         return { text: out.join(""), ok: false };
       }
       blank(i + 1, Math.min(j, src.length));
@@ -78,6 +155,20 @@ type CallName = { kind: "literal"; name: string } | { kind: "dynamic" };
 
 /** Reads the first object literal of the call and the literal `name:` at its top level. */
 function nameOfCall(orig: string, skel: string, brace: number): CallName {
+  // A spread at the top level of the object may carry or override `name`.
+  let d = 0;
+  for (let k = brace; k < skel.length; k++) {
+    const c = skel[k]!;
+    if (c === "{" || c === "[" || c === "(") d++;
+    else if (c === "}" || c === "]" || c === ")") {
+      d--;
+      if (d === 0) break;
+    } else if (d === 1 && c === "." && skel.startsWith("...", k)) {
+      let p = k - 1;
+      while (p >= 0 && /\s/.test(skel[p]!)) p--;
+      if (skel[p] === "{" || skel[p] === ",") return { kind: "dynamic" };
+    }
+  }
   let depth = 0;
   for (let k = brace; k < skel.length; k++) {
     const c = skel[k]!;
@@ -187,7 +278,7 @@ function allowAnnotatedToolArrays(skel: string): string {
     const allowed = items.every((el) => {
       if (/^[\w$]+$/.test(el)) {
         const bound = new RegExp(
-          `(?<![\\w$.])const\\s+${el.replace(/\$/g, "\\$")}\\s*=\\s*(?:[\\w$]+\\.)?defineTool(?![\\w$])`,
+          `(?<![\\w$.])const\\s+${el.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*=\\s*(?:[\\w$]+\\.)?defineTool(?![\\w$])`,
         );
         return bound.test(skel);
       }
@@ -213,38 +304,45 @@ export function scanCustomToolNames(files: readonly ScanFile[]): ScanResult {
     }
     const skel = masked.text;
     if (/\bdefineTool\s+as\b/.test(skel)) complete = false;
-    // Plain-object tools (`CustomTool`) need no defineTool call.
-    const withoutImports = skel.replace(
-      /\bimport\b[^;]*?\bfrom\s*(['"])\s*\1/g,
-      "",
+    // Imports blanked to spaces of equal length, so offsets stay aligned. Only a plain
+    // import statement is blanked: no `(` between `import` and `from`.
+    const noImports = skel.replace(
+      /\bimport\b[\s\w$*,{}]*?\bfrom\s*(['"])\s*\1/g,
+      (m) => m.replace(/[^\n]/g, " "),
     );
+    // Plain-object tools (`CustomTool`) need no defineTool call.
     if (
-      /(?<![\w$.])CustomTool(?![\w$])/.test(
-        allowAnnotatedToolArrays(withoutImports),
-      )
+      /(?<![\w$.])CustomTool(?![\w$])/.test(allowAnnotatedToolArrays(noImports))
     ) {
       complete = false;
     }
-    const handlers = (skel.match(/(?<![\w$.])handler\s*[:(]/g) ?? []).length;
+    // A quoted or computed `handler` key is not counted below.
+    if (/(["'`])handler\1/.test(file.content)) complete = false;
+    const handlers = (noImports.match(/(?<![\w$.])handler\s*[:(,}]/g) ?? [])
+      .length;
     let calls = 0;
-    for (const match of skel.matchAll(/(?<![\w$])defineTool(?![\w$])/g)) {
-      let i = skipSpace(skel, match.index + match[0].length);
-      if (skel[i] === "<") {
-        i = skipAngles(skel, i);
+    for (const match of noImports.matchAll(/(?<![\w$])defineTool(?![\w$])/g)) {
+      let i = skipSpace(noImports, match.index + match[0].length);
+      if (noImports[i] === "<") {
+        i = skipAngles(noImports, i);
         if (i === -1) {
           complete = false;
           continue;
         }
-        i = skipSpace(skel, i);
+        i = skipSpace(noImports, i);
       }
-      if (skel[i] !== "(") continue; // an import, export or other mention, not a call
-      calls++;
-      const brace = skipSpace(skel, i + 1);
-      if (skel[brace] !== "{") {
+      if (noImports[i] !== "(") {
+        // Assigned, destructured, re-exported or otherwise used: calls may go unseen.
         complete = false;
         continue;
       }
-      const found = nameOfCall(file.content, skel, brace);
+      calls++;
+      const brace = skipSpace(noImports, i + 1);
+      if (noImports[brace] !== "{") {
+        complete = false;
+        continue;
+      }
+      const found = nameOfCall(file.content, noImports, brace);
       if (found.kind === "literal") names.add(found.name);
       else complete = false;
     }

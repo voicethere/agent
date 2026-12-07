@@ -19,8 +19,10 @@ export const FLOW_SNAPSHOT_HISTORY_MAX = 50;
 
 /** One sub-flow call frame in a snapshot. */
 export interface FlowSnapshotFrameV1 {
-  /** Id of the subflow / loop / channel_entry node that pushed the frame. */
+  /** Id of the subflow / loop / channel_entry node that pushed the frame ("" for the error handler). */
   callNodeId: string;
+  /** The error-handler sub-flow's frame (no call node). */
+  errorHandler?: true;
   vars: Record<string, unknown>;
   loop?: { index: number; count: number };
   langSwitched?: boolean;
@@ -39,6 +41,8 @@ export interface FlowSnapshotV1 {
   frames?: FlowSnapshotFrameV1[];
   /** Set while the session waits in a `msg_listen` with a timeout. */
   pendingListen?: { nodeId: string; deadline: number };
+  /** The session ended; a restore starts over at the entry. */
+  ended?: true;
 }
 
 /** True when `v` has the shape of a {@link FlowSnapshotV1}. */
@@ -249,6 +253,7 @@ export class FlowSession {
   snapshot(): FlowSnapshotV1 {
     const frames: FlowSnapshotFrameV1[] = this.frames.map((f) => ({
       callNodeId: f.callNode >= 0 ? this.nameOf(f.callNode) : "",
+      ...(f.isErrorHandler ? { errorHandler: true as const } : {}),
       vars: { ...f.vars },
       ...(f.loop ? { loop: { ...f.loop } } : {}),
       ...(f.langSwitched ? { langSwitched: true } : {}),
@@ -272,6 +277,7 @@ export class FlowSession {
             },
           }
         : {}),
+      ...(this._ended ? { ended: true as const } : {}),
     };
   }
 
@@ -285,10 +291,41 @@ export class FlowSession {
     if (this.started || this._ended) return Promise.resolve();
     this.started = true;
     const ix = this.compiled.indexOf.get(snap.nodeId);
+    if (
+      snap.ended === true ||
+      (ix !== undefined && this.compiled.nodes[ix]!.type === "end")
+    ) {
+      // The previous conversation ended: start over at the entry.
+      return this.drive();
+    }
     const frames: Frame[] = [];
     let ok = ix !== undefined;
     for (const sf of snap.frames ?? []) {
       if (!ok) break;
+      if (sf.errorHandler === true) {
+        const name = this.compiled.errorSubflow;
+        const sub =
+          name === undefined ? undefined : this.compiled.subflows[name];
+        if (name === undefined || !sub) {
+          ok = false;
+          break;
+        }
+        frames.push({
+          returnTo: -1,
+          onError: undefined,
+          outputs: [],
+          vars: sub.shared
+            ? this.vars
+            : Object.assign(
+                Object.create(null) as Record<string, unknown>,
+                sf.vars,
+              ),
+          flow: name,
+          callNode: -1,
+          isErrorHandler: true,
+        });
+        continue;
+      }
       const ci = this.compiled.indexOf.get(sf.callNodeId);
       const call = ci === undefined ? undefined : this.compiled.nodes[ci];
       if (ci === undefined || !call) {
@@ -352,10 +389,6 @@ export class FlowSession {
       return this.drive();
     }
     const node = this.compiled.nodes[ix!]!;
-    if (node.type === "end") {
-      // The previous conversation ended: start over at the entry.
-      return this.drive();
-    }
     this.vars = Object.assign(
       Object.create(null) as Record<string, unknown>,
       snap.vars,
@@ -366,6 +399,10 @@ export class FlowSession {
       const f = frames[k]!;
       if (this.compiled.subflows[f.flow]!.shared)
         f.vars = frames[k - 1]?.vars ?? this.vars;
+      if (f.loop) {
+        f.vars["loop.index"] = f.loop.index;
+        f.vars["loop.count"] = f.loop.count;
+      }
     }
     this.frames = frames;
     this.history = snap.history.slice(-FLOW_SNAPSHOT_HISTORY_MAX);
@@ -1181,6 +1218,21 @@ export class FlowSession {
               this.pushChatSpeech(
                 this.fx.chat?.(text, { turnId: this.turnId }),
               );
+            } else if (this.channel === "whatsapp") {
+              // A closing message; the session ends whether it was sent or not.
+              const sent = await (
+                this.fx.sendText?.(text, {
+                  turnId: this.turnId,
+                }) ?? Promise.resolve()
+              ).then(
+                () => true,
+                () => false,
+              );
+              if (this.stale(seq)) return;
+              if (!sent)
+                this.fx.log?.("warn", "flow_end_text_not_sent", {
+                  nodeId: node.id,
+                });
             } else {
               const h = this.fx.speak(text, {
                 interruptible: false,

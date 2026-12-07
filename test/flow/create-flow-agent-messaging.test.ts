@@ -78,12 +78,15 @@ describe("flow agent on a messaging channel", () => {
     ...over,
   });
 
+  /** When set, sendText waits on this gate. */
+  let sendGate: Promise<void> | undefined;
   const effectsFactory = (): FlowEffects => {
     if (failEffects) throw new Error("effects failed");
     return {
       ...makeHarness().effects,
       sendText: async (text: string) => {
         sentTexts.push(text);
+        if (sendGate) await sendGate;
       },
     };
   };
@@ -117,6 +120,7 @@ describe("flow agent on a messaging channel", () => {
     capture = installProcessMessageCapture();
     sentTexts.length = 0;
     failEffects = false;
+    sendGate = undefined;
   });
 
   afterEach(async () => {
@@ -184,6 +188,22 @@ describe("flow agent on a messaging channel", () => {
     expect(done.error).toBe("FLOW_CHANNEL_UNSERVED");
     expect(done.flowState).toEqual(flowState);
     expect(sentTexts).toEqual([]);
+  });
+
+  it("a session_end during a pending turn still reports the snapshot in turn_done", async () => {
+    boot(waFlow());
+    let open!: () => void;
+    sendGate = new Promise<void>((r) => (open = r));
+    capture.emit(inbound({ text: "pizza" }));
+    await vi.waitFor(() => expect(sentTexts).toEqual(["Hi on WhatsApp"]));
+    capture.emit({ type: "session_end", sessionId: "s1" });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(sentOf("messaging_turn_done")).toHaveLength(0);
+    sendGate = undefined;
+    open();
+    const done = await turnDone(1);
+    expect(done.flowState).not.toBeNull();
+    expect(done.flowState).toMatchObject({ v: 1, nodeId: "waAsk" });
   });
 
   it("a code agent without onMessage answers FLOW_CHANNEL_UNSERVED", async () => {

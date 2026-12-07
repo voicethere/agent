@@ -1543,6 +1543,12 @@ function sendParentMessage(message: unknown): void {
     process.send?.(message as never);
     return;
   }
+  if (msgType === "messaging_turn_done") {
+    // Exactly one per messaging_message, also when the session ended during the
+    // turn: the parent ignores it for a session it no longer has.
+    process.send?.(message as never);
+    return;
+  }
 
   const sessionId =
     message &&

@@ -1,15 +1,37 @@
 import type { FlowChannel, FlowNodeType } from "./types.js";
 
+const ALL: readonly FlowChannel[] = ["voice", "chat", "whatsapp"];
+const VOICE_CHAT: readonly FlowChannel[] = ["voice", "chat"];
+const MESSAGING: readonly FlowChannel[] = ["chat", "whatsapp"];
+
 /**
- * Which channels each messaging node runs on. One table, used by the
- * validator, the interpreter and the editor. Node types not listed here run
- * on every channel.
+ * Which channels each node type runs on: one row per node type (a new type
+ * must add its row). Used by the validator, the interpreter and the editor.
+ * `speak` / `listen` are voice nodes (chat replies in text); WhatsApp uses the
+ * `msg_*` nodes instead.
  */
-export const FLOW_NODE_CHANNEL_SUPPORT: Partial<
-  Record<FlowNodeType, readonly FlowChannel[]>
+export const FLOW_NODE_CHANNEL_SUPPORT: Record<
+  FlowNodeType,
+  readonly FlowChannel[]
 > = {
-  msg_send_text: ["chat", "whatsapp"],
-  msg_listen: ["chat", "whatsapp"],
+  speak: VOICE_CHAT,
+  listen: VOICE_CHAT,
+  wait: ALL,
+  route: ALL,
+  condition: ALL,
+  decision: ALL,
+  set: ALL,
+  http: ALL,
+  mcp: ALL,
+  tool: ALL,
+  llm: ALL,
+  end: ALL,
+  subflow: ALL,
+  loop: ALL,
+  exit: ALL,
+  channel_entry: ALL,
+  msg_send_text: MESSAGING,
+  msg_listen: MESSAGING,
 };
 
 /** True when a node of `type` runs on `channel`. */
@@ -17,8 +39,7 @@ export function nodeSupportsChannel(
   type: FlowNodeType,
   channel: FlowChannel,
 ): boolean {
-  const list = FLOW_NODE_CHANNEL_SUPPORT[type];
-  return list === undefined || list.includes(channel);
+  return FLOW_NODE_CHANNEL_SUPPORT[type].includes(channel);
 }
 
 /** Milliseconds of an ISO 8601 duration (`P[nD][T[nH][nM][nS]]`), or null. */

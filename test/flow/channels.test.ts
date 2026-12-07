@@ -1,12 +1,20 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   compileFlow,
+  FLOW_NODE_CHANNEL_SUPPORT,
+  FLOW_NODE_SCHEMAS,
   FlowSession,
   validateFlow,
   type FlowChannel,
   type FlowSnapshotV1,
 } from "../../src/flow/core/index.js";
 import { flush, makeHarness } from "./harness.js";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = join(here, "../..");
 
 const model = { provider: "openrouter", model: "m", apiKeySecret: "AGENT_K" };
 
@@ -389,5 +397,344 @@ describe("snapshot and restore", () => {
     b.h.advance(61_000);
     await b.s.restore(snap);
     expect(b.h.ends).toEqual(["done"]);
+  });
+});
+
+describe("channel support matrix and validator parity", () => {
+  it("every node type in the schema has a support-matrix row", () => {
+    expect(Object.keys(FLOW_NODE_CHANNEL_SUPPORT).sort()).toEqual(
+      Object.keys(FLOW_NODE_SCHEMAS).sort(),
+    );
+  });
+
+  it("a WhatsApp entry path through speak is FLOW_NODE_UNSUPPORTED_ON_CHANNEL on the speak node", () => {
+    const d = waFlow();
+    d.nodes[1].next = "hello";
+    expect(validateFlow(d).errors).toContainEqual(
+      expect.objectContaining({
+        code: "FLOW_NODE_UNSUPPORTED_ON_CHANNEL",
+        nodeId: "hello",
+      }),
+    );
+  });
+
+  it("two voice call nodes into the same messaging sub-flow are both reported", () => {
+    const d = doc(
+      {
+        channels: ["voice"],
+        subflows: {
+          notify: {
+            start: "t",
+            nodes: [send("t", "x", "out", null), { id: "out", type: "exit" }],
+          },
+        },
+      },
+      [
+        { id: "A", type: "subflow", flow: "notify", next: "B", onError: "bye" },
+        {
+          id: "B",
+          type: "subflow",
+          flow: "notify",
+          next: "bye",
+          onError: "bye",
+        },
+        end("bye"),
+      ],
+    );
+    const ids = validateFlow(d)
+      .errors.filter((e) => e.code === "FLOW_NODE_UNSUPPORTED_ON_CHANNEL")
+      .map((e) => e.nodeId);
+    expect(ids).toEqual(["A", "B"]);
+  });
+
+  it("the shipped templates still validate", () => {
+    for (const t of ["flow-agent", "airline-support"]) {
+      const raw = JSON.parse(
+        readFileSync(
+          join(root, "templates", t, "voicethere.flow.json"),
+          "utf8",
+        ),
+      );
+      expect(validateFlow(raw).errors).toEqual([]);
+    }
+  });
+
+  const parity = JSON.parse(
+    readFileSync(join(here, "fixtures/channel-validation.json"), "utf8"),
+  ) as {
+    cases: {
+      name: string;
+      flow: unknown;
+      severity: "error" | "warning";
+      expected: { code: string; nodeId?: string; path: string }[];
+    }[];
+  };
+  it.each(parity.cases.map((c) => [c.name, c] as const))(
+    "parity fixture: %s",
+    (_name, c) => {
+      const r = validateFlow(c.flow);
+      const list = c.severity === "error" ? r.errors : r.warnings;
+      for (const e of c.expected) {
+        const hit = list.find(
+          (x) =>
+            x.code === e.code && x.path === e.path && x.nodeId === e.nodeId,
+        );
+        expect(hit, JSON.stringify(e)).toBeDefined();
+      }
+    },
+  );
+});
+
+describe("ended and error-handler snapshots", () => {
+  function entrySubDoc(): any {
+    return doc(
+      {
+        subflows: {
+          wa: {
+            start: "w1",
+            nodes: [
+              send("w1", "from sub-flow", "back", null),
+              { id: "back", type: "exit" },
+            ],
+          },
+        },
+      },
+      [
+        { id: "hello", type: "speak", text: "hi", next: "bye" },
+        {
+          id: "entry",
+          type: "channel_entry",
+          channel: "whatsapp",
+          subflow: "wa",
+        },
+        end("bye"),
+      ],
+    );
+  }
+
+  it("after a sub-flow entry exit the next message starts over at the entry", async () => {
+    const a = session(entrySubDoc());
+    await a.s.start();
+    const snap = JSON.parse(JSON.stringify(a.s.snapshot())) as FlowSnapshotV1;
+    expect(snap.ended).toBe(true);
+    const b = session(entrySubDoc());
+    await b.s.restore(snap);
+    expect(b.sent).toEqual(["from sub-flow"]);
+    expect(b.h.ends).toEqual(["completed"]);
+    expect(b.h.ends).not.toContain("flow_error");
+  });
+
+  it("restore of an ended (end node) snapshot starts fresh", async () => {
+    const b = session(waFlow());
+    await b.s.restore({
+      v: 1,
+      nodeId: "bye",
+      vars: { answer: "old" },
+      history: [],
+    });
+    expect(b.sent).toEqual(["Hi on WhatsApp"]);
+    expect(b.s.variables.answer).toBeUndefined();
+  });
+
+  function errorHandlerDoc(): any {
+    return doc(
+      {
+        errorSubflow: "eh",
+        subflows: {
+          eh: {
+            start: "l",
+            nodes: [
+              listen("l", "done"),
+              { id: "done", type: "end", reason: "handled" },
+            ],
+          },
+        },
+      },
+      [
+        { id: "hello", type: "speak", text: "hi", next: "bye" },
+        { id: "wa", type: "channel_entry", channel: "whatsapp", next: "boom" },
+        { id: "boom", type: "msg_send_text", text: "x", next: "bye" },
+        end("bye"),
+      ],
+    );
+  }
+
+  it("a msg_listen inside the error sub-flow resumes there after restore", async () => {
+    const d = errorHandlerDoc();
+    expect(validateFlow(d).errors).toEqual([]);
+    const h = makeHarness();
+    const a = new FlowSession(
+      compileFlow(validateFlow(d).flow!),
+      {
+        ...h.effects,
+        sendText: () => Promise.reject(new Error("down")),
+      },
+      { sessionId: "s1", channel: "whatsapp" },
+    );
+    await a.start();
+    const snap = JSON.parse(JSON.stringify(a.snapshot())) as FlowSnapshotV1;
+    expect(snap.nodeId).toBe("eh/l");
+    expect(snap.frames).toEqual([
+      expect.objectContaining({ callNodeId: "", errorHandler: true }),
+    ]);
+    const b = session(d);
+    await b.s.restore(snap);
+    expect(b.s.variables["last.resetReason"]).toBeUndefined();
+    await b.s.onUserText("ok", { source: "whatsapp" });
+    expect(b.h.ends).toEqual(["handled"]);
+  });
+});
+
+describe("msg_send_text and restore edge cases", () => {
+  function sendDoc(): any {
+    return doc({ channels: ["voice", "chat", "whatsapp"] }, [
+      {
+        id: "s",
+        type: "msg_send_text",
+        text: "hello {{x}}",
+        next: "bye",
+        onError: "err",
+      },
+      end("bye"),
+      { id: "err", type: "end", reason: "err" },
+    ]);
+  }
+  function raw(channel: FlowChannel, sendText?: (t: string) => Promise<void>) {
+    const h = makeHarness();
+    const s = new FlowSession(
+      compileFlow(sendDoc()),
+      { ...h.effects, ...(sendText ? { sendText } : {}) },
+      { sessionId: "s1", channel, initialVars: { x: "you" } },
+    );
+    return { h, s };
+  }
+
+  it("(a) msg_send_text on voice takes onError with FLOW_NODE_UNSUPPORTED_ON_CHANNEL", async () => {
+    const { h, s } = raw("voice", async () => {});
+    await s.start();
+    expect(h.ends).toEqual(["err"]);
+    expect(s.variables["lastError.code"]).toBe(
+      "FLOW_NODE_UNSUPPORTED_ON_CHANNEL",
+    );
+  });
+
+  it("(b) a rejected WhatsApp send takes onError with MSG_SEND_FAILED or the error's own code", async () => {
+    const a = raw("whatsapp", () => Promise.reject(new Error("x")));
+    await a.s.start();
+    expect(a.h.ends).toEqual(["err"]);
+    expect(a.s.variables["lastError.code"]).toBe("MSG_SEND_FAILED");
+    const b = raw("whatsapp", () =>
+      Promise.reject(
+        Object.assign(new Error("closed"), { code: "MSG_WINDOW_CLOSED" }),
+      ),
+    );
+    await b.s.start();
+    expect(b.s.variables["lastError.code"]).toBe("MSG_WINDOW_CLOSED");
+  });
+
+  it("(c) on chat msg_send_text replies through fx.chat", async () => {
+    const { h, s } = raw("chat");
+    await s.start();
+    expect(h.chats).toEqual(["hello you"]);
+    expect(h.ends).toEqual(["done"]);
+  });
+
+  function loopDoc(): any {
+    return doc(
+      {
+        subflows: {
+          pass: {
+            start: "l",
+            shareVariables: true,
+            nodes: [
+              listen("l", "s"),
+              send("s", "got {{loop.index}}", "out", null),
+              { id: "out", type: "exit" },
+            ],
+          },
+        },
+      },
+      [
+        { id: "hello", type: "speak", text: "hi", next: "bye" },
+        { id: "wa", type: "channel_entry", channel: "whatsapp", next: "lp" },
+        {
+          id: "lp",
+          type: "loop",
+          flow: "pass",
+          times: 3,
+          next: "after",
+          onError: "bye",
+        },
+        send("after", "done", "bye"),
+        end("bye"),
+      ],
+    );
+  }
+
+  it("(d) restore inside a loop frame at index 1 of 3 runs exactly one more pass", async () => {
+    const b = session(loopDoc());
+    await b.s.restore({
+      v: 1,
+      nodeId: "pass/l",
+      vars: {},
+      history: [],
+      frames: [{ callNodeId: "lp", vars: {}, loop: { index: 1, count: 3 } }],
+    });
+    await b.s.onUserText("a", { source: "whatsapp" });
+    expect(b.sent).toEqual(["got 1"]);
+    expect(b.s.snapshot().frames).toEqual([
+      expect.objectContaining({ loop: { index: 2, count: 3 } }),
+    ]);
+    await b.s.onUserText("b", { source: "whatsapp" });
+    expect(b.sent).toEqual(["got 1", "got 2", "done"]);
+    expect(b.h.ends).toEqual(["done"]);
+  });
+
+  it("(e) a restored frame with langSwitched restores prevLanguage on Return", async () => {
+    const d = doc(
+      {
+        language: "en",
+        subflows: {
+          ask: {
+            start: "l",
+            shareVariables: true,
+            nodes: [listen("l", "out"), { id: "out", type: "exit" }],
+          },
+        },
+      },
+      [
+        { id: "hello", type: "speak", text: "hi", next: "bye" },
+        { id: "wa", type: "channel_entry", channel: "whatsapp", next: "call" },
+        {
+          id: "call",
+          type: "subflow",
+          flow: "ask",
+          language: "es",
+          next: "wait",
+          onError: "bye",
+        },
+        listen("wait", "bye"),
+        end("bye"),
+      ],
+    );
+    const b = session(d);
+    await b.s.restore({
+      v: 1,
+      nodeId: "ask/l",
+      vars: { "session.language": "es" },
+      history: [],
+      frames: [
+        {
+          callNodeId: "call",
+          vars: {},
+          langSwitched: true,
+          prevLanguage: "en",
+        },
+      ],
+    });
+    expect(b.s.variables["session.language"]).toBe("es");
+    await b.s.onUserText("hola", { source: "whatsapp" });
+    expect(b.s.snapshot().nodeId).toBe("wait");
+    expect(b.s.variables["session.language"]).toBe("en");
   });
 });

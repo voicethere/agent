@@ -9,6 +9,7 @@ import {
   setMessagingStateProvider,
 } from "../runtime.js";
 import type { AgentHandlers, SessionContext } from "../runtime.js";
+import type { MessageContext } from "../messaging.js";
 import { LLM_AGENT_CONFIG_DEFAULTS } from "../llm/agent/config.js";
 import { buildToolRegistry } from "../llm/agent/build-tool-registry.js";
 import { createLlmProvider } from "../llm/providers.js";
@@ -168,7 +169,18 @@ export function createFlowAgent(opts: CreateFlowAgentOptions): AgentHandlers {
    * finishes, then the snapshot after it. A failed turn keeps the previous one.
    */
   const lastSnapshot = new Map<string, unknown>();
-  setMessagingStateProvider((sessionId) => lastSnapshot.get(sessionId) ?? null);
+  /** Running onMessage turn per session. */
+  const inflight = new Map<string, Promise<void>>();
+  /** Sessions that ended while a turn ran; dropped after that turn's state is read. */
+  const endedDuringTurn = new Set<string>();
+  setMessagingStateProvider((sessionId) => {
+    const v = lastSnapshot.get(sessionId) ?? null;
+    if (endedDuringTurn.has(sessionId) && !inflight.has(sessionId)) {
+      endedDuringTurn.delete(sessionId);
+      lastSnapshot.delete(sessionId);
+    }
+    return v;
+  });
 
   function providerFor(model: FlowModel): LlmProvider {
     if (opts.provider) return opts.provider;
@@ -311,58 +323,80 @@ export function createFlowAgent(opts: CreateFlowAgentOptions): AgentHandlers {
       fire(ctx.sessionId, s.onUserText(text, { source: "chat" }));
     },
 
-    async onMessage(ctx) {
-      const sessionId = ctx.sessionId;
-      const channel: FlowChannel = ctx.channel;
-      let s = sessions.get(sessionId);
-      if (s?.ended) {
-        // The conversation ended on an end node: the next message starts over.
-        sessions.delete(sessionId);
-        s = undefined;
-      }
-      if (!s) {
-        const inbound = lastSnapshot.has(sessionId)
-          ? lastSnapshot.get(sessionId)
-          : (getMessagingInboundFlowState(sessionId) ?? null);
-        lastSnapshot.set(sessionId, inbound);
-        if (flowEntryIndex(compiled, channel) === undefined) {
-          throw flowError("FLOW_CHANNEL_UNSERVED", "FLOW_CHANNEL_UNSERVED");
-        }
-        const baseEffects = (opts.effectsFactory ?? createNodeEffects)({
-          sessionId,
-          env: getEnv(),
-          providerFor,
-          registry,
-          beforeTools,
-          voiceLanguageSwitchAvailable: false,
-        });
-        const withSend = {
-          ...baseEffects,
-          sendText:
-            baseEffects.sendText ??
-            (async (text: string) => {
-              await messagingSendText(sessionId, text);
-            }),
-        };
-        const effects = mocks ? createMockEffects(withSend, mocks) : withSend;
-        const created = new FlowSession(compiled, effects, {
-          sessionId,
-          channel,
-        });
-        sessions.set(sessionId, created);
-        if (isFlowSnapshotV1(inbound)) await created.restore(inbound);
-        else await created.start();
-        s = created;
-      }
-      const text = (ctx.text ?? ctx.transcript ?? "").trim();
-      if (text) await s.onUserText(text, { source: channel });
-      lastSnapshot.set(sessionId, s.snapshot());
+    onMessage(ctx) {
+      const run = runMessage(ctx);
+      const tracked = run.then(
+        () => undefined,
+        () => undefined,
+      );
+      inflight.set(ctx.sessionId, tracked);
+      return run.finally(() => {
+        if (inflight.get(ctx.sessionId) === tracked)
+          inflight.delete(ctx.sessionId);
+      });
     },
 
-    onSessionEnd(ctx) {
-      sessions.get(ctx.sessionId)?.stop();
-      sessions.delete(ctx.sessionId);
-      lastSnapshot.delete(ctx.sessionId);
+    async onSessionEnd(ctx) {
+      const sessionId = ctx.sessionId;
+      const running = inflight.get(sessionId);
+      if (running) {
+        // The turn still reports its snapshot (turn_done); the runner's turn
+        // bound caps this wait.
+        endedDuringTurn.add(sessionId);
+        await running;
+      } else {
+        lastSnapshot.delete(sessionId);
+      }
+      sessions.get(sessionId)?.stop();
+      sessions.delete(sessionId);
     },
   };
+
+  async function runMessage(ctx: MessageContext): Promise<void> {
+    const sessionId = ctx.sessionId;
+    const channel: FlowChannel = ctx.channel;
+    let s = sessions.get(sessionId);
+    if (s?.ended) {
+      // The conversation ended on an end node: the next message starts over.
+      sessions.delete(sessionId);
+      s = undefined;
+    }
+    if (!s) {
+      const inbound = lastSnapshot.has(sessionId)
+        ? lastSnapshot.get(sessionId)
+        : (getMessagingInboundFlowState(sessionId) ?? null);
+      lastSnapshot.set(sessionId, inbound);
+      if (flowEntryIndex(compiled, channel) === undefined) {
+        throw flowError("FLOW_CHANNEL_UNSERVED", "FLOW_CHANNEL_UNSERVED");
+      }
+      const baseEffects = (opts.effectsFactory ?? createNodeEffects)({
+        sessionId,
+        env: getEnv(),
+        providerFor,
+        registry,
+        beforeTools,
+        voiceLanguageSwitchAvailable: false,
+      });
+      const withSend = {
+        ...baseEffects,
+        sendText:
+          baseEffects.sendText ??
+          (async (text: string) => {
+            await messagingSendText(sessionId, text);
+          }),
+      };
+      const effects = mocks ? createMockEffects(withSend, mocks) : withSend;
+      const created = new FlowSession(compiled, effects, {
+        sessionId,
+        channel,
+      });
+      sessions.set(sessionId, created);
+      if (isFlowSnapshotV1(inbound)) await created.restore(inbound);
+      else await created.start();
+      s = created;
+    }
+    const text = (ctx.text ?? ctx.transcript ?? "").trim();
+    if (text) await s.onUserText(text, { source: channel });
+    lastSnapshot.set(sessionId, s.snapshot());
+  }
 }

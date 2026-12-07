@@ -1062,7 +1062,7 @@ export function validateFlow(
         const queue = [...from];
         while (queue.length > 0) {
           const i = queue.shift()!;
-          const key = `${scopeName}\u0000${i}`;
+          const key = `${at?.qid ?? ""}\u0000${scopeName}\u0000${i}`;
           if (seen.has(key)) continue;
           seen.add(key);
           const n = g.nodes[i]!;

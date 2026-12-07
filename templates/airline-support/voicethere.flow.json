@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "language": "en",
   "start": "greet",
   "models": {
@@ -790,5 +790,6 @@
         }
       ]
     }
-  }
+  },
+  "channels": ["voice", "chat"]
 }

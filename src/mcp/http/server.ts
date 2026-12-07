@@ -22,7 +22,11 @@ import {
 import { PairingManager } from "./pairing.js";
 import { type PairedSession, SessionTokens } from "./session-tokens.js";
 import type { Terminal } from "./terminal.js";
-import { handleSignalUpgrade, voiceTickets } from "../voice/signal-proxy.js";
+import {
+  handleSignalUpgrade,
+  podSecrets,
+  voiceTickets,
+} from "../voice/signal-proxy.js";
 import {
   closeAllVoiceHosts,
   liveVoicePairings,
@@ -328,6 +332,7 @@ export async function startHttpServer(
       port: () => port,
       allowedOrigins: opts.allowedOrigins,
       tickets: voiceTickets,
+      pods: podSecrets,
       isPairingLive: (id) => tokens.pairingIds().includes(id),
       pairingOrigin: (id) => pairingOrigins.get(id),
       log: opts.ctx.log,
@@ -374,9 +379,10 @@ export async function startHttpServer(
     sweep,
     close: async () => {
       clearInterval(sweeper);
-      revokeAll();
+      // Shutdown is the decided reason: voice stops before the pairings are revoked.
       voiceTickets.revokeAll();
       await closeAllVoiceHosts("shutdown");
+      revokeAll();
       await new Promise<void>((resolve) => {
         const timer = setTimeout(() => {
           server.closeAllConnections();

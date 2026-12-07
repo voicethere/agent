@@ -1,4 +1,8 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { type Server, createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { VoiceAgentConfig } from "@node-webrtc-rust/sdk/voice";
 import type { McpContext } from "../context.js";
 import { McpToolError } from "../errors.js";
@@ -16,8 +20,12 @@ import {
   resolveVoiceConfig,
 } from "./resolve-voice-config.js";
 import {
+  type PodSecrets,
   SIGNAL_PATH,
+  type SignalTarget,
   type VoiceTickets,
+  podSecrets,
+  redactPodSecret,
   voiceTickets,
 } from "./signal-proxy.js";
 
@@ -30,6 +38,10 @@ export const SIGNAL_JOIN_TIMEOUT_MS = 60_000;
 export const ANSWER_TIMEOUT_MS = 10_000;
 export const ICE_CONNECT_TIMEOUT_MS = 20_000;
 export const MAX_QUEUED_SPEAK = 32;
+/** Bound of one SessionPod close; on timeout the teardown logs and continues. */
+export const POD_CLOSE_TIMEOUT_MS = 5_000;
+/** Bound of the internal SignalingServer close. */
+export const SIGNAL_CLOSE_TIMEOUT_MS = 5_000;
 
 const SETTINGS_FILE = "voicethere.project.json";
 
@@ -55,6 +67,7 @@ export interface VoiceHostDeps {
   /** Tests only: replaces the settings resolver (e.g. `{provider:"mock"}`, never allowed in settings). */
   resolveOverride?: () => { config: VoiceAgentConfig; missing: VoiceMissing };
   tickets?: VoiceTickets;
+  pods?: PodSecrets;
 }
 
 export interface VoiceCaller {
@@ -73,6 +86,8 @@ export interface VoiceHost {
   stopForPairing(pairingId: string, reason: string): Promise<void>;
   /** Stops the session and closes the internal signaling server. */
   close(reason: string): Promise<void>;
+  /** Address of the internal signaling server: a pipe or socket path, never a TCP port. */
+  signalingAddress(): string | null;
 }
 
 let signalPort = 0;
@@ -126,6 +141,33 @@ function bounded<T>(
 
 type Pod = InstanceType<VoiceStack["helpers"]["SessionPod"]>;
 type Signaling = InstanceType<VoiceStack["signaling"]["SignalingServer"]>;
+
+interface InternalSignaling {
+  sig: Signaling;
+  server: Server;
+  target: SignalTarget;
+  /** Pipe or socket path of the attached server (no TCP port). */
+  address: string;
+  /** Lets the pod's server peer through the proxy. */
+  secret: string;
+  cleanup(): void;
+}
+
+/** A unix socket in a fresh 0700 temp dir, or a named pipe on Windows. */
+function pipePath(): { path: string; cleanup(): void } {
+  const id = randomBytes(8).toString("hex");
+  if (process.platform === "win32") {
+    return {
+      path: `\\\\.\\pipe\\voicethere-signal-${id}`,
+      cleanup: () => undefined,
+    };
+  }
+  const dir = mkdtempSync(join(tmpdir(), "vt-sig-"));
+  return {
+    path: join(dir, "s"),
+    cleanup: () => rmSync(dir, { recursive: true, force: true }),
+  };
+}
 type VoiceCtx = Parameters<
   NonNullable<
     import("@node-webrtc-rust/helpers").VoiceSessionHandler["onPeerConnected"]
@@ -149,10 +191,14 @@ export function createVoiceHost(
   deps: VoiceHostDeps = {},
 ): VoiceHost {
   const tickets = deps.tickets ?? voiceTickets;
+  const pods = deps.pods ?? podSecrets;
   const loadStack = deps.loadStack ?? ((root: string) => loadVoiceStack(root));
-  let signaling: Signaling | null = null;
+  let signaling: InternalSignaling | null = null;
   let pod: Pod | null = null;
   let session: LiveVoice | null = null;
+  /** The running teardown; stop, stopForPairing and close await it. */
+  let closing: Promise<void> | null = null;
+  const log = (line: string): void => ctx.log(redactPodSecret(line));
 
   const resolve = (stack: VoiceStack, settings: ProjectSettings | null) => {
     if (deps.resolveOverride) return deps.resolveOverride();
@@ -174,7 +220,7 @@ export function createVoiceHost(
   };
 
   // Teardown checks that each lazy resource exists (`rt.teardown-requires-lazy-resource`).
-  const teardown = async (reason: string): Promise<void> => {
+  const teardown = (reason: string): Promise<void> => {
     const s = session;
     session = null;
     if (s) {
@@ -183,14 +229,69 @@ export function createVoiceHost(
     }
     const p = pod;
     pod = null;
-    if (p) {
-      try {
-        await p.close();
-      } catch {
-        ctx.log("[mcp] voice pod close failed");
+    const prev = closing ?? Promise.resolve();
+    const run = prev.then(async () => {
+      if (p) {
+        await bounded(p.close(), POD_CLOSE_TIMEOUT_MS, "pod close", log).catch(
+          () => log("[mcp] voice pod close failed"),
+        );
       }
+      if (s) log(`[mcp] voice session ended reason=${reason}`);
+    });
+    closing = run;
+    void run.then(() => {
+      if (closing === run) closing = null;
+    });
+    return run;
+  };
+
+  /** Starts the internal signaling server: attached to a server on a pipe, never a TCP port. */
+  const ensureSignaling = async (
+    stack: VoiceStack,
+  ): Promise<InternalSignaling> => {
+    if (signaling) return signaling;
+    const { path, cleanup } = pipePath();
+    const server = createServer();
+    // Upgrades arrive only in-process from the proxy; a real connection to the pipe is refused.
+    server.on("connection", (socket) => socket.destroy());
+    server.on("request", (_req, res) => res.destroy());
+    const target: SignalTarget = {
+      deliver(req, socket, head) {
+        if (!server.listening) return void socket.destroy();
+        server.emit("upgrade", req, socket, head);
+      },
+    };
+    const listening = new Promise<void>((resolveListen, reject) => {
+      server.once("error", reject);
+      server.listen(path, () => {
+        server.off("error", reject);
+        resolveListen();
+      });
+    });
+    try {
+      await bounded(listening, POD_START_TIMEOUT_MS, "pod start", log);
+      // `server` option (SignalingServerOptions): attach to an existing HTTP server.
+      // It is already listening, so listen() binds nothing.
+      const sig = new stack.signaling.SignalingServer({
+        server,
+        path: "/ws",
+        pingIntervalMs: 5000,
+      });
+      await bounded(sig.listen(), POD_START_TIMEOUT_MS, "pod start", log);
+      signaling = {
+        sig,
+        server,
+        target,
+        address: path,
+        secret: pods.create(target),
+        cleanup,
+      };
+      return signaling;
+    } catch (err) {
+      server.close();
+      cleanup();
+      throw err;
     }
-    if (s) ctx.log(`[mcp] voice session ended reason=${reason}`);
   };
 
   const bridgeFor = (s: LiveVoice): VoiceBridge => ({
@@ -214,6 +315,7 @@ export function createVoiceHost(
           .disconnectPeer(s.id, peer.peerId, reason)
           .catch(() => undefined);
     },
+    // Runs inside the child-exit handler, so it is not awaited here; stop and close await `closing`.
     onEnd: (reason) => {
       if (session === s) void teardown(reason);
     },
@@ -336,8 +438,7 @@ export function createVoiceHost(
           "SESSION_ACTIVE",
           "A voice session is already running. Stop it first.",
         );
-      // Voice wins over chat: the chat's end reason is registered inside stop() before session_end.
-      if (agentHost.live) await agentHost.stop("replaced_by_voice");
+      // Claim the slot before the first await: a second start gets SESSION_ACTIVE.
       const s: LiveVoice = {
         id: "",
         pairingId: caller.pairingId,
@@ -347,33 +448,33 @@ export function createVoiceHost(
         startedAt: Date.now(),
       };
       session = s;
+      let agentStarted = false;
       try {
-        if (!signaling) {
-          const sig = new stack.signaling.SignalingServer({
-            pingIntervalMs: 5000,
-          });
-          await bounded(
-            sig.listen(0, "127.0.0.1"),
-            POD_START_TIMEOUT_MS,
-            "pod start",
-            ctx.log,
+        // Voice wins over chat: the chat's end reason is registered inside stop() before session_end.
+        if (agentHost.live) await agentHost.stop("replaced_by_voice");
+        if (session !== s) {
+          throw new McpToolError(
+            "SESSION_NOT_FOUND",
+            "The session was closed.",
           );
-          signaling = sig;
         }
+        const internal = await ensureSignaling(stack);
         const started = await agentHost.start(
           "voice",
           callerId,
           owner,
           bridgeFor(s),
         );
+        agentStarted = true;
         s.id = started.sessionId;
         if (session !== s)
           throw new McpToolError(
             "SESSION_NOT_FOUND",
             "The session was closed.",
           );
-        pod = new stack.helpers.SessionPod(signaling, {
-          signalingUrl: `ws://127.0.0.1:${signaling.port}/ws`,
+        pod = new stack.helpers.SessionPod(internal.sig, {
+          // The pod's server peer joins through the authenticated endpoint with its own secret.
+          signalingUrl: `ws://127.0.0.1:${signalPort}${SIGNAL_PATH}?pod=${internal.secret}`,
           iceServers: [],
           sessionMode: "voice",
           voiceConfig: config,
@@ -383,17 +484,17 @@ export function createVoiceHost(
           preparedSessionJoinGraceMs: SIGNAL_JOIN_TIMEOUT_MS,
           voiceHandler:
             handler as unknown as import("@node-webrtc-rust/helpers").VoiceSessionHandler,
-          log: (line: string) => ctx.log(`[nwr] ${line.slice(0, 500)}`),
+          log: (line: string) => log(`[nwr] ${line.slice(0, 500)}`),
         });
         await bounded(
           pod.ensureSession(s.id),
           MODEL_LOAD_TIMEOUT_MS,
           "model load",
-          ctx.log,
+          log,
         );
         s.joinTimer = setTimeout(() => {
           if (session === s && !s.peer) {
-            ctx.log(
+            log(
               `[mcp] voice signaling join timed out waitedMs=${Date.now() - s.startedAt}`,
             );
             void agentHost.stop("join_timeout");
@@ -402,7 +503,7 @@ export function createVoiceHost(
         const t = tickets.issue({
           pairingId: s.pairingId,
           sessionId: s.id,
-          upstreamPort: signaling.port,
+          target: internal.target,
         });
         return {
           sessionId: s.id,
@@ -413,9 +514,11 @@ export function createVoiceHost(
           expiresAt: new Date(t.expiresAt).toISOString(),
         };
       } catch (err) {
-        if (agentHost.live && agentHost.kind === "voice")
+        // Only an agent this start spawned is stopped; another start's agent is left alone.
+        if (agentStarted && agentHost.live && agentHost.kind === "voice")
           await agentHost.stop("start_failed");
         if (session === s) await teardown("start_failed");
+        else await closing;
         throw err;
       }
     },
@@ -438,15 +541,27 @@ export function createVoiceHost(
       if (agentHost.live && agentHost.kind === "voice")
         await agentHost.stop(reason);
       if (session === s) await teardown(reason);
+      else await closing;
     },
     async close(reason) {
       const s = session;
       if (s) await host.stopForPairing(s.pairingId, reason);
       await teardown(reason);
-      const sig = signaling;
+      const internal = signaling;
       signaling = null;
-      if (sig) await sig.close().catch(() => undefined);
+      if (internal) {
+        pods.remove(internal.target);
+        await bounded(
+          internal.sig.close(),
+          SIGNAL_CLOSE_TIMEOUT_MS,
+          "signaling close",
+          log,
+        ).catch(() => undefined);
+        internal.server.close();
+        internal.cleanup();
+      }
     },
+    signalingAddress: () => signaling?.address ?? null,
   };
   return host;
 }

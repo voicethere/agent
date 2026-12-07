@@ -1,25 +1,30 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage } from "node:http";
-import { type Socket, connect } from "node:net";
 import type { Duplex } from "node:stream";
 import { checkRequest } from "../http/guard.js";
 
 export const SIGNAL_PATH = "/voice/signal";
 /** A voice ticket lives until its session stops, at most this long. */
 export const VOICE_TICKET_TTL_MS = 30 * 60_000;
-/** Bound of the TCP connect to the internal signaling server (`net.connect-stall-no-timeout`). */
-export const SIGNAL_CONNECT_TIMEOUT_MS = 5_000;
+
+/**
+ * Where an authenticated upgrade goes: the voice host hands it in-process to its
+ * internal SignalingServer, which has no TCP port of its own.
+ */
+export interface SignalTarget {
+  deliver(req: IncomingMessage, socket: Duplex, head: Buffer): void;
+}
 
 export interface VoiceTicket {
   pairingId: string;
   sessionId: string;
-  upstreamPort: number;
+  target: SignalTarget;
   expiresAt: number;
-  /** The one live proxied socket pair, if any. */
-  live?: { client: Duplex; upstream?: Socket };
+  /** The one live socket, if any. */
+  live?: Duplex;
 }
 
-const sha = (s: string): string => createHash("sha256").update(s).digest("hex");
+const sha = (s: string): Buffer => createHash("sha256").update(s).digest();
 
 /** Reusable (reconnect) but one live socket at a time; only the sha256 is kept. */
 export class VoiceTickets {
@@ -27,19 +32,19 @@ export class VoiceTickets {
 
   constructor(private readonly now: () => number = Date.now) {}
 
-  issue(t: { pairingId: string; sessionId: string; upstreamPort: number }): {
+  issue(t: { pairingId: string; sessionId: string; target: SignalTarget }): {
     ticket: string;
     expiresAt: number;
   } {
     const ticket = randomBytes(32).toString("base64url");
     const expiresAt = this.now() + VOICE_TICKET_TTL_MS;
-    this.byHash.set(sha(ticket), { ...t, expiresAt });
+    this.byHash.set(sha(ticket).toString("hex"), { ...t, expiresAt });
     return { ticket, expiresAt };
   }
 
   find(ticket: string): VoiceTicket | null {
     if (!ticket) return null;
-    const hash = sha(ticket);
+    const hash = sha(ticket).toString("hex");
     const e = this.byHash.get(hash);
     if (!e) return null;
     if (this.now() >= e.expiresAt) {
@@ -49,7 +54,7 @@ export class VoiceTickets {
     return e;
   }
 
-  /** Revokes the session's ticket and closes its proxied sockets. */
+  /** Revokes the session's ticket and closes its socket. */
   revokeSession(sessionId: string): void {
     for (const [h, e] of [...this.byHash]) {
       if (e.sessionId === sessionId) this.drop(h, e);
@@ -76,24 +81,61 @@ export class VoiceTickets {
 
   private drop(hash: string, e: VoiceTicket): void {
     this.byHash.delete(hash);
-    e.live?.client.destroy();
-    e.live?.upstream?.destroy();
+    e.live?.destroy();
     e.live = undefined;
+  }
+}
+
+/**
+ * The SessionPod's own server peer joins through the same endpoint with a per-host
+ * 32-byte secret (`?pod=`). It never leaves the process: it is part of the URL the
+ * host gives its SessionPod, and it is stripped before the request is handed on.
+ */
+export class PodSecrets {
+  private readonly entries: Array<{ digest: Buffer; target: SignalTarget }> =
+    [];
+
+  create(target: SignalTarget): string {
+    const secret = randomBytes(32).toString("base64url");
+    this.entries.push({ digest: sha(secret), target });
+    return secret;
+  }
+
+  remove(target: SignalTarget): void {
+    for (let i = this.entries.length - 1; i >= 0; i--) {
+      if (this.entries[i]!.target === target) this.entries.splice(i, 1);
+    }
+  }
+
+  /** Constant-time compare of the digests. */
+  match(secret: string): SignalTarget | null {
+    const d = sha(secret);
+    let found: SignalTarget | null = null;
+    for (const e of this.entries) {
+      if (timingSafeEqual(d, e.digest)) found = e.target;
+    }
+    return found;
   }
 }
 
 /** Shared by the voice host (issue, revoke) and the HTTP server (proxy). */
 export const voiceTickets = new VoiceTickets();
+export const podSecrets = new PodSecrets();
+
+/** Removes a `pod=` secret from a line before it is logged. */
+export function redactPodSecret(line: string): string {
+  return line.replace(/([?&]pod=)[^&\s"']+/g, "$1[redacted]");
+}
 
 export interface SignalProxyOptions {
   port: () => number;
   allowedOrigins: readonly string[];
   tickets: VoiceTickets;
+  pods: PodSecrets;
   /** True while the pairing has a live (unexpired, unrevoked) session token. */
   isPairingLive(pairingId: string): boolean;
   /** The Origin the pairing was completed from. */
   pairingOrigin(pairingId: string): string | undefined;
-  connectTimeoutMs?: number;
   log(line: string): void;
 }
 
@@ -108,10 +150,31 @@ function reject(socket: Duplex, status: string): void {
   socket.destroy();
 }
 
+function handOver(
+  target: SignalTarget,
+  req: IncomingMessage,
+  url: URL,
+  socket: Duplex,
+  head: Buffer,
+  log: (line: string) => void,
+): void {
+  url.searchParams.delete("token");
+  url.searchParams.delete("pod");
+  // The secret never reaches the signaling server or a log line.
+  req.url = `/ws${url.search}`;
+  try {
+    target.deliver(req, socket, head);
+  } catch {
+    log("[mcp] voice signaling: hand-over failed");
+    socket.destroy();
+  }
+}
+
 /**
- * Handles an HTTP upgrade. `/voice/signal?token=<ticket>` passes the Host/Origin guard,
- * the ticket and the pairing checks, then is proxied byte for byte to the internal
- * signaling server. Everything else is refused.
+ * Handles an HTTP upgrade. `/voice/signal?token=<ticket>` (the browser) or
+ * `?pod=<secret>` (the pod's own server peer) passes the Host/Origin guard and the
+ * credential checks, then is handed in-process to the session's signaling server.
+ * Everything else is refused.
  */
 export function handleSignalUpgrade(
   req: IncomingMessage,
@@ -127,6 +190,12 @@ export function handleSignalUpgrade(
     allowedOrigins: opts.allowedOrigins,
   });
   if (!g.ok) return reject(socket, "403 Forbidden");
+  const pod = url.searchParams.get("pod");
+  if (pod !== null) {
+    const target = opts.pods.match(pod);
+    if (!target) return reject(socket, "401 Unauthorized");
+    return handOver(target, req, url, socket, head, opts.log);
+  }
   const ticket = opts.tickets.find(url.searchParams.get("token") ?? "");
   if (
     !ticket ||
@@ -137,49 +206,9 @@ export function handleSignalUpgrade(
   ) {
     return reject(socket, "401 Unauthorized");
   }
-  const live: { client: Duplex; upstream?: Socket } = { client: socket };
-  ticket.live = live;
-  const started = Date.now();
-  const upstream = connect(ticket.upstreamPort, "127.0.0.1");
-  live.upstream = upstream;
-  let closed = false;
-  const closeBoth = (): void => {
-    if (closed) return;
-    closed = true;
-    clearTimeout(timer);
-    socket.destroy();
-    upstream.destroy();
-    if (ticket.live === live) ticket.live = undefined;
-  };
-  const timer = setTimeout(() => {
-    opts.log(
-      `[mcp] voice signaling: upstream connect timed out waitedMs=${Date.now() - started}`,
-    );
-    closeBoth();
-  }, opts.connectTimeoutMs ?? SIGNAL_CONNECT_TIMEOUT_MS);
-  upstream.on("error", closeBoth);
-  upstream.on("close", closeBoth);
-  socket.on("close", closeBoth);
-  socket.on("error", closeBoth);
-  upstream.once("connect", () => {
-    clearTimeout(timer);
-    opts.log(
-      `[mcp] voice signaling connected waitedMs=${Date.now() - started}`,
-    );
-    url.searchParams.delete("token");
-    const lines = [`GET /ws${url.search} HTTP/1.1`];
-    const raw = req.rawHeaders;
-    for (let i = 0; i + 1 < raw.length; i += 2) {
-      const name = raw[i]!;
-      const value =
-        name.toLowerCase() === "host"
-          ? `127.0.0.1:${ticket.upstreamPort}`
-          : raw[i + 1]!;
-      lines.push(`${name}: ${value}`);
-    }
-    upstream.write(`${lines.join("\r\n")}\r\n\r\n`);
-    if (head.length > 0) upstream.write(head);
-    socket.pipe(upstream);
-    upstream.pipe(socket);
+  ticket.live = socket;
+  socket.once("close", () => {
+    if (ticket.live === socket) ticket.live = undefined;
   });
+  handOver(ticket.target, req, url, socket, head, opts.log);
 }

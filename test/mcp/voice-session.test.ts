@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { McpContext } from "../../src/mcp/context.js";
 import {
   agentHostFor,
@@ -29,6 +29,7 @@ import {
 } from "../../src/mcp/voice/load-nwr.js";
 import { voiceTickets } from "../../src/mcp/voice/signal-proxy.js";
 import {
+  POD_CLOSE_TIMEOUT_MS,
   type VoiceHostDeps,
   closeAllVoiceHosts,
   createVoiceHost,
@@ -138,6 +139,86 @@ describe("voice host (fake agent host and stack)", () => {
     pairingId: "pair-a",
   };
 
+  it("a second start while the first is stopping chat gets SESSION_ACTIVE and leaves the first running", async () => {
+    let release!: () => void;
+    const parkStop = new Promise<void>((r) => {
+      release = r;
+    });
+    const agent = fakeAgentHost({ liveChat: true, parkStop });
+    const voice = createVoiceHost(
+      ctxFor(root),
+      agent,
+      createSecretsStore(root),
+      {
+        loadStack: async () => fakeStack().stack,
+        resolveOverride: MOCK_RESOLVE,
+      },
+    );
+    const a = voice.start(caller, {});
+    await expect.poll(() => voice.live).toBe(true);
+    const b = voice.start({ ...caller, id: "pair-b" }, {});
+    await expect(b).rejects.toMatchObject({ code: "SESSION_ACTIVE" });
+    release();
+    await expect(a).resolves.toMatchObject({ iceServers: [] });
+    expect(agent.stops).toEqual(["replaced_by_voice"]);
+    expect(voice.live).toBe(true);
+  });
+
+  it("stop waits for the pod to close", async () => {
+    let release!: () => void;
+    const parked = new Promise<void>((r) => {
+      release = r;
+    });
+    const f = fakeStack({ podClose: () => parked });
+    const voice = createVoiceHost(
+      ctxFor(root),
+      fakeAgentHost(),
+      createSecretsStore(root),
+      {
+        loadStack: async () => f.stack,
+        resolveOverride: MOCK_RESOLVE,
+      },
+    );
+    const s = await voice.start(caller, {});
+    let stopped = false;
+    const p = voice.stop("pair-a", s.sessionId, "user_stop").then(() => {
+      stopped = true;
+    });
+    await expect.poll(() => f.pods[0]!.closed || stopped).toBe(false);
+    await Promise.resolve();
+    expect(stopped).toBe(false);
+    release();
+    await p;
+    expect(stopped).toBe(true);
+    expect(f.pods[0]!.closed).toBe(true);
+  });
+
+  it("a pod close that never resolves is bounded", async () => {
+    const f = fakeStack({ podClose: () => new Promise<void>(() => {}) });
+    const voice = createVoiceHost(
+      ctxFor(root),
+      fakeAgentHost(),
+      createSecretsStore(root),
+      {
+        loadStack: async () => f.stack,
+        resolveOverride: MOCK_RESOLVE,
+      },
+    );
+    const s = await voice.start(caller, {});
+    vi.useFakeTimers();
+    try {
+      const p = voice.stop("pair-a", s.sessionId, "user_stop");
+      await vi.advanceTimersByTimeAsync(POD_CLOSE_TIMEOUT_MS);
+      await expect(p).resolves.toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(logs.some((l) => l.includes("pod close timed out waitedMs="))).toBe(
+      true,
+    );
+    expect(voice.live).toBe(false);
+  });
+
   it("stops a live chat with replaced_by_voice before the voice agent starts", async () => {
     const agent = fakeAgentHost({ liveChat: true });
     const voice = createVoiceHost(
@@ -170,7 +251,9 @@ describe("voice host (fake agent host and stack)", () => {
     expect(f.pods[0]!.options).toMatchObject({
       iceServers: [],
       sessionMode: "voice",
-      signalingUrl: "ws://127.0.0.1:45678/ws",
+      signalingUrl: expect.stringMatching(
+        /^ws:\/\/127\.0\.0\.1:\d+\/voice\/signal\?pod=[A-Za-z0-9_-]{43}$/,
+      ),
       syncChannel: { enabled: true },
       voiceConfig: MOCK_RESOLVE().config,
     });
@@ -520,6 +603,8 @@ describe.skipIf(!native)(
           }),
         );
         expect(await joined).toBeTruthy();
+        // The internal signaling server has no TCP port: it listens on a socket path.
+        expect(typeof voice.signalingAddress()).toBe("string");
         const closed = new Promise<void>((resolve) =>
           ws.once("close", () => resolve()),
         );

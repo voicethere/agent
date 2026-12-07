@@ -1,4 +1,4 @@
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -12,9 +12,11 @@ const TEMPLATE = join(__dirname, "../../templates/flow-agent");
 
 let root: string;
 let client: Client;
+let wsRef: ReturnType<typeof createWorkspace>;
 
 async function connect(dir: string): Promise<void> {
   const workspace = createWorkspace(dir);
+  wsRef = workspace;
   const ctx: McpContext = {
     root: workspace.root,
     workspace,
@@ -92,6 +94,31 @@ describe("project tools", () => {
     const text = (res.content as Array<{ text: string }>)[0]!.text;
     expect(JSON.parse(text).code).toBe("PATH_DENIED");
     expect(text).not.toContain("canary-value");
+  });
+
+  it("denies a differently cased .VOICETHERE/secrets.env as a tool error", async () => {
+    mkdirSync(join(root, ".voicethere"));
+    writeFileSync(join(root, ".voicethere", "secrets.env"), "K=canary-xyz");
+    await connect(root);
+    const res = await client.callTool({
+      name: "project_read_file",
+      arguments: { path: ".VOICETHERE/secrets.env" },
+    });
+    expect(res.isError).toBe(true);
+    const text = (res.content as Array<{ text: string }>)[0]!.text;
+    expect(JSON.parse(text).code).toBe("PATH_DENIED");
+    expect(text).not.toContain("canary-xyz");
+  });
+
+  it("computes the revision once for project_info on 300 files", async () => {
+    for (let i = 0; i < 300; i += 1) {
+      writeFileSync(join(root, `f${i}.txt`), "x");
+    }
+    writeFileSync(join(root, "agent.ts"), "defineAgent(x)");
+    await connect(root);
+    const before = wsRef.stats.revisionComputations;
+    await client.callTool({ name: "project_info", arguments: {} });
+    expect(wsRef.stats.revisionComputations - before).toBe(1);
   });
 
   it("writes, reads, conflicts and deletes through the tools", async () => {

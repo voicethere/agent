@@ -40,7 +40,7 @@ function detect(ctx: McpContext): {
   );
   const text = (p: string): string => {
     try {
-      return ctx.workspace.read(p).content;
+      return ctx.workspace.readContent(p);
     } catch {
       return "";
     }

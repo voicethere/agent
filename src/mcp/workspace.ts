@@ -47,6 +47,10 @@ export interface Workspace {
   };
   apply(input: ApplyInput): number;
   revision(): number;
+  /** Reads a file under the same policy as `read`, without computing a revision. */
+  readContent(rel: string): string;
+  /** Test hook: how many times the revision hash was computed. */
+  readonly stats: { revisionComputations: number };
   readLink(): WorkspaceLink | null;
 }
 
@@ -116,7 +120,10 @@ export function createWorkspace(root: string): Workspace {
     return out;
   }
 
+  const stats = { revisionComputations: 0 };
+
   function currentHash(): string {
+    stats.revisionComputations += 1;
     const h = createHash("sha256");
     const seen = new Set<string>();
     for (const f of list()) {
@@ -236,6 +243,8 @@ export function createWorkspace(root: string): Workspace {
 
   return {
     root: realRoot,
+    stats,
+    readContent: readText,
     list,
     revision,
     readLink,
@@ -290,7 +299,22 @@ export function createWorkspace(root: string): Workspace {
         checkSize(f.content, f.path);
         return { abs: checkPath(f.path), content: f.content };
       });
-      const deletes = input.deletePaths.map((p) => checkPath(p));
+      const deletes = input.deletePaths.map((p) => {
+        const abs = checkPath(p);
+        let st;
+        try {
+          st = lstatSync(abs);
+        } catch {
+          throw new McpToolError(
+            "NOT_FOUND",
+            `No such file: ${p.slice(0, 200)}`,
+          );
+        }
+        if (!st.isFile()) {
+          throw new McpToolError("INVALID", `Not a file: ${p.slice(0, 200)}`);
+        }
+        return abs;
+      });
       checkPath(input.entryPath);
       let total = 0;
       for (const w of writes) total += byteLength(w.content);

@@ -14,10 +14,12 @@ function deny(rel: string): never {
 }
 
 function segmentDenied(segment: string): boolean {
-  if (DENIED_SEGMENTS.has(segment)) return true;
-  if (segment.startsWith(".env")) return true;
+  // Case-insensitive: macOS and Windows file systems fold case.
+  const s = segment.toLowerCase();
+  if (DENIED_SEGMENTS.has(s)) return true;
+  if (s.startsWith(".env")) return true;
   // `*.local.*`: a `.local.` between a non-empty prefix and suffix.
-  if (/^.+\.local\..+$/.test(segment)) return true;
+  if (/^.+\.local\..+$/.test(s)) return true;
   return false;
 }
 
@@ -91,7 +93,8 @@ export function isListed(rel: string): boolean {
     return false;
   }
   for (const segment of normalized.split("/")) {
-    if (segment === "dist" || segment.startsWith(TMP_PREFIX)) return false;
+    const s = segment.toLowerCase();
+    if (s === "dist" || s.startsWith(TMP_PREFIX)) return false;
   }
   return true;
 }

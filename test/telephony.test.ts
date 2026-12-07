@@ -615,4 +615,84 @@ describe("multi-party clients and input hardening", () => {
     expect(logs.length).toBeGreaterThanOrEqual(7);
     expect(JSON.stringify(logs)).not.toContain('"x"');
   });
+
+  it("client_leave clears that client's acks on arrival even while the queue is busy", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    await startSession({ onDtmf: () => gate });
+    capture.emit({ type: "client_join", sessionId: "s1", client: PHONE2 });
+    await new Promise((r) => setTimeout(r, 20));
+    capture.emit({
+      type: "dtmf",
+      sessionId: "s1",
+      clientId: "ph-1",
+      digit: "1",
+    });
+    const p = sendDtmf("s1", { clientId: "ph-2", digits: "1" });
+    await vi.waitFor(() => expect(telephonySends(capture)).toHaveLength(1));
+    capture.emit({ type: "client_leave", sessionId: "s1", clientId: "ph-2" });
+    await expect(p).resolves.toBe("client_left");
+    release();
+  });
+
+  it("client_join of a known client updates the registry without firing onClientJoin again", async () => {
+    const onClientJoin = vi.fn();
+    await startSession({ onClientJoin });
+    capture.emit({
+      type: "client_join",
+      sessionId: "s1",
+      client: { ...PHONE, call: { ...CALL, callId: "changed" } },
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(onClientJoin).toHaveBeenCalledTimes(1);
+    void sendDtmf("s1", { digits: "1" });
+    await vi.waitFor(() => expect(telephonySends(capture)).toHaveLength(1));
+    expect(telephonySends(capture)[0]).toMatchObject({ clientId: "ph-1" });
+  });
+
+  it("client_join before session_start is dropped", async () => {
+    const onClientJoin = vi.fn();
+    defineAgent({ onClientJoin });
+    capture.emit({ type: "client_join", sessionId: "s9", client: PHONE2 });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(onClientJoin).not.toHaveBeenCalled();
+    capture.emit({
+      ...sessionStartWithCall,
+      sessionId: "s9",
+      env: { SESSION_ID: "s9" },
+    });
+    await vi.waitFor(() => expect(onClientJoin).toHaveBeenCalledTimes(1));
+    capture.send.mockClear();
+    void sendDtmf("s9", { digits: "1" });
+    await vi.waitFor(() => expect(telephonySends(capture)).toHaveLength(1));
+    expect(telephonySends(capture)[0]).toMatchObject({ clientId: "ph-1" });
+    await expect(
+      sendDtmf("s9", { clientId: "ph-2", digits: "1" }),
+    ).resolves.toBe("invalid_client");
+  });
+
+  it("client_leave of an unknown client fires nothing", async () => {
+    const onClientLeave = vi.fn();
+    await startSession({ onClientLeave });
+    for (let n = 0; n < 2; n++) {
+      capture.emit({ type: "client_leave", sessionId: "s1", clientId: "ph-9" });
+    }
+    await new Promise((r) => setTimeout(r, 30));
+    expect(onClientLeave).not.toHaveBeenCalled();
+  });
+
+  it("when the first client leaves, session_end without client reports the remaining one", async () => {
+    const onClientLeave = vi.fn();
+    await startSession({ onClientLeave });
+    capture.emit({ type: "client_join", sessionId: "s1", client: PHONE2 });
+    await new Promise((r) => setTimeout(r, 20));
+    capture.emit({ type: "client_leave", sessionId: "s1", clientId: "ph-1" });
+    await vi.waitFor(() => expect(onClientLeave).toHaveBeenCalledTimes(1));
+    capture.emit({ type: "session_end", sessionId: "s1" });
+    await vi.waitFor(() => expect(onClientLeave).toHaveBeenCalledTimes(2));
+    expect(onClientLeave.mock.calls[0]![0].client).toEqual(PHONE);
+    expect(onClientLeave.mock.calls[1]![0].client).toEqual(PHONE2);
+  });
 });

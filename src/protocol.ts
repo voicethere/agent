@@ -506,7 +506,9 @@ export type HoldClientResult =
 
 /**
  * Another participant joined a live session. `session_start` is sent once per
- * session with the first client; every later participant arrives as `client_join`.
+ * session with the first client; every later participant arrives as `client_join`,
+ * always after `session_start` on the same channel (earlier ones are dropped).
+ * A join of an already known `clientId` only refreshes the agent's record.
  */
 export interface ClientJoinMessage {
   type: "client_join";
@@ -514,7 +516,10 @@ export interface ClientJoinMessage {
   client: ClientInfo;
 }
 
-/** A participant left a session that continues (`session_end` ends the session). */
+/**
+ * A participant left a session that continues. The last client never gets one:
+ * it leaves through `session_end`, which ends the session.
+ */
 export interface ClientLeaveMessage {
   type: "client_leave";
   sessionId: string;

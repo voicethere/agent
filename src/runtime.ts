@@ -2491,12 +2491,21 @@ async function handleParentMessage(
       if (endedSessionIds.has(message.sessionId)) break;
       const joined = message.client;
       if (!joined || typeof joined.clientId !== "string") break;
+      if (!peerEnvBySessionId.has(message.sessionId)) {
+        agentLog("debug", "dropped client_join before session_start", {
+          sessionId: message.sessionId,
+        });
+        break;
+      }
       let known = clientsBySessionId.get(message.sessionId);
       if (!known) {
         known = new Map();
         clientsBySessionId.set(message.sessionId, known);
       }
+      const alreadyKnown = known.has(joined.clientId);
       known.set(joined.clientId, joined);
+      // A repeated join of a known client refreshes the registry only.
+      if (alreadyKnown) break;
       // Session-level call context and the first client stay as session_start set them.
       // Only onClientJoin fires: an agent with only onSessionStart is not told of extra clients.
       await handlers.onClientJoin?.({
@@ -2533,12 +2542,16 @@ async function handleParentMessage(
       if (endedSessionIds.has(message.sessionId)) break;
       const known = clientsBySessionId.get(message.sessionId);
       const left = known?.get(message.clientId);
+      // Pending acks of this client were resolved on arrival (see defineAgent).
+      if (!left) break;
       known?.delete(message.clientId);
-      clearPendingTelephonyAcksForClient(
-        message.sessionId,
-        message.clientId,
-        "client_left",
-      );
+      if (
+        clientBySessionId.get(message.sessionId)?.clientId === message.clientId
+      ) {
+        const remaining = known?.values().next().value;
+        if (remaining) clientBySessionId.set(message.sessionId, remaining);
+        else clientBySessionId.delete(message.sessionId);
+      }
       await handlers.onClientLeave?.({
         sessionId: message.sessionId,
         ...(left ? { client: left } : {}),
@@ -2712,6 +2725,17 @@ export function defineAgent(handlers: AgentHandlers): void {
       clearPendingUserHistoryForSession(message.sessionId, "session_ended");
       clearMessagingForSession(message.sessionId);
       inboundBySession.clear(message.sessionId);
+    }
+    // A leaving client's pending telephony acks resolve on arrival, not behind queued work.
+    if (
+      message.type === "client_leave" &&
+      !endedSessionIds.has(message.sessionId)
+    ) {
+      clearPendingTelephonyAcksForClient(
+        message.sessionId,
+        message.clientId,
+        "client_left",
+      );
     }
     // session_start must not chain onto a dying session_end generation — clear
     // first so enqueue always gets a new live row for the new connection.

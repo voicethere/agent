@@ -6,6 +6,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+## [0.45.1] - 2026-12-07
+
+### Security
+
+- `readBundleToolNames` runs the bundle without network access: the child no longer gets `--allow-net`.
+
 ## [0.45.0] - 2026-12-07
 
 ### Added

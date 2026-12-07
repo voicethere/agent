@@ -357,4 +357,23 @@ describe("pairing", () => {
     expect(line).toContain(`org ${"x".repeat(256)},`);
     expect(line).not.toContain("\u001b");
   });
+
+  it("after a keys outage the same pairing accepts a fresh grant once keys are back", async () => {
+    const s = await start();
+    h.setKeysMode("500");
+    const down = await h.post("/pair/grant", {
+      pairingId: s.json.pairingId,
+      grant: h.mintGrant({ nonce: s.json.challenge }),
+    });
+    expect(down.status).toBe(503);
+    expect(down.json.code).toBe("GRANT_KEYS_UNAVAILABLE");
+    h.setKeysMode("ok");
+    h.clock.t += 31_000; // a failed fetch is not cached; allow the refetch
+    const up = await h.post("/pair/grant", {
+      pairingId: s.json.pairingId,
+      grant: h.mintGrant({ nonce: s.json.challenge }),
+    });
+    expect(up.status).toBe(200);
+    expect(codeEvents()).toHaveLength(1);
+  });
 });

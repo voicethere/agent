@@ -1,6 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   type Harness,
   ORIGIN,
@@ -266,5 +267,32 @@ describe("MCP over HTTP", () => {
     h.clock.t += 61 * 60_000;
     const c = await h.pair();
     expect(await open(c.token, 4)).toEqual([200, 200, 200, 200]);
+  });
+
+  it("the sweep closes the swept sessions' transports", async () => {
+    const spy = vi.spyOn(StreamableHTTPServerTransport.prototype, "close");
+    try {
+      const a = await h.pair();
+      for (let i = 0; i < 4; i += 1) {
+        const r = await rawRequest(h.port, "/mcp", {
+          method: "POST",
+          headers: mcpHeaders(a.token),
+          body: INIT,
+        });
+        expect(r.status).toBe(200);
+      }
+      h.clock.t += 61 * 60_000;
+      const b = await h.pair();
+      spy.mockClear();
+      const r = await rawRequest(h.port, "/mcp", {
+        method: "POST",
+        headers: mcpHeaders(b.token),
+        body: INIT,
+      });
+      expect(r.status).toBe(200);
+      expect(spy.mock.calls.length).toBeGreaterThanOrEqual(4);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

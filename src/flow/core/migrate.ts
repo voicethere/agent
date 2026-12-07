@@ -6,8 +6,14 @@ export interface FlowMigration {
   up(doc: Record<string, unknown>): Record<string, unknown>;
 }
 
-/** Empty for schema v1; the first schema change adds an entry here. */
-export const FLOW_MIGRATIONS: FlowMigration[] = [];
+export const FLOW_MIGRATIONS: FlowMigration[] = [
+  {
+    // v2: channels. A v1 flow served voice and chat from its start node.
+    from: 1,
+    to: 2,
+    up: (d) => ({ ...d, channels: ["voice", "chat"] }),
+  },
+];
 
 export interface FlowMigrationResult {
   doc: unknown;

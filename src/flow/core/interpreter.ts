@@ -12,10 +12,70 @@ import { matchRule } from "./route.js";
 import { renderTemplate, type TemplatePart } from "./template.js";
 import type { FlowTraceEvent } from "./trace.js";
 import { FLOW_LOOP_MAX } from "./types.js";
+import type { FlowChannel } from "./types.js";
+
+/** Most recent history turns kept in a snapshot. */
+export const FLOW_SNAPSHOT_HISTORY_MAX = 50;
+
+/** One sub-flow call frame in a snapshot. */
+export interface FlowSnapshotFrameV1 {
+  /** Id of the subflow / loop / channel_entry node that pushed the frame ("" for the error handler). */
+  callNodeId: string;
+  /** The error-handler sub-flow's frame (no call node). */
+  errorHandler?: true;
+  vars: Record<string, unknown>;
+  loop?: { index: number; count: number };
+  langSwitched?: boolean;
+  prevLanguage?: string;
+}
+
+/**
+ * Serializable state of a flow session that waits for the next message
+ * (messaging channels). Node ids, not indexes, so a republished flow maps it.
+ */
+export interface FlowSnapshotV1 {
+  v: 1;
+  nodeId: string;
+  vars: Record<string, unknown>;
+  history: { role: "user" | "assistant"; text: string }[];
+  frames?: FlowSnapshotFrameV1[];
+  /** Set while the session waits in a `msg_listen` with a timeout. */
+  pendingListen?: { nodeId: string; deadline: number };
+  /** The session ended; a restore starts over at the entry. */
+  ended?: true;
+}
+
+/** True when `v` has the shape of a {@link FlowSnapshotV1}. */
+export function isFlowSnapshotV1(v: unknown): v is FlowSnapshotV1 {
+  if (typeof v !== "object" || v === null) return false;
+  const r = v as Record<string, unknown>;
+  return (
+    r.v === 1 &&
+    typeof r.nodeId === "string" &&
+    typeof r.vars === "object" &&
+    r.vars !== null &&
+    Array.isArray(r.history) &&
+    (r.frames === undefined || Array.isArray(r.frames))
+  );
+}
+
+/**
+ * Entry node index for a session on `channel`: the channel's `channel_entry`,
+ * else `start` when the flow's start channels include it; undefined when the
+ * flow does not serve the channel.
+ */
+export function flowEntryIndex(
+  compiled: CompiledFlow,
+  channel: FlowChannel,
+): number | undefined {
+  const e = compiled.entries[channel];
+  if (e !== undefined) return e;
+  return compiled.channels.includes(channel) ? compiled.start : undefined;
+}
 
 export interface FlowSessionOptions {
   sessionId: string;
-  channel: "voice" | "chat";
+  channel: FlowChannel;
   initialVars?: Record<string, unknown>;
   includeValuesInTrace?: boolean;
   maxStepsPerTurn?: number;
@@ -27,7 +87,7 @@ export interface UserInputOptions {
   utteranceId?: string;
   language?: string;
   /** Where the caller typed or spoke; replies follow it. Default: unchanged. */
-  source?: "voice" | "chat";
+  source?: FlowChannel;
 }
 
 /** Backstop for a whole llm node (all rounds and tool calls). */
@@ -63,6 +123,8 @@ interface Frame {
   /** Index of the subflow/loop node that pushed the frame (-1: error handler). */
   callNode: number;
   isErrorHandler: boolean;
+  /** Pushed by a `channel_entry` with a sub-flow: its exit ends the conversation. */
+  entryExit?: boolean;
   /** True when the call switched the language; the frame then restores `prevLanguage` (maybe undefined) on exit. */
   langSwitched?: boolean;
   /** Language from before the call (undefined when it was not known). */
@@ -91,7 +153,7 @@ export class FlowSession {
   private frames: Frame[] = [];
   private history: { role: "user" | "assistant"; text: string }[] = [];
   private nodeIndex: number;
-  private channel: "voice" | "chat";
+  private channel: FlowChannel;
   private pendingFinal: UserInput | undefined;
   private stepSeq = 0;
   private traceSeq = 0;
@@ -120,7 +182,7 @@ export class FlowSession {
     this.opts = opts;
     this.maxSteps = opts.maxStepsPerTurn ?? 100;
     this.channel = opts.channel;
-    this.nodeIndex = compiled.start;
+    this.nodeIndex = flowEntryIndex(compiled, opts.channel) ?? compiled.start;
     this.vars = Object.assign(
       Object.create(null) as Record<string, unknown>,
       compiled.defaults,
@@ -187,7 +249,215 @@ export class FlowSession {
     this.cancelChatSpeech();
   }
 
+  /** State to resume this session later (messaging channels). */
+  snapshot(): FlowSnapshotV1 {
+    const frames: FlowSnapshotFrameV1[] = this.frames.map((f) => ({
+      callNodeId: f.callNode >= 0 ? this.nameOf(f.callNode) : "",
+      ...(f.isErrorHandler ? { errorHandler: true as const } : {}),
+      vars: { ...f.vars },
+      ...(f.loop ? { loop: { ...f.loop } } : {}),
+      ...(f.langSwitched ? { langSwitched: true } : {}),
+      ...(f.prevLanguage !== undefined ? { prevLanguage: f.prevLanguage } : {}),
+    }));
+    const node = this.compiled.nodes[this.nodeIndex]!;
+    const w = this.waiting;
+    return {
+      v: 1,
+      nodeId: node.id,
+      vars: { ...this.vars },
+      history: this.history
+        .slice(-FLOW_SNAPSHOT_HISTORY_MAX)
+        .map((h) => ({ ...h })),
+      ...(frames.length > 0 ? { frames } : {}),
+      ...(w && node.type === "msg_listen" && node.timeoutMs !== undefined
+        ? {
+            pendingListen: {
+              nodeId: node.id,
+              deadline: w.enterAt + node.timeoutMs,
+            },
+          }
+        : {}),
+      ...(this._ended ? { ended: true as const } : {}),
+    };
+  }
+
+  /**
+   * Resumes from a snapshot instead of `start()`. A node id that no longer
+   * exists (republished flow) resets to the entry with
+   * `last.resetReason = "flow_changed"`; a snapshot of an ended session starts
+   * over at the entry. Runs until the session waits again.
+   */
+  restore(snap: FlowSnapshotV1): Promise<void> {
+    if (this.started || this._ended) return Promise.resolve();
+    this.started = true;
+    const ix = this.compiled.indexOf.get(snap.nodeId);
+    if (
+      snap.ended === true ||
+      (ix !== undefined && this.compiled.nodes[ix]!.type === "end")
+    ) {
+      // The previous conversation ended: start over at the entry.
+      return this.drive();
+    }
+    const frames: Frame[] = [];
+    let ok = ix !== undefined;
+    for (const sf of snap.frames ?? []) {
+      if (!ok) break;
+      if (sf.errorHandler === true) {
+        const name = this.compiled.errorSubflow;
+        const sub =
+          name === undefined ? undefined : this.compiled.subflows[name];
+        if (name === undefined || !sub) {
+          ok = false;
+          break;
+        }
+        frames.push({
+          returnTo: -1,
+          onError: undefined,
+          outputs: [],
+          vars: sub.shared
+            ? this.vars
+            : Object.assign(
+                Object.create(null) as Record<string, unknown>,
+                sf.vars,
+              ),
+          flow: name,
+          callNode: -1,
+          isErrorHandler: true,
+        });
+        continue;
+      }
+      const ci = this.compiled.indexOf.get(sf.callNodeId);
+      const call = ci === undefined ? undefined : this.compiled.nodes[ci];
+      if (ci === undefined || !call) {
+        ok = false;
+        break;
+      }
+      let flowName: string;
+      let fr: Partial<Frame>;
+      if (call.type === "subflow" || call.type === "loop") {
+        flowName = call.flow;
+        fr = {
+          returnTo: call.next,
+          onError: call.onError,
+          outputs: call.outputs,
+        };
+      } else if (call.type === "channel_entry" && call.flow !== undefined) {
+        flowName = call.flow;
+        fr = { returnTo: -1, onError: undefined, outputs: [], entryExit: true };
+      } else {
+        ok = false;
+        break;
+      }
+      const sub = this.compiled.subflows[flowName];
+      if (!sub) {
+        ok = false;
+        break;
+      }
+      const parent = frames.at(-1)?.vars ?? this.vars;
+      frames.push({
+        ...(fr as Frame),
+        vars: sub.shared
+          ? parent
+          : Object.assign(
+              Object.create(null) as Record<string, unknown>,
+              sf.vars,
+            ),
+        flow: flowName,
+        callNode: ci,
+        isErrorHandler: false,
+        ...(sf.loop ? { loop: { ...sf.loop } } : {}),
+        ...(sf.langSwitched ? { langSwitched: true } : {}),
+        ...(sf.prevLanguage !== undefined
+          ? { prevLanguage: sf.prevLanguage }
+          : {}),
+      });
+    }
+    const base = {
+      "session.id": this.opts.sessionId,
+      "session.channel": this.channel,
+    };
+    if (!ok) {
+      this.vars = Object.assign(
+        Object.create(null) as Record<string, unknown>,
+        this.compiled.defaults,
+        snap.vars,
+        base,
+        { "last.resetReason": "flow_changed" },
+      );
+      this.history = snap.history.slice(-FLOW_SNAPSHOT_HISTORY_MAX);
+      this.fx.log?.("info", "flow_snapshot_reset", { reason: "flow_changed" });
+      return this.drive();
+    }
+    const node = this.compiled.nodes[ix!]!;
+    this.vars = Object.assign(
+      Object.create(null) as Record<string, unknown>,
+      snap.vars,
+      base,
+    );
+    // Shared frames point at the restored root scope.
+    for (let k = 0; k < frames.length; k++) {
+      const f = frames[k]!;
+      if (this.compiled.subflows[f.flow]!.shared)
+        f.vars = frames[k - 1]?.vars ?? this.vars;
+      if (f.loop) {
+        f.vars["loop.index"] = f.loop.index;
+        f.vars["loop.count"] = f.loop.count;
+      }
+    }
+    this.frames = frames;
+    this.history = snap.history.slice(-FLOW_SNAPSHOT_HISTORY_MAX);
+    this.nodeIndex = ix!;
+    if (node.type === "msg_listen") {
+      const now = this.fx.clock.now();
+      const deadline = snap.pendingListen?.deadline;
+      if (
+        deadline !== undefined &&
+        deadline <= now &&
+        node.onNoInput !== undefined
+      ) {
+        this.nodeIndex = node.onNoInput;
+        return this.drive();
+      }
+      const seq = ++this.stepSeq;
+      this.waitAt(
+        ix!,
+        seq,
+        now,
+        deadline !== undefined ? Math.max(0, deadline - now) : undefined,
+        node.onNoInput !== undefined,
+      );
+      return Promise.resolve();
+    }
+    return this.drive();
+  }
+
   // ---- internals ----
+
+  /** Waits at a listen-like node; the timer (if any) resumes it with a timeout. */
+  private waitAt(
+    index: number,
+    seq: number,
+    enterAt: number,
+    ms: number | undefined,
+    timed: boolean,
+    eventSeq = 0,
+  ): void {
+    const cancelTimer =
+      ms === undefined || !timed
+        ? () => {}
+        : this.fx.clock.setTimeout(() => {
+            const w = this.waiting;
+            if (!w || w.seq !== seq || this._ended) return;
+            try {
+              this.resumeListen(w, "timeout");
+            } catch {
+              this.failEffect();
+              return;
+            }
+            void this.drive();
+          }, ms);
+    this.waiting = { index, seq, cancelTimer, enterAt, eventSeq };
+  }
 
   /** Fallback speech of chat replies (runners without `record_reply`). */
   private chatSpeech: FlowSpeakHandle[] = [];
@@ -340,7 +610,9 @@ export class FlowSession {
     input?: UserInput,
   ): void {
     const node = this.compiled.nodes[w.index]!;
-    if (node.type !== "listen") return;
+    if (node.type !== "listen" && node.type !== "msg_listen") return;
+    if (node.type === "msg_listen" && how === "timeout" && !node.onNoInput)
+      return;
     w.cancelTimer();
     this.waiting = undefined;
     const changed: string[] = [];
@@ -348,9 +620,13 @@ export class FlowSession {
     if (how === "input" && input) {
       this.cancelChatSpeech();
       this.applyInput(input, changed);
+      if (node.type === "msg_listen" && node.saveAs !== undefined) {
+        this.scope[node.saveAs] = input.text;
+        changed.push(node.saveAs);
+      }
       target = node.next;
     } else {
-      target = node.onNoInput;
+      target = node.onNoInput!;
     }
     this.stepsThisTurn = 0;
     this.turnStartSeq = this.stepSeq;
@@ -818,6 +1094,85 @@ export class FlowSession {
           };
           return;
         }
+        case "msg_listen": {
+          if (this.pendingFinal) {
+            const p = this.pendingFinal;
+            this.pendingFinal = undefined;
+            const changed: string[] = [];
+            this.applyInput(p, changed);
+            if (node.saveAs !== undefined) {
+              this.scope[node.saveAs] = p.text;
+              changed.push(node.saveAs);
+            }
+            this.stepsThisTurn = 0;
+            this.turnStartSeq = this.stepSeq;
+            done(node.next, { varsChanged: changed });
+            break;
+          }
+          this.waitAt(
+            index,
+            seq,
+            t0,
+            node.timeoutMs,
+            node.onNoInput !== undefined,
+            enterSeq,
+          );
+          return;
+        }
+        case "msg_send_text": {
+          const text = this.render(node.text);
+          this.history.push({ role: "assistant", text });
+          if (this.channel === "voice") {
+            fail("FLOW_NODE_UNSUPPORTED_ON_CHANNEL");
+            break;
+          }
+          if (this.channel === "chat") {
+            this.pushChatSpeech(this.fx.chat?.(text, { turnId: this.turnId }));
+            done(node.next);
+            break;
+          }
+          if (!this.fx.sendText) {
+            fail("FLOW_NODE_UNSUPPORTED_ON_CHANNEL");
+            break;
+          }
+          const r = await this.fx.sendText(text, { turnId: this.turnId }).then(
+            () => ({ ok: true as const }),
+            (e: unknown) => ({
+              ok: false as const,
+              code: errorCode(e, "MSG_SEND_FAILED"),
+            }),
+          );
+          if (this.stale(seq)) return;
+          if (!r.ok) {
+            fail(r.code);
+            break;
+          }
+          done(node.next);
+          break;
+        }
+        case "channel_entry": {
+          if (node.flow !== undefined) {
+            const sf = this.compiled.subflows[node.flow]!;
+            const vars = sf.shared
+              ? this.scope
+              : Object.assign(
+                  Object.create(null) as Record<string, unknown>,
+                  sf.defaults,
+                );
+            this.frames.push({
+              returnTo: -1,
+              onError: undefined,
+              vars,
+              outputs: [],
+              flow: node.flow,
+              callNode: index,
+              isErrorHandler: false,
+              entryExit: true,
+            });
+          }
+          done(node.next);
+          break;
+        }
         case "wait": {
           let cancel: () => void = () => {};
           await new Promise<void>((resolve) => {
@@ -863,6 +1218,21 @@ export class FlowSession {
               this.pushChatSpeech(
                 this.fx.chat?.(text, { turnId: this.turnId }),
               );
+            } else if (this.channel === "whatsapp") {
+              // A closing message; the session ends whether it was sent or not.
+              const sent = await (
+                this.fx.sendText?.(text, {
+                  turnId: this.turnId,
+                }) ?? Promise.resolve()
+              ).then(
+                () => true,
+                () => false,
+              );
+              if (this.stale(seq)) return;
+              if (!sent)
+                this.fx.log?.("warn", "flow_end_text_not_sent", {
+                  nodeId: node.id,
+                });
             } else {
               const h = this.fx.speak(text, {
                 interruptible: false,
@@ -927,6 +1297,11 @@ export class FlowSession {
         }
         case "exit": {
           const fr = this.frames.pop();
+          if (fr?.entryExit) {
+            done(undefined);
+            this.endWith("completed");
+            return;
+          }
           if (!fr || fr.isErrorHandler) {
             done(undefined);
             this.endWith("flow_error");

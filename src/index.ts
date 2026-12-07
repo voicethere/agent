@@ -149,6 +149,7 @@ export {
   setVoiceLanguage,
   prepareVoiceLanguage,
   replayLastUtterance,
+  messaging,
   getVoiceLanguageSwitchSettings,
   setSpeakerGate,
   resetSpeakerEnrollment,
@@ -206,3 +207,24 @@ export {
   PLAY_BYTES_MAX_DECODED_LENGTH,
 } from "./runtime.js";
 export { toPublicProviderId, toWireProviderId } from "./voice-provider-id.js";
+
+export {
+  CHANNEL_LIMITS,
+  MessagingError,
+  type ChannelLimits,
+  type MessageContext,
+  type MessagingButton,
+  type MessagingChannel,
+  type MessagingErrorCode,
+  type MessagingListRow,
+  type MessagingListSection,
+  type MessagingMessageType,
+  type MessagingReplyMode,
+  type MessagingSendResult,
+} from "./messaging.js";
+export type {
+  MessagingMessage,
+  MessagingSendMessage,
+  MessagingSendResultMessage,
+  MessagingTurnDoneMessage,
+} from "./protocol.js";

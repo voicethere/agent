@@ -1,0 +1,336 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  defineAgent,
+  reply,
+  resetAgentIpcStateForTests,
+  sendButtons,
+  sendList,
+  sendMedia,
+  sendTemplate,
+  sendText,
+  setMessagingStateProvider,
+} from "../src/runtime.js";
+import { MessagingError } from "../src/messaging.js";
+import { installProcessMessageCapture } from "./helpers/process-mock.js";
+
+type Sent = { type: string; [key: string]: unknown };
+
+describe("messaging runtime", () => {
+  let capture: ReturnType<typeof installProcessMessageCapture>;
+  const childBundleEnv = process.env.__CHILD_BUNDLE_PATH__;
+
+  const sentOf = (type: string): Sent[] =>
+    capture.send.mock.calls
+      .map((call) => call[0] as Sent)
+      .filter((m) => m?.type === type);
+
+  const inbound = (over: Record<string, unknown> = {}) => ({
+    type: "messaging_message",
+    sessionId: "s1",
+    conversationId: "c1",
+    channel: "whatsapp",
+    messageId: "m1",
+    kind: "text",
+    text: "hello",
+    receivedAt: "2026-12-07T10:00:00.000Z",
+    user: { key: "u1", waId: "491700000000" },
+    ...over,
+  });
+
+  beforeEach(() => {
+    process.env.__CHILD_BUNDLE_PATH__ = "/tmp/agent.js";
+    capture = installProcessMessageCapture();
+  });
+
+  afterEach(async () => {
+    // Settle turns still waiting on a send before the process.send mock goes away.
+    resetAgentIpcStateForTests();
+    await new Promise((r) => setTimeout(r, 20));
+    capture.restore();
+    if (childBundleEnv === undefined) delete process.env.__CHILD_BUNDLE_PATH__;
+    else process.env.__CHILD_BUNDLE_PATH__ = childBundleEnv;
+  });
+
+  it("maps messaging_message to onMessage and ends the turn once", async () => {
+    const onMessage = vi.fn();
+    defineAgent({ onMessage });
+    capture.emit(
+      inbound({ kind: "audio", transcript: "hi there", text: undefined }),
+    );
+    await vi.waitFor(() =>
+      expect(sentOf("messaging_turn_done")).toHaveLength(1),
+    );
+    expect(onMessage).toHaveBeenCalledWith({
+      sessionId: "s1",
+      conversationId: "c1",
+      channel: "whatsapp",
+      messageId: "m1",
+      type: "audio",
+      transcript: "hi there",
+      receivedAt: "2026-12-07T10:00:00.000Z",
+      user: { key: "u1", waId: "491700000000" },
+    });
+    expect(sentOf("messaging_turn_done")[0]).toEqual({
+      type: "messaging_turn_done",
+      sessionId: "s1",
+      messageId: "m1",
+      flowState: null,
+    });
+  });
+
+  it("sends turn_done only after every send resolved, and resolves {messageId}", async () => {
+    let sendPromise: Promise<unknown> | undefined;
+    defineAgent({
+      onMessage: (ctx) => {
+        sendPromise = sendText(ctx.sessionId, "pong");
+      },
+    });
+    capture.emit(inbound());
+    await vi.waitFor(() => expect(sentOf("messaging_send")).toHaveLength(1));
+    const send = sentOf("messaging_send")[0]!;
+    expect(send).toMatchObject({
+      kind: "text",
+      sessionId: "s1",
+      payload: { text: "pong" },
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(sentOf("messaging_turn_done")).toHaveLength(0);
+    capture.emit({
+      type: "messaging_send_result",
+      sessionId: "s1",
+      requestId: send.requestId,
+      ok: true,
+      messageId: "wamid-1",
+      status: "accepted",
+    });
+    await expect(sendPromise).resolves.toEqual({ messageId: "wamid-1" });
+    await vi.waitFor(() =>
+      expect(sentOf("messaging_turn_done")).toHaveLength(1),
+    );
+  });
+
+  it("throws an error carrying the code on ok:false", async () => {
+    let result: unknown;
+    defineAgent({
+      onMessage: async (ctx) => {
+        try {
+          await sendText(ctx.sessionId, "x");
+        } catch (error) {
+          result = error;
+        }
+      },
+    });
+    capture.emit(inbound());
+    await vi.waitFor(() => expect(sentOf("messaging_send")).toHaveLength(1));
+    capture.emit({
+      type: "messaging_send_result",
+      sessionId: "s1",
+      requestId: sentOf("messaging_send")[0]!.requestId,
+      ok: false,
+      code: "MSG_WINDOW_CLOSED",
+    });
+    await vi.waitFor(() =>
+      expect(sentOf("messaging_turn_done")).toHaveLength(1),
+    );
+    expect(result).toBeInstanceOf(MessagingError);
+    expect((result as MessagingError).code).toBe("MSG_WINDOW_CLOSED");
+  });
+
+  it("sends turn_done with the error when the handler throws", async () => {
+    defineAgent({
+      onMessage: () => {
+        throw new Error("boom");
+      },
+    });
+    capture.emit(inbound());
+    await vi.waitFor(() =>
+      expect(sentOf("messaging_turn_done")).toHaveLength(1),
+    );
+    expect(sentOf("messaging_turn_done")[0]).toMatchObject({
+      messageId: "m1",
+      flowState: null,
+      error: "boom",
+    });
+  });
+
+  it("reports the registered state provider's snapshot as flowState", async () => {
+    defineAgent({ onMessage: () => {} });
+    setMessagingStateProvider((id) => ({ v: 1, session: id }));
+    capture.emit(inbound());
+    await vi.waitFor(() =>
+      expect(sentOf("messaging_turn_done")).toHaveLength(1),
+    );
+    expect(sentOf("messaging_turn_done")[0]!.flowState).toEqual({
+      v: 1,
+      session: "s1",
+    });
+  });
+
+  it("rejects 4 buttons on WhatsApp with MSG_INVALID_MESSAGE before any IPC", async () => {
+    const buttons = [1, 2, 3, 4].map((n) => ({ id: `b${n}`, title: `B${n}` }));
+    await expect(
+      sendButtons("s1", { body: "pick", buttons }),
+    ).rejects.toMatchObject({ code: "MSG_INVALID_MESSAGE" });
+    await expect(
+      sendButtons("s1", {
+        body: "pick",
+        buttons: [{ id: "a", title: "x".repeat(21) }],
+      }),
+    ).rejects.toMatchObject({ code: "MSG_INVALID_MESSAGE" });
+    expect(sentOf("messaging_send")).toHaveLength(0);
+  });
+
+  it("accepts 3 valid buttons", async () => {
+    defineAgent({
+      onMessage: (ctx) => {
+        void sendButtons(ctx.sessionId, {
+          body: "pick",
+          buttons: [
+            { id: "a", title: "A" },
+            { id: "b", title: "B" },
+            { id: "c", title: "C" },
+          ],
+        }).catch(() => undefined);
+      },
+    });
+    capture.emit(inbound());
+    await vi.waitFor(() => expect(sentOf("messaging_send")).toHaveLength(1));
+    expect(sentOf("messaging_send")[0]).toMatchObject({
+      kind: "interactive_buttons",
+    });
+  });
+
+  it("validates templates", async () => {
+    await expect(
+      sendTemplate("s1", { name: "", language: "en" }),
+    ).rejects.toMatchObject({ code: "MSG_INVALID_MESSAGE" });
+  });
+
+  it("reply match answers an audio inbound with voice and text otherwise", async () => {
+    defineAgent({
+      onMessage: (ctx) => {
+        void reply(ctx.sessionId, "ok").catch(() => undefined);
+      },
+    });
+    capture.emit(inbound({ kind: "audio", messageId: "m1" }));
+    await vi.waitFor(() => expect(sentOf("messaging_send")).toHaveLength(1));
+    expect(sentOf("messaging_send")[0]).toMatchObject({
+      kind: "audio",
+      payload: { text: "ok" },
+    });
+    capture.emit({
+      type: "messaging_send_result",
+      sessionId: "s1",
+      requestId: sentOf("messaging_send")[0]!.requestId,
+      ok: true,
+      messageId: "w1",
+      status: "accepted",
+    });
+    await vi.waitFor(() =>
+      expect(sentOf("messaging_turn_done")).toHaveLength(1),
+    );
+    capture.emit(inbound({ kind: "text", messageId: "m2" }));
+    await vi.waitFor(() => expect(sentOf("messaging_send")).toHaveLength(2));
+    expect(sentOf("messaging_send")[1]).toMatchObject({ kind: "text" });
+  });
+
+  it("session_end rejects a pending send with MSG_SESSION_ENDED", async () => {
+    let result: unknown;
+    defineAgent({
+      onMessage: async (ctx) => {
+        try {
+          await sendText(ctx.sessionId, "x");
+        } catch (error) {
+          result = error;
+        }
+      },
+    });
+    capture.emit(inbound());
+    await vi.waitFor(() => expect(sentOf("messaging_send")).toHaveLength(1));
+    capture.emit({ type: "session_end", sessionId: "s1" });
+    await vi.waitFor(() => expect(result).toBeInstanceOf(MessagingError));
+    expect((result as MessagingError).code).toBe("MSG_SESSION_ENDED");
+  });
+
+  it("validates list limits", async () => {
+    const row = (id: string, title = "Row") => ({ id, title });
+    const rows = (n: number, p: string) =>
+      Array.from({ length: n }, (_, i) => row(`${p}${i}`));
+    const list = (over: Record<string, unknown>) => ({
+      body: "pick",
+      buttonText: "Open",
+      sections: [{ title: "A", rows: rows(2, "a") }],
+      ...over,
+    });
+    await expect(
+      sendList("s1", list({ body: "x".repeat(4097) })),
+    ).rejects.toMatchObject({ code: "MSG_INVALID_MESSAGE" });
+    await expect(
+      sendList(
+        "s1",
+        list({
+          sections: [
+            { title: "A", rows: rows(6, "a") },
+            { title: "B", rows: rows(6, "b") },
+          ],
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "MSG_INVALID_MESSAGE" });
+    await expect(
+      sendList(
+        "s1",
+        list({ sections: [{ title: "A", rows: [row("a", "x".repeat(25))] }] }),
+      ),
+    ).rejects.toMatchObject({ code: "MSG_INVALID_MESSAGE" });
+    expect(sentOf("messaging_send")).toHaveLength(0);
+
+    defineAgent({
+      onMessage: (ctx) => {
+        void sendList(ctx.sessionId, list({ body: "x".repeat(4096) })).catch(
+          () => undefined,
+        );
+        void sendList(
+          ctx.sessionId,
+          list({
+            sections: [
+              { title: "A", rows: rows(5, "a") },
+              { title: "B", rows: rows(5, "b") },
+            ],
+          }),
+        ).catch(() => undefined);
+      },
+    });
+    capture.emit(inbound());
+    await vi.waitFor(() => expect(sentOf("messaging_send")).toHaveLength(2));
+  });
+
+  it("sendMedia accepts only image and document", async () => {
+    await expect(
+      sendMedia("s1", {
+        mediaType: "video" as never,
+        url: "https://example.com/a.mp4",
+      }),
+    ).rejects.toMatchObject({ code: "MSG_INVALID_MESSAGE" });
+    expect(sentOf("messaging_send")).toHaveLength(0);
+
+    defineAgent({
+      onMessage: (ctx) => {
+        void sendMedia(ctx.sessionId, {
+          mediaType: "image",
+          url: "https://example.com/a.png",
+        }).catch(() => undefined);
+      },
+    });
+    capture.emit(inbound());
+    await vi.waitFor(() => expect(sentOf("messaging_send")).toHaveLength(1));
+    expect(sentOf("messaging_send")[0]).toMatchObject({ kind: "media" });
+  });
+
+  it("package entry exposes messaging only as a namespace", async () => {
+    const pkg = await import("../src/index.js");
+    expect(typeof pkg.messaging.reply).toBe("function");
+    expect(Object.keys(pkg)).not.toContain("reply");
+    expect(Object.keys(pkg)).not.toContain("sendText");
+  });
+});

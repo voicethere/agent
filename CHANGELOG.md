@@ -6,6 +6,20 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+### Added
+
+- `onMessage(ctx)` handler for messaging channels (WhatsApp). `ctx` carries `sessionId`, `conversationId`, `channel`, `messageId`, `type` (`text`, `audio`, `interactive`, `media`), `text`, `transcript`, `interactiveReplyId`, `media`, `receivedAt` and `user`. Messages of one session run one at a time, in order.
+- Messaging runtime API: `messaging.sendText(...)`, `messaging.sendVoice(...)`, `messaging.sendTemplate(...)`, `messaging.sendButtons(...)`, `messaging.sendList(...)`, `messaging.sendMedia(...)` and `messaging.reply(sessionId, text, { mode: "match" | "text" | "voice" })`. Each resolves to `{ messageId }` and throws a `MessagingError` carrying a `code` when the send fails. Inputs are validated per channel (`CHANNEL_LIMITS`; WhatsApp: at most 3 buttons, title 20, id 256, body 1024 characters; lists: body 4096, at most 10 rows) and rejected with `MSG_INVALID_MESSAGE` before anything is sent. `sendTemplate` is WhatsApp only.
+- `onMessage` counts as a verification callback for `verify`.
+- Flows serve messaging channels. A top-level `channels` field lists the channels the `start` node serves (default `["voice", "chat"]`). A `channel_entry` node (`{ channel, next }` or `{ channel, subflow }`) gives one channel its own first node; a sub-flow entry's Return ends the conversation. New validator codes: `FLOW_CHANNEL_DUPLICATE`, `FLOW_NODE_UNSUPPORTED_ON_CHANNEL` (checked through entries, sub-flows and loops), and the warnings `FLOW_CHANNEL_UNSERVED`, `FLOW_ENTRY_SUBFLOW_EXIT` and `FLOW_LLM_SPEAK_UNSERVED_ON_CHANNEL` (an `llm` node with `speak: true` on a WhatsApp path).
+- Messaging nodes `msg_send_text` and `msg_listen` (`saveAs`, ISO 8601 `timeout` up to 7 days, `onNoInput`). They run on WhatsApp and chat. `speak` and `listen` stay voice and chat nodes; on a WhatsApp path they are reported as `FLOW_NODE_UNSUPPORTED_ON_CHANNEL`. An `end` node's text is sent as a message on WhatsApp.
+- A flow session on a messaging channel is saved after each message and resumed from that state on the next one, including inside sub-flows. When a republished flow no longer has the saved node, the session restarts at the channel's entry and `last.resetReason` is `flow_changed`.
+
+### Changed
+
+- The flow schema version is now 2. Version 1 files still load: they migrate to `channels: ["voice", "chat"]` (`npx @voicethere/agent flow migrate --write` rewrites the file).
+- An agent without `onMessage`, or a flow that serves neither a WhatsApp entry nor `whatsapp` in `channels`, answers a WhatsApp message with `FLOW_CHANNEL_UNSERVED`.
+
 ## [0.45.1] - 2026-12-07
 
 ### Security

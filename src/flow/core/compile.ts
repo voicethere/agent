@@ -1,6 +1,9 @@
 import { compileRuleGroup, type FlowLookup } from "./conditions.js";
 import { parseTemplate, type TemplatePart } from "./template.js";
+import { isoDurationMs } from "./channel-support.js";
+import { FLOW_DEFAULT_CHANNELS } from "./types.js";
 import type {
+  FlowChannel,
   FlowDocument,
   FlowHttpHeader,
   FlowModel,
@@ -205,7 +208,32 @@ type CompiledNodeBody =
       next: number;
       onError: number | undefined;
     }
-  | { type: "exit"; id: string };
+  | { type: "exit"; id: string }
+  | {
+      type: "channel_entry";
+      id: string;
+      channel: FlowChannel;
+      /** Main-flow target, or the sub-flow's start when `flow` is set. */
+      next: number;
+      /** Sub-flow run first; its `exit` ends the conversation. */
+      flow: string | undefined;
+    }
+  | {
+      type: "msg_send_text";
+      id: string;
+      text: TemplatePart[];
+      next: number;
+      onError: number | undefined;
+    }
+  | {
+      type: "msg_listen";
+      id: string;
+      saveAs: string | undefined;
+      /** Undefined: waits without a deadline. */
+      timeoutMs: number | undefined;
+      next: number;
+      onNoInput: number | undefined;
+    };
 
 export interface CompiledSubflow {
   start: number;
@@ -219,6 +247,10 @@ export interface CompiledSubflow {
 export interface CompiledFlow {
   nodes: CompiledNode[];
   start: number;
+  /** Channels the `start` entry serves. */
+  channels: FlowChannel[];
+  /** Entry node index per channel (`channel_entry`). */
+  entries: Partial<Record<FlowChannel, number>>;
   indexOf: Map<string, number>;
   models: Record<string, FlowModel>;
   defaults: Record<string, unknown>;
@@ -473,6 +505,34 @@ export function compileFlow(flow: FlowDocument): CompiledFlow {
         };
       case "exit":
         return { type: "exit", id: n.id };
+      case "channel_entry":
+        return {
+          type: "channel_entry",
+          id: n.id,
+          channel: n.channel,
+          next: n.subflow !== undefined ? subflowStart(n.subflow) : ix(n.next!),
+          flow: n.subflow,
+        };
+      case "msg_send_text":
+        return {
+          type: "msg_send_text",
+          id: n.id,
+          text: parseTemplate(n.text),
+          next: ix(n.next),
+          onError: errTarget(n.onError),
+        };
+      case "msg_listen": {
+        const ms =
+          n.timeout === undefined ? undefined : isoDurationMs(n.timeout);
+        return {
+          type: "msg_listen",
+          id: n.id,
+          saveAs: n.saveAs,
+          timeoutMs: ms ?? undefined,
+          next: ix(n.next),
+          onNoInput: n.onNoInput === undefined ? undefined : ix(n.onNoInput),
+        };
+      }
     }
   };
 
@@ -519,9 +579,16 @@ export function compileFlow(flow: FlowDocument): CompiledFlow {
   for (const [name, sf] of subflowDocs)
     nodes.push(...compileScope(sf.nodes, name));
 
+  const entries: Partial<Record<FlowChannel, number>> = {};
+  for (const n of flow.nodes) {
+    if (n.type === "channel_entry") entries[n.channel] = indexOf.get(n.id)!;
+  }
+
   return {
     nodes,
     start: indexOf.get(flow.start)!,
+    channels: [...(flow.channels ?? FLOW_DEFAULT_CHANNELS)],
+    entries,
     indexOf,
     models: resolveModels(flow),
     defaults,

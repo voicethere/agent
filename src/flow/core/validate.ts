@@ -1,13 +1,18 @@
 import { isPrivateHostLiteral } from "./host.js";
+import { migrateFlow } from "./migrate.js";
 import {
   FLOW_DOC_SHELL_SCHEMA,
   FLOW_LIMITS,
   FLOW_SUBFLOW_NAME_PATTERN,
   FLOW_JSON_SCHEMA,
   FLOW_NODE_SCHEMAS,
+  FLOW_MSG_LISTEN_MAX_MS,
+  FLOW_SCHEMA_VERSION,
   type JsonSchema,
 } from "./schema.js";
-import { FLOW_LOOP_MAX } from "./types.js";
+import { FLOW_DEFAULT_CHANNELS, FLOW_LOOP_MAX } from "./types.js";
+import type { FlowChannel } from "./types.js";
+import { isoDurationMs, nodeSupportsChannel } from "./channel-support.js";
 import { isIsoLanguage } from "./language.js";
 import { parseTemplate, templateVars } from "./template.js";
 import type {
@@ -149,9 +154,14 @@ function targetsOf(n: FlowNode, b: string): { path: string; target: string }[] {
       add("next", n.next);
       break;
     case "listen":
+    case "msg_listen":
       add("next", n.next);
       add("onNoInput", n.onNoInput);
       break;
+    case "channel_entry":
+      add("next", n.next);
+      break;
+    case "msg_send_text":
     case "http":
     case "mcp":
     case "tool":
@@ -205,6 +215,9 @@ function templatesOf(
       cb(`${b}/text`, n.text);
       for (const [k, v] of Object.entries(n.translations ?? {}))
         cb(`${b}/translations/${esc(k)}`, v);
+      break;
+    case "msg_send_text":
+      cb(`${b}/text`, n.text);
       break;
     case "route":
       cb(`${b}/input`, n.input ?? "{{last.transcript}}");
@@ -316,9 +329,11 @@ function sccs(adj: number[][]): number[][] {
 }
 
 export function validateFlow(
-  input: unknown,
+  rawInput: unknown,
   ctx?: FlowValidationContext,
 ): FlowValidationResult {
+  // Older documents (v1) load through the migration; `flow` is the migrated one.
+  const input = migrateFlow(rawInput).doc;
   const errors: FlowIssue[] = [];
   const warnings: FlowIssue[] = [];
   const rawNodes: unknown[] =
@@ -374,13 +389,15 @@ export function validateFlow(
   const version = input.version;
   if (
     version === undefined ||
-    (typeof version === "number" && Number.isInteger(version) && version > 1)
+    (typeof version === "number" &&
+      Number.isInteger(version) &&
+      version > FLOW_SCHEMA_VERSION)
   ) {
     err(
       "FLOW_VERSION_UNSUPPORTED",
       version === undefined
         ? "Flow has no version"
-        : `Flow version ${String(version)} is newer than this runtime supports (1)`,
+        : `Flow version ${String(version)} is newer than this runtime supports (${FLOW_SCHEMA_VERSION})`,
       "/version",
     );
     return finish();
@@ -456,6 +473,7 @@ export function validateFlow(
           into.add(`${n.id}.result`);
       }
       if (n.type === "llm" && n.saveAs) into.add(n.saveAs);
+      if (n.type === "msg_listen" && n.saveAs) into.add(n.saveAs);
     }
   };
   const rootWritten = new Set<string>(Object.keys(flow.variables ?? {}));
@@ -496,6 +514,7 @@ export function validateFlow(
   const calls: { from: Scope; to: string; loop: boolean }[] = [];
   const loopRefs: { sc: Scope; path: string; qid: string }[] = [];
   const errorCapable = new Set([
+    "msg_send_text",
     "route",
     "http",
     "mcp",
@@ -650,6 +669,15 @@ export function validateFlow(
     }
   };
 
+  const graphs = new Map<
+    string,
+    {
+      adj: number[][];
+      byId: Map<string, number>;
+      nodes: FlowNode[];
+      sc: Scope;
+    }
+  >();
   const checkScope = (sc: Scope): void => {
     const { base, nodes } = sc;
     const qid = (id: string): string => qidOf(sc, id);
@@ -782,11 +810,19 @@ export function validateFlow(
         });
       }
     });
+    graphs.set(sc.name ?? "", { adj, byId, nodes, sc });
     const startIdx = byId.get(sc.start);
     if (startIdx !== undefined) {
       const seen = new Array<boolean>(nodes.length).fill(false);
       const queue = [startIdx];
       seen[startIdx] = true;
+      // Channel entries are roots of the main flow.
+      nodes.forEach((n, i) => {
+        if (n.type === "channel_entry" && sc.name === undefined && !seen[i]) {
+          seen[i] = true;
+          queue.push(i);
+        }
+      });
       while (queue.length > 0) {
         for (const w of adj[queue.shift()!]!) {
           if (!seen[w]) {
@@ -811,7 +847,10 @@ export function validateFlow(
       if (!cyclic) continue;
       if (
         comp.some(
-          (i) => nodes[i]!.type === "listen" || nodes[i]!.type === "wait",
+          (i) =>
+            nodes[i]!.type === "listen" ||
+            nodes[i]!.type === "msg_listen" ||
+            nodes[i]!.type === "wait",
         )
       )
         continue;
@@ -946,6 +985,151 @@ export function validateFlow(
   };
   for (const sc of scopes) checkScope(sc);
 
+  /** Channel entries, served channels and node support per channel. */
+  const entryNodes = entries.filter(
+    (e) => e.sc.name === undefined && e.n.type === "channel_entry",
+  );
+  const checkChannels = (): void => {
+    const startChannels: readonly FlowChannel[] =
+      flow.channels ?? FLOW_DEFAULT_CHANNELS;
+    const servedBy = new Map<FlowChannel, string>();
+    startChannels.forEach((c, i) => {
+      if (servedBy.has(c)) {
+        err(
+          "FLOW_CHANNEL_DUPLICATE",
+          `Channel "${c}" is listed twice`,
+          `/channels/${i}`,
+        );
+      } else servedBy.set(c, "start");
+    });
+    const roots: { channel: FlowChannel; e?: Entry }[] = startChannels.map(
+      (c) => ({ channel: c }),
+    );
+    for (const e of entryNodes) {
+      const n = e.n as Extract<FlowNode, { type: "channel_entry" }>;
+      if (servedBy.has(n.channel)) {
+        err(
+          "FLOW_CHANNEL_DUPLICATE",
+          servedBy.get(n.channel) === "start"
+            ? `Channel "${n.channel}" is already served by the start node`
+            : `Channel "${n.channel}" already has an entry`,
+          `${e.path}/channel`,
+          e.qid,
+        );
+        continue;
+      }
+      servedBy.set(n.channel, e.qid);
+      roots.push({ channel: n.channel, e });
+      if (n.subflow !== undefined) {
+        const callee = subs[n.subflow];
+        if (!callee) {
+          err(
+            "FLOW_SUBFLOW_UNKNOWN",
+            `Sub-flow "${n.subflow}" does not exist`,
+            `${e.path}/subflow`,
+            e.qid,
+          );
+        } else if (callee.nodes.some((x) => x.type === "exit")) {
+          issue(
+            warnings,
+            "FLOW_ENTRY_SUBFLOW_EXIT",
+            `Sub-flow "${n.subflow}" has a Return node; on this entry it ends the conversation`,
+            `${e.path}/subflow`,
+            e.qid,
+          );
+        }
+      }
+    }
+    if (servedBy.size === 0) {
+      issue(
+        warnings,
+        "FLOW_CHANNEL_UNSERVED",
+        "The flow serves no channel; every session is refused",
+        "/channels",
+      );
+    }
+    // Node support per channel, through entries, sub-flows and loops.
+    const reported = new Set<string>();
+    for (const r of roots) {
+      const seen = new Set<string>();
+      const walk = (
+        scopeName: string,
+        from: number[],
+        at: Entry | undefined,
+      ): void => {
+        const g = graphs.get(scopeName);
+        if (!g) return;
+        const queue = [...from];
+        while (queue.length > 0) {
+          const i = queue.shift()!;
+          const key = `${at?.qid ?? ""}\u0000${scopeName}\u0000${i}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const n = g.nodes[i]!;
+          const own = entries.find((x) => x.sc === g.sc && x.n === n);
+          if (!nodeSupportsChannel(n.type, r.channel)) {
+            const target = at ?? own;
+            const rk = `${r.channel}\u0000${target?.qid ?? ""}`;
+            if (target && !reported.has(rk)) {
+              reported.add(rk);
+              err(
+                "FLOW_NODE_UNSUPPORTED_ON_CHANNEL",
+                at
+                  ? `This call reaches a "${n.type}" node, which does not run on ${r.channel}`
+                  : `A "${n.type}" node does not run on ${r.channel}`,
+                at ? at.path : (own?.path ?? ""),
+                target.qid,
+              );
+            }
+          }
+          if (
+            r.channel === "whatsapp" &&
+            n.type === "llm" &&
+            n.speak === true
+          ) {
+            // The reply is stored as text; "speak" has no voice to use here.
+            const target = at ?? own;
+            const rk = `speak\u0000${target?.qid ?? ""}`;
+            if (target && !reported.has(rk)) {
+              reported.add(rk);
+              issue(
+                warnings,
+                "FLOW_LLM_SPEAK_UNSERVED_ON_CHANNEL",
+                at
+                  ? `This call reaches an "llm" node with speak on, which has no voice on ${r.channel}`
+                  : `An "llm" node with speak on has no voice on ${r.channel}`,
+                at ? at.path : (own?.path ?? ""),
+                target.qid,
+              );
+            }
+          }
+          if (n.type === "subflow" || n.type === "loop") {
+            const cg = graphs.get(n.flow);
+            const cs = cg?.byId.get(cg.sc.start);
+            if (cg && cs !== undefined) walk(n.flow, [cs], at ?? own);
+          }
+          queue.push(...g.adj[i]!);
+        }
+      };
+      const main = graphs.get("");
+      if (!main) continue;
+      if (!r.e) {
+        const s0 = main.byId.get(flow.start);
+        if (s0 !== undefined) walk("", [s0], undefined);
+        continue;
+      }
+      const n = r.e.n as Extract<FlowNode, { type: "channel_entry" }>;
+      if (n.subflow !== undefined) {
+        const cg = graphs.get(n.subflow);
+        const cs = cg?.byId.get(cg.sc.start);
+        if (cg && cs !== undefined) walk(n.subflow, [cs], r.e);
+      } else {
+        const i = main.byId.get(n.id);
+        if (i !== undefined) walk("", [i], undefined);
+      }
+    }
+  };
+
   // base language
   if (flow.language !== undefined && !isIsoLanguage(flow.language)) {
     err(
@@ -1032,7 +1216,27 @@ export function validateFlow(
       );
     }
     if (e.n.type === "subflow" || e.n.type === "loop") checkCall(e, e.n);
+    if (e.n.type === "channel_entry" && e.sc.name !== undefined) {
+      err(
+        "FLOW_SCHEMA",
+        "A channel entry belongs in the main flow, not in a sub-flow",
+        e.path,
+        e.qid,
+      );
+    }
+    if (e.n.type === "msg_listen" && e.n.timeout !== undefined) {
+      const ms = isoDurationMs(e.n.timeout);
+      if (ms === null || ms <= 0 || ms > FLOW_MSG_LISTEN_MAX_MS) {
+        err(
+          "FLOW_SCHEMA",
+          "Timeout must be an ISO 8601 duration such as PT30M, at most 7 days",
+          `${e.path}/timeout`,
+          e.qid,
+        );
+      }
+    }
   }
+  checkChannels();
   const ix = new Map(subNames.map((n, i) => [n, i]));
   const callAdj: number[][] = subNames.map(() => []);
   for (const c of calls) {
@@ -1103,6 +1307,10 @@ export function validateFlow(
     }
   };
   for (const c of calls) if (c.from.name === undefined) use(c.to);
+  for (const e of entryNodes) {
+    const sf = (e.n as { subflow?: string }).subflow;
+    if (sf !== undefined) use(sf);
+  }
   if (flow.errorSubflow !== undefined) use(flow.errorSubflow);
   while (queue.length > 0) {
     const cur = queue.shift()!;

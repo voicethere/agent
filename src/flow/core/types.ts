@@ -224,7 +224,50 @@ export interface FlowLoopNode extends FlowNodeBase {
   onError?: string;
 }
 
+/** A channel a flow can serve. */
+export type FlowChannel = "voice" | "chat" | "whatsapp";
+
+export const FLOW_CHANNELS: readonly FlowChannel[] = [
+  "voice",
+  "chat",
+  "whatsapp",
+];
+
+/** Channels the `start` entry serves when the document has no `channels`. */
+export const FLOW_DEFAULT_CHANNELS: readonly FlowChannel[] = ["voice", "chat"];
+
+/** Entry for one channel: a session on that channel starts here, not at `start`. Exactly one of `next` / `subflow`. */
+export interface FlowChannelEntryNode extends FlowNodeBase {
+  type: "channel_entry";
+  channel: FlowChannel;
+  next?: string;
+  /** Sub-flow that runs first; its `exit` ends the conversation. */
+  subflow?: string;
+}
+
+/** Messaging: sends a text message (WhatsApp, or a chat reply on chat). */
+export interface FlowMsgSendTextNode extends FlowNodeBase {
+  type: "msg_send_text";
+  text: string;
+  next: string;
+  onError?: string;
+}
+
+/** Messaging: waits for the next inbound message. */
+export interface FlowMsgListenNode extends FlowNodeBase {
+  type: "msg_listen";
+  /** Variable that receives the message text. */
+  saveAs?: string;
+  /** ISO 8601 duration (at most 7 days), e.g. `PT30M`, `P1D`. */
+  timeout?: string;
+  next: string;
+  onNoInput?: string;
+}
+
 export type FlowNode =
+  | FlowChannelEntryNode
+  | FlowMsgSendTextNode
+  | FlowMsgListenNode
   | FlowSubflowNode
   | FlowExitNode
   | FlowLoopNode
@@ -245,7 +288,9 @@ export type FlowNodeType = FlowNode["type"];
 
 export interface FlowDocument {
   $schema?: string;
-  version: 1;
+  version: 2;
+  /** Channels the `start` entry serves. Absent: `["voice","chat"]`. */
+  channels?: FlowChannel[];
   /** The flow's base language (ISO 639-1): the session language until a call changes it. */
   language?: string;
   start: string;

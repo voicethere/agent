@@ -68,6 +68,11 @@ export interface FlowEffects {
   /** A chat-channel reply. `turnId` is the turn's id; the runner stores it on each agent row it writes for this reply. */
   chat?(text: string, o?: { turnId?: string }): FlowSpeakHandle | void;
   /**
+   * A messaging-channel text message (WhatsApp). Resolves after the channel
+   * accepted it; rejects with an error carrying `code`. Absent on voice.
+   */
+  sendText?(text: string, o: { turnId: string }): Promise<void>;
+  /**
    * Awaited before each node is entered; the node runs only after the promise
    * resolves. Used by step debuggers. Absent = no await. A rejection ends the
    * session through the effect-failure path.

@@ -46,7 +46,9 @@ export type ParentToChildMessage =
   | SpeakResultMessage
   | BargeInControlAckMessage
   | AgentInterruptedMessage
-  | WebhookMessage;
+  | WebhookMessage
+  | MessagingMessage
+  | MessagingSendResultMessage;
 
 /**
  * Messages the customer child may send back to the runner parent.
@@ -73,6 +75,8 @@ export type ChildToParentMessage =
   | VoiceLanguageControlMessage
   | VoiceLanguagePrepareMessage
   | VoiceReplayLastMessage
+  | MessagingSendMessage
+  | MessagingTurnDoneMessage
   | SetSpeakerGateMessage
   | ResetSpeakerEnrollmentMessage
   | AgentLogMessage
@@ -99,6 +103,8 @@ export interface SessionStartMessage {
   type: "session_start";
   /** Browser/signaling peer id for this conversation leg. */
   sessionId: string;
+  /** Set on a peerless messaging session (no voice, no data channel). */
+  channel?: "whatsapp";
   /**
    * Allowlisted environment variables copied from the runner process.
    * Keys are a subset of {@link ALLOWED_CHILD_ENV_KEYS}.
@@ -1339,3 +1345,53 @@ export const ALLOWED_CHILD_ENV_KEYS = [
 
 /** Union of allowlisted env key names. */
 export type AllowedChildEnvKey = (typeof ALLOWED_CHILD_ENV_KEYS)[number];
+
+/** Inbound messaging-channel message (parent to child), delivered to `onMessage`. */
+export interface MessagingMessage {
+  type: "messaging_message";
+  sessionId: string;
+  conversationId: string;
+  channel: "whatsapp";
+  messageId: string;
+  kind: "text" | "audio" | "interactive" | "media";
+  text?: string;
+  transcript?: string | null;
+  interactiveReplyId?: string;
+  media?: { mimeType: string; bytes: number };
+  receivedAt: string;
+  user: { key: string; waId?: string };
+  flowState?: unknown | null;
+}
+
+/** Child ends a messaging turn: exactly one per {@link MessagingMessage}, also on handler error. */
+export interface MessagingTurnDoneMessage {
+  type: "messaging_turn_done";
+  sessionId: string;
+  messageId: string;
+  flowState: unknown | null;
+  error?: string;
+}
+
+/** Child asks the runner to send an outbound message. */
+export interface MessagingSendMessage {
+  type: "messaging_send";
+  sessionId: string;
+  requestId: string;
+  kind:
+    | "text"
+    | "audio"
+    | "template"
+    | "interactive_buttons"
+    | "interactive_list"
+    | "media";
+  payload: Record<string, unknown>;
+}
+
+/** Runner answer to a {@link MessagingSendMessage}. */
+export type MessagingSendResultMessage = {
+  type: "messaging_send_result";
+  sessionId: string;
+  requestId: string;
+} & (
+  { ok: true; messageId: string; status: string } | { ok: false; code: string }
+);

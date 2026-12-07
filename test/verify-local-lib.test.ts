@@ -155,3 +155,11 @@ describe("hasDefineAgentRegistration", () => {
     );
   });
 });
+
+describe("onMessage verification callback", () => {
+  it("detects onMessage as a valid verification callback", () => {
+    expect(
+      detectVerifyCallbacks("defineAgent({ onMessage(ctx) {} });"),
+    ).toEqual(["onMessage"]);
+  });
+});

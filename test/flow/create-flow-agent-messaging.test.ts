@@ -1,0 +1,298 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  createFlowAgent,
+  FLOW_SESSION_END_TURN_WAIT_MS,
+} from "../../src/flow/create-flow-agent.js";
+import { FlowSession } from "../../src/flow/core/index.js";
+import type { FlowEffects } from "../../src/flow/core/index.js";
+import {
+  defineAgent,
+  resetAgentIpcStateForTests,
+  setMessagingStateProvider,
+} from "../../src/runtime.js";
+import { installProcessMessageCapture } from "../helpers/process-mock.js";
+import { makeHarness } from "./harness.js";
+
+type Sent = { type: string; [key: string]: unknown };
+
+const model = { provider: "openrouter", model: "m", apiKeySecret: "AGENT_K" };
+
+function waFlow(): any {
+  return {
+    version: 2,
+    start: "hello",
+    models: { default: model },
+    nodes: [
+      { id: "hello", type: "speak", text: "Hi on the phone", next: "bye" },
+      { id: "wa", type: "channel_entry", channel: "whatsapp", next: "waHi" },
+      {
+        id: "waHi",
+        type: "msg_send_text",
+        text: "Hi on WhatsApp",
+        next: "waAsk",
+        onError: "bye",
+      },
+      { id: "waAsk", type: "msg_listen", saveAs: "answer", next: "waEcho" },
+      {
+        id: "waEcho",
+        type: "msg_send_text",
+        text: "You said {{answer}}",
+        next: "waAsk",
+        onError: "bye",
+      },
+      { id: "bye", type: "end", reason: "done" },
+    ],
+  };
+}
+
+/** A v1 flow: start serves voice and chat only. */
+function voiceOnlyV1(): any {
+  return {
+    version: 1,
+    start: "hello",
+    models: { default: model },
+    nodes: [
+      { id: "hello", type: "speak", text: "Hi", next: "bye" },
+      { id: "bye", type: "end", reason: "done" },
+    ],
+  };
+}
+
+describe("flow agent on a messaging channel", () => {
+  let capture: ReturnType<typeof installProcessMessageCapture>;
+  const sentTexts: string[] = [];
+  let failEffects = false;
+
+  const sentOf = (type: string): Sent[] =>
+    capture.send.mock.calls
+      .map((call) => call[0] as Sent)
+      .filter((m) => m?.type === type);
+
+  const inbound = (over: Record<string, unknown> = {}) => ({
+    type: "messaging_message",
+    sessionId: "s1",
+    conversationId: "c1",
+    channel: "whatsapp",
+    messageId: "m1",
+    kind: "text",
+    text: "hello",
+    receivedAt: "2026-12-07T10:00:00.000Z",
+    user: { key: "u1" },
+    ...over,
+  });
+
+  /** When set, sendText waits on this gate. */
+  let sendGate: Promise<void> | undefined;
+  const effectsFactory = (): FlowEffects => {
+    if (failEffects) throw new Error("effects failed");
+    return {
+      ...makeHarness().effects,
+      sendText: async (text: string) => {
+        sentTexts.push(text);
+        if (sendGate) await sendGate;
+      },
+    };
+  };
+
+  function boot(flow: unknown) {
+    defineAgent(
+      createFlowAgent({
+        flow,
+        effectsFactory,
+        provider: {} as any,
+        env: () => ({}),
+      }),
+    );
+    capture.emit({
+      type: "session_start",
+      sessionId: "s1",
+      env: { SESSION_ID: "s1" },
+      channel: "whatsapp",
+    });
+  }
+
+  async function turnDone(n: number): Promise<Sent> {
+    await vi.waitFor(() =>
+      expect(sentOf("messaging_turn_done")).toHaveLength(n),
+    );
+    return sentOf("messaging_turn_done")[n - 1]!;
+  }
+
+  beforeEach(() => {
+    process.env.__CHILD_BUNDLE_PATH__ = "/tmp/agent.js";
+    capture = installProcessMessageCapture();
+    sentTexts.length = 0;
+    failEffects = false;
+    sendGate = undefined;
+  });
+
+  afterEach(async () => {
+    resetAgentIpcStateForTests();
+    setMessagingStateProvider(null);
+    await new Promise((r) => setTimeout(r, 20));
+    capture.restore();
+    delete process.env.__CHILD_BUNDLE_PATH__;
+  });
+
+  it("runs the WhatsApp entry, waits at msg_listen and returns the snapshot", async () => {
+    boot(waFlow());
+    capture.emit(inbound({ text: "pizza" }));
+    const done = await turnDone(1);
+    expect(done.error).toBeUndefined();
+    expect(sentTexts).toEqual(["Hi on WhatsApp", "You said pizza"]);
+    expect(done.flowState).toMatchObject({
+      v: 1,
+      nodeId: "waAsk",
+      vars: { answer: "pizza" },
+    });
+    // The voice start never ran for the messaging session.
+    expect(sentOf("speak")).toHaveLength(0);
+
+    capture.emit(inbound({ messageId: "m2", text: "pasta" }));
+    const second = await turnDone(2);
+    expect(sentTexts.at(-1)).toBe("You said pasta");
+    expect(second.flowState).toMatchObject({ vars: { answer: "pasta" } });
+  });
+
+  it("restores from the inbound flowState", async () => {
+    boot(waFlow());
+    const flowState = {
+      v: 1,
+      nodeId: "waAsk",
+      vars: { answer: "old" },
+      history: [{ role: "assistant", text: "Hi on WhatsApp" }],
+    };
+    capture.emit(inbound({ text: "again", flowState }));
+    const done = await turnDone(1);
+    expect(sentTexts).toEqual(["You said again"]);
+    expect(done.flowState).toMatchObject({ vars: { answer: "again" } });
+  });
+
+  it("a handler error returns the snapshot from before the turn, never null", async () => {
+    boot(waFlow());
+    failEffects = true;
+    const flowState = {
+      v: 1,
+      nodeId: "waAsk",
+      vars: { answer: "kept" },
+      history: [],
+    };
+    capture.emit(inbound({ flowState }));
+    const done = await turnDone(1);
+    expect(done.error).toBe("effects failed");
+    expect(done.flowState).toEqual(flowState);
+  });
+
+  it("a flow that does not serve whatsapp answers FLOW_CHANNEL_UNSERVED with the unchanged flowState", async () => {
+    boot(voiceOnlyV1());
+    const flowState = { v: 1, nodeId: "hello", vars: {}, history: [] };
+    capture.emit(inbound({ flowState }));
+    const done = await turnDone(1);
+    expect(done.error).toBe("FLOW_CHANNEL_UNSERVED");
+    expect(done.flowState).toEqual(flowState);
+    expect(sentTexts).toEqual([]);
+  });
+
+  it("a session_end during a pending turn still reports the snapshot in turn_done", async () => {
+    boot(waFlow());
+    let open!: () => void;
+    sendGate = new Promise<void>((r) => (open = r));
+    capture.emit(inbound({ text: "pizza" }));
+    await vi.waitFor(() => expect(sentTexts).toEqual(["Hi on WhatsApp"]));
+    capture.emit({ type: "session_end", sessionId: "s1" });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(sentOf("messaging_turn_done")).toHaveLength(0);
+    sendGate = undefined;
+    open();
+    const done = await turnDone(1);
+    expect(done.flowState).not.toBeNull();
+    expect(done.flowState).toMatchObject({ v: 1, nodeId: "waAsk" });
+  });
+
+  describe("onSessionEnd turn wait", () => {
+    const msgCtx: any = {
+      sessionId: "s1",
+      conversationId: "c1",
+      channel: "whatsapp",
+      messageId: "m1",
+      type: "text",
+      text: "pizza",
+      receivedAt: "2026-12-07T10:00:00.000Z",
+      user: { key: "u1" },
+    };
+    const waitLogs = () =>
+      capture.send.mock.calls
+        .map((c) => c[0] as Sent)
+        .filter((m) => m?.message === "flow_session_end_turn_wait_timeout");
+
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    });
+
+    it("a turn that never settles: stop() runs after the bound and the wait is logged", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+      const stop = vi.spyOn(FlowSession.prototype, "stop");
+      const handlers = createFlowAgent({
+        flow: waFlow(),
+        effectsFactory,
+        provider: {} as any,
+        env: () => ({}),
+      });
+      sendGate = new Promise<void>(() => {});
+      void handlers.onMessage!(msgCtx);
+      await vi
+        .waitFor(() => expect(sentTexts).toEqual(["Hi on WhatsApp"]), {
+          interval: 1,
+        })
+        .catch(async () => {
+          await vi.advanceTimersByTimeAsync(0);
+          expect(sentTexts).toEqual(["Hi on WhatsApp"]);
+        });
+      const ended = handlers.onSessionEnd!({ sessionId: "s1" } as any);
+      await vi.advanceTimersByTimeAsync(FLOW_SESSION_END_TURN_WAIT_MS - 1);
+      expect(stop).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await ended;
+      expect(stop).toHaveBeenCalledTimes(1);
+      const logs = waitLogs();
+      expect(logs).toHaveLength(1);
+      expect(logs[0]).toMatchObject({
+        level: "warn",
+        fields: { waitedMs: FLOW_SESSION_END_TURN_WAIT_MS },
+      });
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("a turn that settles at once: stop() runs, no warn and no pending timer", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+      const stop = vi.spyOn(FlowSession.prototype, "stop");
+      const handlers = createFlowAgent({
+        flow: waFlow(),
+        effectsFactory,
+        provider: {} as any,
+        env: () => ({}),
+      });
+      let open!: () => void;
+      sendGate = new Promise<void>((r) => (open = r));
+      const turn = handlers.onMessage!(msgCtx);
+      await vi.advanceTimersByTimeAsync(0);
+      const ended = handlers.onSessionEnd!({ sessionId: "s1" } as any);
+      open();
+      await turn;
+      await ended;
+      expect(stop).toHaveBeenCalledTimes(1);
+      expect(waitLogs()).toEqual([]);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+  });
+
+  it("a code agent without onMessage answers FLOW_CHANNEL_UNSERVED", async () => {
+    defineAgent({});
+    capture.emit(inbound());
+    const done = await turnDone(1);
+    expect(done.error).toBe("FLOW_CHANNEL_UNSERVED");
+    expect(done.flowState).toBeNull();
+  });
+});

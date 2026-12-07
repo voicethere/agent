@@ -1,0 +1,354 @@
+{
+  "$comment": "Channel validation parity fixtures: the agent and the dashboard editor validate each flow to the same {code, nodeId, path} issues.",
+  "cases": [
+    {
+      "name": "start channels list one channel twice",
+      "flow": {
+        "version": 2,
+        "start": "hello",
+        "models": {
+          "default": {
+            "provider": "openrouter",
+            "model": "m",
+            "apiKeySecret": "AGENT_K"
+          }
+        },
+        "nodes": [
+          {
+            "id": "hello",
+            "type": "speak",
+            "text": "Hi",
+            "next": "bye"
+          },
+          {
+            "id": "bye",
+            "type": "end",
+            "reason": "done"
+          }
+        ],
+        "channels": ["voice", "voice"]
+      },
+      "severity": "error",
+      "expected": [
+        {
+          "code": "FLOW_CHANNEL_DUPLICATE",
+          "path": "/channels/1"
+        }
+      ]
+    },
+    {
+      "name": "an entry for a channel the start already serves",
+      "flow": {
+        "version": 2,
+        "start": "hello",
+        "models": {
+          "default": {
+            "provider": "openrouter",
+            "model": "m",
+            "apiKeySecret": "AGENT_K"
+          }
+        },
+        "nodes": [
+          {
+            "id": "hello",
+            "type": "speak",
+            "text": "Hi",
+            "next": "bye"
+          },
+          {
+            "id": "wa",
+            "type": "channel_entry",
+            "channel": "chat",
+            "next": "bye"
+          },
+          {
+            "id": "bye",
+            "type": "end",
+            "reason": "done"
+          }
+        ]
+      },
+      "severity": "error",
+      "expected": [
+        {
+          "code": "FLOW_CHANNEL_DUPLICATE",
+          "nodeId": "wa",
+          "path": "/nodes/1/channel"
+        }
+      ]
+    },
+    {
+      "name": "an entry naming an unknown sub-flow",
+      "flow": {
+        "version": 2,
+        "start": "hello",
+        "models": {
+          "default": {
+            "provider": "openrouter",
+            "model": "m",
+            "apiKeySecret": "AGENT_K"
+          }
+        },
+        "nodes": [
+          {
+            "id": "hello",
+            "type": "speak",
+            "text": "Hi",
+            "next": "bye"
+          },
+          {
+            "id": "wa",
+            "type": "channel_entry",
+            "channel": "whatsapp",
+            "subflow": "nope"
+          },
+          {
+            "id": "bye",
+            "type": "end",
+            "reason": "done"
+          }
+        ]
+      },
+      "severity": "error",
+      "expected": [
+        {
+          "code": "FLOW_SUBFLOW_UNKNOWN",
+          "nodeId": "wa",
+          "path": "/nodes/1/subflow"
+        }
+      ]
+    },
+    {
+      "name": "an entry sub-flow with a Return node",
+      "flow": {
+        "version": 2,
+        "start": "hello",
+        "models": {
+          "default": {
+            "provider": "openrouter",
+            "model": "m",
+            "apiKeySecret": "AGENT_K"
+          }
+        },
+        "nodes": [
+          {
+            "id": "hello",
+            "type": "speak",
+            "text": "Hi",
+            "next": "bye"
+          },
+          {
+            "id": "wa",
+            "type": "channel_entry",
+            "channel": "whatsapp",
+            "subflow": "w"
+          },
+          {
+            "id": "bye",
+            "type": "end",
+            "reason": "done"
+          }
+        ],
+        "subflows": {
+          "w": {
+            "start": "t",
+            "nodes": [
+              {
+                "id": "t",
+                "type": "msg_send_text",
+                "text": "x",
+                "next": "out"
+              },
+              {
+                "id": "out",
+                "type": "exit"
+              }
+            ]
+          }
+        }
+      },
+      "severity": "warning",
+      "expected": [
+        {
+          "code": "FLOW_ENTRY_SUBFLOW_EXIT",
+          "nodeId": "wa",
+          "path": "/nodes/1/subflow"
+        }
+      ]
+    },
+    {
+      "name": "a flow that serves no channel",
+      "flow": {
+        "version": 2,
+        "start": "bye",
+        "models": {
+          "default": {
+            "provider": "openrouter",
+            "model": "m",
+            "apiKeySecret": "AGENT_K"
+          }
+        },
+        "nodes": [
+          {
+            "id": "bye",
+            "type": "end",
+            "reason": "done"
+          }
+        ],
+        "channels": []
+      },
+      "severity": "warning",
+      "expected": [
+        {
+          "code": "FLOW_CHANNEL_UNSERVED",
+          "path": "/channels"
+        }
+      ]
+    },
+    {
+      "name": "a voice call into a sub-flow with a messaging node",
+      "flow": {
+        "version": 2,
+        "start": "call",
+        "models": {
+          "default": {
+            "provider": "openrouter",
+            "model": "m",
+            "apiKeySecret": "AGENT_K"
+          }
+        },
+        "nodes": [
+          {
+            "id": "call",
+            "type": "subflow",
+            "flow": "n",
+            "next": "bye",
+            "onError": "bye"
+          },
+          {
+            "id": "bye",
+            "type": "end",
+            "reason": "done"
+          }
+        ],
+        "channels": ["voice"],
+        "subflows": {
+          "n": {
+            "start": "t",
+            "nodes": [
+              {
+                "id": "t",
+                "type": "msg_send_text",
+                "text": "x",
+                "next": "out"
+              },
+              {
+                "id": "out",
+                "type": "exit"
+              }
+            ]
+          }
+        }
+      },
+      "severity": "error",
+      "expected": [
+        {
+          "code": "FLOW_NODE_UNSUPPORTED_ON_CHANNEL",
+          "nodeId": "call",
+          "path": "/nodes/0"
+        }
+      ]
+    },
+    {
+      "name": "a speak node on the WhatsApp entry path",
+      "flow": {
+        "version": 2,
+        "start": "hello",
+        "models": {
+          "default": {
+            "provider": "openrouter",
+            "model": "m",
+            "apiKeySecret": "AGENT_K"
+          }
+        },
+        "nodes": [
+          {
+            "id": "hello",
+            "type": "speak",
+            "text": "Hi",
+            "next": "bye"
+          },
+          {
+            "id": "wa",
+            "type": "channel_entry",
+            "channel": "whatsapp",
+            "next": "hello"
+          },
+          {
+            "id": "bye",
+            "type": "end",
+            "reason": "done"
+          }
+        ]
+      },
+      "severity": "error",
+      "expected": [
+        {
+          "code": "FLOW_NODE_UNSUPPORTED_ON_CHANNEL",
+          "nodeId": "hello",
+          "path": "/nodes/0"
+        }
+      ]
+    },
+    {
+      "name": "an llm node with speak on the WhatsApp entry path",
+      "flow": {
+        "version": 2,
+        "start": "hello",
+        "models": {
+          "default": {
+            "provider": "openrouter",
+            "model": "m",
+            "apiKeySecret": "AGENT_K"
+          }
+        },
+        "nodes": [
+          {
+            "id": "hello",
+            "type": "speak",
+            "text": "Hi",
+            "next": "bye"
+          },
+          {
+            "id": "wa",
+            "type": "channel_entry",
+            "channel": "whatsapp",
+            "next": "ask"
+          },
+          {
+            "id": "ask",
+            "type": "llm",
+            "instructions": "Answer",
+            "send": "conversation",
+            "speak": true,
+            "next": "bye",
+            "onError": "bye"
+          },
+          {
+            "id": "bye",
+            "type": "end",
+            "reason": "done"
+          }
+        ]
+      },
+      "severity": "warning",
+      "expected": [
+        {
+          "code": "FLOW_LLM_SPEAK_UNSERVED_ON_CHANNEL",
+          "nodeId": "ask",
+          "path": "/nodes/2"
+        }
+      ]
+    }
+  ]
+}

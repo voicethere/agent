@@ -154,12 +154,10 @@ export function validateTemplate(
   template: { name: unknown; language: unknown },
 ): void {
   if (!CHANNEL_LIMITS[channel].supportsTemplates) {
-    throw channel === "telegram"
-      ? invalid("templates are not available on Telegram")
-      : new MessagingError(
-          "MSG_UNSUPPORTED_ON_CHANNEL",
-          `templates are not supported on ${channel}`,
-        );
+    throw new MessagingError(
+      "MSG_UNSUPPORTED_ON_CHANNEL",
+      `templates are not supported on ${channel}`,
+    );
   }
   requireText(template.name, "name");
   requireText(template.language, "language");
@@ -203,7 +201,10 @@ export function validateList(
 ): void {
   const limits = CHANNEL_LIMITS[channel];
   if (!limits.supportsLists) {
-    throw invalid("lists are not available on Telegram; use buttons");
+    throw new MessagingError(
+      "MSG_UNSUPPORTED_ON_CHANNEL",
+      "lists are not available on Telegram; use buttons",
+    );
   }
   requireText(list.body, "body", limits.listBody);
   requireText(list.buttonText, "buttonText", limits.listButtonText);
@@ -242,7 +243,10 @@ export function validateCallButton(
   options: { text: unknown; label: unknown },
 ): void {
   if (channel !== "telegram") {
-    throw invalid("call buttons are only available on Telegram");
+    throw new MessagingError(
+      "MSG_UNSUPPORTED_ON_CHANNEL",
+      "call buttons are only available on Telegram",
+    );
   }
   const limits = CHANNEL_LIMITS.telegram;
   requireText(options.text, "text", limits.buttonBody);

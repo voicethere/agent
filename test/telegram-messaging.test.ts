@@ -139,7 +139,7 @@ describe("telegram messaging runtime", () => {
     await vi.waitFor(() => expect(sentOf("messaging_send")).toHaveLength(1));
   });
 
-  it("sendList and sendTemplate on telegram throw MSG_INVALID_MESSAGE", async () => {
+  it("sendList and sendTemplate on telegram throw MSG_UNSUPPORTED_ON_CHANNEL", async () => {
     const r = await inTurn("telegram", async (sid) => {
       await sendList(sid, {
         body: "b",
@@ -150,12 +150,12 @@ describe("telegram messaging runtime", () => {
           throw new Error("list should throw");
         },
         (e: { code?: string }) => {
-          expect(e.code).toBe("MSG_INVALID_MESSAGE");
+          expect(e.code).toBe("MSG_UNSUPPORTED_ON_CHANNEL");
         },
       );
       await sendTemplate(sid, { name: "n", language: "en" });
     });
-    expect(r.error?.code).toBe("MSG_INVALID_MESSAGE");
+    expect(r.error?.code).toBe("MSG_UNSUPPORTED_ON_CHANNEL");
     expect(sentOf("messaging_send")).toHaveLength(0);
   });
 
@@ -189,11 +189,11 @@ describe("telegram messaging runtime", () => {
     expect(sentOf("messaging_send")).toHaveLength(0);
   });
 
-  it("sendCallButton on a whatsapp session throws MSG_INVALID_MESSAGE", async () => {
+  it("sendCallButton on a whatsapp session throws MSG_UNSUPPORTED_ON_CHANNEL", async () => {
     const r = await inTurn("whatsapp", (sid) =>
       sendCallButton(sid, { text: "x", label: "Call" }),
     );
-    expect(r.error?.code).toBe("MSG_INVALID_MESSAGE");
+    expect(r.error?.code).toBe("MSG_UNSUPPORTED_ON_CHANNEL");
     expect(sentOf("messaging_send")).toHaveLength(0);
   });
 });

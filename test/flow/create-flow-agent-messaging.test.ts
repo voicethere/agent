@@ -135,6 +135,49 @@ describe("flow agent on a messaging channel", () => {
     delete process.env.__CHILD_BUNDLE_PATH__;
   });
 
+  it("a telegram flow's tg_call_button sends messaging_send kind call_button", async () => {
+    boot({
+      version: 2,
+      start: "hello",
+      models: { default: model },
+      nodes: [
+        { id: "hello", type: "speak", text: "Hi on the phone", next: "bye" },
+        { id: "tg", type: "channel_entry", channel: "telegram", next: "btn" },
+        {
+          id: "btn",
+          type: "tg_call_button",
+          text: "Call us",
+          buttonLabel: "Call",
+          next: "bye",
+          onError: "bye",
+        },
+        { id: "bye", type: "end", reason: "done" },
+      ],
+    });
+    capture.emit(
+      inbound({
+        channel: "telegram",
+        user: { key: "42", telegramId: "42" },
+      }),
+    );
+    await vi.waitFor(() => expect(sentOf("messaging_send")).toHaveLength(1));
+    const req = sentOf("messaging_send")[0]!;
+    expect(req).toMatchObject({
+      kind: "call_button",
+      payload: { text: "Call us", label: "Call" },
+    });
+    capture.emit({
+      type: "messaging_send_result",
+      sessionId: "s1",
+      requestId: req.requestId,
+      ok: true,
+      messageId: "tg-1",
+      status: "sent",
+    });
+    const done = await turnDone(1);
+    expect(done.error).toBeUndefined();
+  });
+
   it("runs the WhatsApp entry, waits at msg_listen and returns the snapshot", async () => {
     boot(waFlow());
     capture.emit(inbound({ text: "pizza" }));

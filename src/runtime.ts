@@ -1873,7 +1873,7 @@ export async function sendList(
 
 /**
  * Send a Telegram message with a button that opens the call page.
- * Throws `MSG_INVALID_MESSAGE` on any other channel.
+ * Throws `MSG_UNSUPPORTED_ON_CHANNEL` on any other channel.
  */
 export async function sendCallButton(
   sessionId: string,

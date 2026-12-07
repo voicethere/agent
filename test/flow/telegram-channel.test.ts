@@ -192,6 +192,35 @@ describe("telegram: interpreter", () => {
     expect(s.variables["lastError.code"]).toBe("MSG_INVALID_MESSAGE");
   });
 
+  it("tg_call_button on a whatsapp session takes onError with FLOW_NODE_UNSUPPORTED_ON_CHANNEL", async () => {
+    const d = flow();
+    d.nodes.splice(2, 0, {
+      id: "wa",
+      type: "channel_entry",
+      channel: "whatsapp",
+      next: "btn",
+    });
+    const { h, buttons, s } = make("whatsapp", d);
+    await s.start();
+    expect(buttons).toEqual([]);
+    expect(h.ends).toEqual(["err"]);
+    expect(s.variables["lastError.code"]).toBe(
+      "FLOW_NODE_UNSUPPORTED_ON_CHANNEL",
+    );
+  });
+
+  it("tg_call_button on telegram without a sendCallButton effect fails the same way", async () => {
+    const { h, buttons, s } = make("telegram", flow(), {
+      sendCallButton: undefined,
+    });
+    await s.start();
+    expect(buttons).toEqual([]);
+    expect(h.ends).toEqual(["err"]);
+    expect(s.variables["lastError.code"]).toBe(
+      "FLOW_NODE_UNSUPPORTED_ON_CHANNEL",
+    );
+  });
+
   it("a telegram session at an end with text sends it through sendText", async () => {
     const d = doc({ channels: ["telegram"] }, [end("bye", "Bye {{x}}")]);
     const { h, sent, s } = make("telegram", d);

@@ -1,0 +1,37 @@
+name: Image builds (amd64 + arm64)
+
+# Builds the release images for both architectures on native runners, without pushing,
+# so an arm64 build failure shows up on the pull request instead of at release time.
+
+on:
+  pull_request:
+    paths:
+      - "services/docs-rag-mcp/**"
+      - "services/mcp-example/**"
+      - ".github/workflows/publish-image.yml"
+      - ".github/workflows/image-builds.yml"
+      - ".github/workflows/release.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  docs-rag-mcp:
+    name: docs-rag-mcp
+    uses: ./.github/workflows/publish-image.yml
+    with:
+      context: services/docs-rag-mcp
+      image: ghcr.io/voicethere/docs-rag-mcp
+      push: false
+
+  mcp-example:
+    name: mcp-example-service
+    uses: ./.github/workflows/publish-image.yml
+    with:
+      context: services/mcp-example
+      image: ghcr.io/voicethere/mcp-example-service
+      push: false

@@ -84,6 +84,12 @@ jobs:
       - name: Trusted publishing guard tests
         run: bash scripts/ci/trusted-publishing.test.sh
 
+      - name: No-QEMU image build guard tests
+        run: bash scripts/ci/check-no-qemu-image-builds.test.sh
+
+      - name: Image digest artifact tests
+        run: bash scripts/ci/publish-image-artifacts.test.sh
+
       - name: Typecheck, build, and tests
         run: npm run test:ci
 

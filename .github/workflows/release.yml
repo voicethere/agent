@@ -117,60 +117,30 @@ jobs:
           body_path: ${{ steps.release_notes.outputs.body_file }}
           generate_release_notes: false
 
+  # Each image is built per architecture on a native runner (no QEMU) and merged into one
+  # manifest list; see publish-image.yml for why.
   mcp-example-image:
     name: Publish MCP example service image
     needs: publish
-    runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: docker/setup-qemu-action@v3
-
-      - uses: docker/setup-buildx-action@v3
-
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - uses: docker/build-push-action@v6
-        with:
-          context: services/mcp-example
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: |
-            ghcr.io/voicethere/mcp-example-service:${{ needs.publish.outputs.version }}
-            ghcr.io/voicethere/mcp-example-service:latest
+    uses: ./.github/workflows/publish-image.yml
+    with:
+      context: services/mcp-example
+      image: ghcr.io/voicethere/mcp-example-service
+      version: ${{ needs.publish.outputs.version }}
+      push: true
 
   docs-rag-mcp-image:
     name: Publish docs RAG MCP image
     needs: publish
-    runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: docker/setup-qemu-action@v3
-
-      - uses: docker/setup-buildx-action@v3
-
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - uses: docker/build-push-action@v6
-        with:
-          context: services/docs-rag-mcp
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: |
-            ghcr.io/voicethere/docs-rag-mcp:${{ needs.publish.outputs.version }}
-            ghcr.io/voicethere/docs-rag-mcp:latest
+    uses: ./.github/workflows/publish-image.yml
+    with:
+      context: services/docs-rag-mcp
+      image: ghcr.io/voicethere/docs-rag-mcp
+      version: ${{ needs.publish.outputs.version }}
+      push: true

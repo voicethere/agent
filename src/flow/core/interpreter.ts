@@ -159,7 +159,7 @@ function pickPart(
   return pickText(base, translations, lang);
 }
 
-const ROOT_PREFIXES = ["last.", "session.", "lastError."];
+const ROOT_PREFIXES = ["last.", "session.", "lastError.", "call."];
 
 export class FlowSession {
   private readonly compiled: CompiledFlow;

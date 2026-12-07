@@ -156,6 +156,43 @@ function recDoc(action = "start"): any {
   ]);
 }
 
+describe("stop during digit entry", () => {
+  it("stop() during digit entry leaves no pending timer", async () => {
+    let live = 0;
+    const h = makeHarness();
+    const base = h.effects.clock;
+    const clock = {
+      now: base.now,
+      setTimeout(fn: () => void, ms: number) {
+        live++;
+        let done = false;
+        const cancel = base.setTimeout(() => {
+          if (!done) {
+            done = true;
+            live--;
+          }
+          fn();
+        }, ms);
+        return () => {
+          if (!done) {
+            done = true;
+            live--;
+          }
+          cancel();
+        };
+      },
+    };
+    const { s } = await start(menu({ maxDigits: 6, timeoutMs: 1000 }, 8000), {
+      clock,
+    });
+    expect(live).toBe(1); // the no-input timer
+    await s.onDtmf("4");
+    expect(live).toBe(1); // replaced by the pause timer
+    s.stop();
+    expect(live).toBe(0);
+  });
+});
+
 describe("recording node", () => {
   it.each(["start", "pause", "resume", "stop"])(
     "%s calls the effect and takes next on ok",
@@ -503,6 +540,51 @@ describe("call variables", () => {
     });
     await flush();
     expect(spoken(h)).toEqual(["got"]);
+  });
+
+  it("call variables reach an isolated sub-flow", async () => {
+    const h = makeHarness();
+    const handlers = createFlowAgent({
+      flow: doc(
+        [
+          { id: "c", type: "subflow", flow: "sf", next: "fin" },
+          { id: "fin", type: "end", reason: "ok" },
+        ],
+        {
+          subflows: {
+            sf: {
+              start: "x",
+              nodes: [
+                {
+                  id: "x",
+                  type: "speak",
+                  text: "[{{call.from}}|{{call.headers.x-tenant}}]",
+                  next: "out",
+                },
+                { id: "out", type: "exit" },
+              ],
+            },
+          },
+        },
+      ),
+      provider: {} as any,
+      env: () => ({ AGENT_K: "k" }),
+      effectsFactory: () => h.effects,
+    });
+    handlers.onSessionStart!({
+      sessionId: "s1",
+      env: {},
+      channel: "sip",
+      call: {
+        callId: "c1",
+        direction: "inbound",
+        from: { number: "+4915112345" },
+        to: { number: "+4930999" },
+        headers: { "x-tenant": "acme" },
+      },
+    } as any);
+    await flush();
+    expect(spoken(h)).toEqual(["[+4915112345|acme]"]);
   });
 
   it("forwards onDtmf to the session's listen node", async () => {

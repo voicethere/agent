@@ -12,6 +12,8 @@ import type { ApplyInput, Workspace } from "./workspace.js";
 import { registerProjectTools } from "./tools/project.js";
 import { registerModelTools } from "./tools/models.js";
 import { registerSettingsTools } from "./tools/settings.js";
+import { registerVoiceTools } from "./tools/voice.js";
+import type { VoiceHostDeps } from "./voice/voice-host.js";
 
 export function packageVersion(): string {
   try {
@@ -26,7 +28,10 @@ export function packageVersion(): string {
   }
 }
 
-export function createVoiceThereMcpServer(base: McpContext): McpServer {
+export function createVoiceThereMcpServer(
+  base: McpContext,
+  voiceDeps?: VoiceHostDeps,
+): McpServer {
   // One store per session, backed by the project's secrets file (stdio and HTTP alike).
   const store = createSecretsStore(base.root);
   const ctx: McpContext = {
@@ -44,6 +49,7 @@ export function createVoiceThereMcpServer(base: McpContext): McpServer {
   registerSettingsTools(server, ctx, store);
   registerAgentChatTools(server, ctx, store);
   registerModelTools(server, ctx);
+  registerVoiceTools(server, ctx, store, voiceDeps);
   return server;
 }
 

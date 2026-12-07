@@ -22,6 +22,17 @@ import {
 import { PairingManager } from "./pairing.js";
 import { type PairedSession, SessionTokens } from "./session-tokens.js";
 import type { Terminal } from "./terminal.js";
+import {
+  handleSignalUpgrade,
+  podSecrets,
+  voiceTickets,
+} from "../voice/signal-proxy.js";
+import {
+  closeAllVoiceHosts,
+  liveVoicePairings,
+  setVoiceSignalPort,
+  stopVoiceForPairing,
+} from "../voice/voice-host.js";
 
 const SMALL_BODY = 4 * 1024;
 const GRANT_BODY = 8 * 1024;
@@ -29,6 +40,8 @@ const MCP_BODY = 8 * 1024 * 1024;
 const MAX_MCP_PER_PAIRING = 4;
 const MAX_MCP_TOTAL = 8;
 const CLOSE_BOUND_MS = 3000;
+/** How often voice sessions of expired pairings are stopped. */
+export const VOICE_SWEEP_MS = 30_000;
 
 export interface HttpServerOptions {
   /** Base context; the transport and pairing id are set per MCP session. */
@@ -48,6 +61,8 @@ export interface RunningHttpServer {
   pairings: PairingManager;
   tokens: SessionTokens;
   revokeAll(): void;
+  /** Stops voice sessions whose pairing has no live token (expiry). Runs every VOICE_SWEEP_MS. */
+  sweep(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -94,6 +109,8 @@ export async function startHttpServer(
   const all = new Set<McpEntry>();
   const bySid = new Map<string, McpEntry>();
   let port = opts.port;
+  /** The Origin each completed pairing came from (the signaling proxy checks it). */
+  const pairingOrigins = new Map<string, string>();
 
   const dropEntry = (e: McpEntry): void => {
     all.delete(e);
@@ -102,6 +119,9 @@ export async function startHttpServer(
 
   tokens.onRevoke((pairingId) => {
     pairings.remove(pairingId);
+    pairingOrigins.delete(pairingId);
+    voiceTickets.revokePairing(pairingId);
+    void stopVoiceForPairing(pairingId, "pairing_revoked");
     for (const e of [...all]) {
       if (e.pairingId === pairingId) {
         dropEntry(e);
@@ -165,6 +185,7 @@ export async function startHttpServer(
       const b = parseBody(completeSchema, await readJsonBody(req, SMALL_BODY));
       const session = pairings.complete(b.pairingId, b.code, originOf(req));
       const t = tokens.issue(session);
+      pairingOrigins.set(session.pairingId, session.origin);
       sendJson(res, 200, {
         token: t.token,
         expiresAt: new Date(t.expiresAt).toISOString(),
@@ -306,6 +327,18 @@ export async function startHttpServer(
     })();
   });
 
+  server.on("upgrade", (req, socket, head) => {
+    handleSignalUpgrade(req, socket, head, {
+      port: () => port,
+      allowedOrigins: opts.allowedOrigins,
+      tickets: voiceTickets,
+      pods: podSecrets,
+      isPairingLive: (id) => tokens.pairingIds().includes(id),
+      pairingOrigin: (id) => pairingOrigins.get(id),
+      log: opts.ctx.log,
+    });
+  });
+
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(opts.port, "127.0.0.1", () => {
@@ -314,6 +347,19 @@ export async function startHttpServer(
     });
   });
   port = (server.address() as AddressInfo).port;
+  setVoiceSignalPort(port);
+
+  const sweep = async (): Promise<void> => {
+    const live = new Set(tokens.pairingIds());
+    for (const id of liveVoicePairings()) {
+      if (!live.has(id)) {
+        voiceTickets.revokePairing(id);
+        await stopVoiceForPairing(id, "pairing_expired");
+      }
+    }
+  };
+  const sweeper = setInterval(() => void sweep(), VOICE_SWEEP_MS);
+  sweeper.unref();
 
   const revokeAll = (): void => {
     for (const id of tokens.pairingIds()) tokens.revoke(id);
@@ -330,7 +376,12 @@ export async function startHttpServer(
     pairings,
     tokens,
     revokeAll,
+    sweep,
     close: async () => {
+      clearInterval(sweeper);
+      // Shutdown is the decided reason: voice stops before the pairings are revoked.
+      voiceTickets.revokeAll();
+      await closeAllVoiceHosts("shutdown");
       revokeAll();
       await new Promise<void>((resolve) => {
         const timer = setTimeout(() => {

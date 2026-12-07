@@ -51,6 +51,11 @@ export interface StartSandboxedChildOptions {
    * needs no network passes false and the child starts under `--permission` without it.
    */
   allowNet?: boolean;
+  /**
+   * The child closes its IPC channel after `session_end` and exits by itself. For a
+   * host that runs one session per child (local MCP); the cloud runner leaves it off.
+   */
+  exitAfterSessionEnd?: boolean;
   /** Replaces `child_process.fork`; for tests that need a failing spawn. */
   forkFn?: typeof fork;
 }
@@ -99,6 +104,10 @@ export function startSandboxedChild(
     NODE_ENV: "production",
     __CHILD_BUNDLE_PATH__: bundlePath,
   };
+
+  if (options.exitAfterSessionEnd) {
+    env.VOICETHERE_EXIT_AFTER_SESSION_END = "1";
+  }
 
   for (const key of ALLOWED_CHILD_ENV_KEYS) {
     if (key === "SESSION_ID") env[key] = options.sessionId;

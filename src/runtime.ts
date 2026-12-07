@@ -2281,6 +2281,11 @@ async function handleParentMessage(
       await (handlers.onClientLeave ?? handlers.onSessionEnd)?.({
         sessionId: message.sessionId,
       });
+      // Opt-in by the local MCP host, which runs one session per child. A cloud
+      // runner reuses the child across sessions, so it never sets this.
+      if (process.env[EXIT_AFTER_SESSION_END_ENV] === "1" && process.connected) {
+        process.disconnect();
+      }
       break;
     case "idle_timeout":
       await runIdleTimeoutHook(handlers, message);
@@ -2290,6 +2295,13 @@ async function handleParentMessage(
       break;
   }
 }
+
+/**
+ * Set to "1" in the child's env (by the local MCP host) to close the IPC channel once
+ * `session_end` has been handled, so the process exits on its own when nothing else
+ * keeps it alive. Unset in the cloud runner, whose child serves several sessions.
+ */
+export const EXIT_AFTER_SESSION_END_ENV = "VOICETHERE_EXIT_AFTER_SESSION_END";
 
 /**
  * Register IPC handlers for a customer agent child process.

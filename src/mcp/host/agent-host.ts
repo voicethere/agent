@@ -31,7 +31,7 @@ const SETTINGS_FILE = "voicethere.project.json";
 
 /** Bound of the child start: from fork to `session_start_ack`. */
 export const START_ACK_TIMEOUT_MS = 30_000;
-/** After `session_end`: wait this long, then SIGTERM. */
+/** After `session_end`: wait this long, then SIGTERM (backstop for a child that does not exit). */
 export const TERM_AFTER_MS = 2_000;
 /** After SIGTERM: wait this long, then SIGKILL. */
 export const KILL_AFTER_TERM_MS = 2_000;
@@ -293,6 +293,8 @@ export function createAgentHost(
           sessionId: id,
           bundlePath,
           allowlistedEnv: env,
+          // One session per child: it exits by itself after session_end.
+          exitAfterSessionEnd: true,
           onStderr: (msg) => emit({ type: "log", text: msg }),
         });
         child.onMessage(onChildMessage);

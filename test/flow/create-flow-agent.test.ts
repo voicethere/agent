@@ -551,4 +551,50 @@ describe("createFlowAgent", () => {
       .map((m) => m.type);
     expect(order).toEqual(["speak", "send_to_client", "speak"]);
   });
+
+  describe("via", () => {
+    const viaDoc = () => ({
+      version: 1,
+      start: "hi",
+      models: flowDoc().models,
+      nodes: [
+        { id: "hi", type: "speak", text: "via=[{{session.via}}]", next: "bye" },
+        { id: "bye", type: "end", reason: "done" },
+      ],
+    });
+    function bootVia(extra: Msg) {
+      defineAgent(
+        createFlowAgent({
+          flow: viaDoc(),
+          provider: fakeProvider,
+          env: () => ({}),
+        }),
+      );
+      capture.emit({
+        type: "session_start",
+        sessionId: SESSION,
+        env: { SESSION_ID: SESSION },
+        speakControlAvailable: true,
+        ...extra,
+      });
+    }
+
+    it("a voice start with via fills session.via", async () => {
+      bootVia({ via: "telegram_miniapp" });
+      await vi.waitFor(() => expect(sent("speak")).toHaveLength(1));
+      expect(sent("speak")[0]!.text).toBe("via=[telegram_miniapp]");
+    });
+
+    it("a voice start without via leaves session.via empty", async () => {
+      bootVia({});
+      await vi.waitFor(() => expect(sent("speak")).toHaveLength(1));
+      expect(sent("speak")[0]!.text).toBe("via=[]");
+    });
+
+    it("a whatsapp messaging start ignores via", async () => {
+      bootVia({ channel: "whatsapp", via: "telegram_miniapp" });
+      await vi.waitFor(() => expect(sent("session_start_ack")).toHaveLength(1));
+      expect(sent("speak")).toHaveLength(0);
+    });
+  });
 });

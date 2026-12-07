@@ -104,6 +104,8 @@ const DEFAULT_SESSION_START_INIT_DELAY_MS = 500;
 export interface SessionContext {
   sessionId: string;
   env: Record<string, string>;
+  /** How the session was started, e.g. `"telegram_miniapp"`. Absent otherwise. */
+  via?: string;
   /**
    * The end user of the session. Set when the project identifies users; `verified`
    * is true only when the platform verified the user. Updated by `onUserIdentified`.
@@ -2115,6 +2117,7 @@ async function handleParentMessage(
       await (handlers.onClientJoin ?? handlers.onSessionStart)?.({
         sessionId: message.sessionId,
         env: message.env,
+        ...(message.via !== undefined ? { via: message.via } : {}),
         ...(startUser ? { user: startUser } : {}),
         recordingAvailable: message.recordingAvailable ?? false,
         conversationHistoryAvailable:

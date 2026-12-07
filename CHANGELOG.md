@@ -6,6 +6,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+### Added
+
+- `ctx.via` (code agents) and the flow variable `session.via` are filled for calls started from the Telegram Mini App (`telegram_miniapp`).
+
 ## [0.47.0] - 2026-12-08
 
 ### Added

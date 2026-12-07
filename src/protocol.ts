@@ -106,6 +106,11 @@ export interface SessionStartMessage {
   /** Set on a peerless messaging session (no voice, no data channel). */
   channel?: "whatsapp" | "telegram";
   /**
+   * How a voice/webrtc session was started (for example a call opened from the
+   * Telegram Mini App). Absent for every other session.
+   */
+  via?: "telegram_miniapp";
+  /**
    * Allowlisted environment variables copied from the runner process.
    * Keys are a subset of {@link ALLOWED_CHILD_ENV_KEYS}.
    */

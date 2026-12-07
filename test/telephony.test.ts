@@ -639,7 +639,8 @@ describe("multi-party clients and input hardening", () => {
 
   it("client_join of a known client updates the registry without firing onClientJoin again", async () => {
     const onClientJoin = vi.fn();
-    await startSession({ onClientJoin });
+    const onClientLeave = vi.fn();
+    await startSession({ onClientJoin, onClientLeave });
     capture.emit({
       type: "client_join",
       sessionId: "s1",
@@ -650,6 +651,25 @@ describe("multi-party clients and input hardening", () => {
     void sendDtmf("s1", { digits: "1" });
     await vi.waitFor(() => expect(telephonySends(capture)).toHaveLength(1));
     expect(telephonySends(capture)[0]).toMatchObject({ clientId: "ph-1" });
+    capture.emit({ type: "session_end", sessionId: "s1" });
+    await vi.waitFor(() => expect(onClientLeave).toHaveBeenCalledTimes(1));
+    expect(onClientLeave.mock.calls[0][0].client.call.callId).toBe("changed");
+  });
+
+  it("client_join of a known non-first client refreshes the record seen at its leave", async () => {
+    const onClientLeave = vi.fn();
+    await startSession({ onClientLeave });
+    capture.emit({ type: "client_join", sessionId: "s1", client: PHONE2 });
+    await new Promise((r) => setTimeout(r, 20));
+    capture.emit({
+      type: "client_join",
+      sessionId: "s1",
+      client: { ...PHONE2, call: { ...CALL, callId: "c2" } },
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    capture.emit({ type: "client_leave", sessionId: "s1", clientId: "ph-2" });
+    await vi.waitFor(() => expect(onClientLeave).toHaveBeenCalledTimes(1));
+    expect(onClientLeave.mock.calls[0][0].client.call.callId).toBe("c2");
   });
 
   it("client_join before session_start is dropped", async () => {

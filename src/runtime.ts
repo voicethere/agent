@@ -2504,6 +2504,11 @@ async function handleParentMessage(
       }
       const alreadyKnown = known.has(joined.clientId);
       known.set(joined.clientId, joined);
+      if (
+        clientBySessionId.get(message.sessionId)?.clientId === joined.clientId
+      ) {
+        clientBySessionId.set(message.sessionId, joined);
+      }
       // A repeated join of a known client refreshes the registry only.
       if (alreadyKnown) break;
       // Session-level call context and the first client stay as session_start set them.

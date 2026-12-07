@@ -39,6 +39,8 @@ import type {
   TelephonyControlAction,
   DtmfMessage,
   ClientStateChangeMessage,
+  ClientJoinMessage,
+  ClientLeaveMessage,
   ClientCallState,
   SendDtmfResult,
   HoldClientResult,
@@ -666,6 +668,8 @@ function isParentMessage(value: unknown): value is ParentToChildMessage {
     msg.type === "telephony_control_ack" ||
     msg.type === "dtmf" ||
     msg.type === "client_state_change" ||
+    msg.type === "client_join" ||
+    msg.type === "client_leave" ||
     msg.type === "conversation_history_control_ack" ||
     msg.type === "user_identified" ||
     msg.type === "user_history_response" ||
@@ -942,6 +946,7 @@ const pendingRecordingAcks = new Map<string, PendingRecordingAck>();
 
 type PendingTelephonyAck = {
   sessionId: string;
+  clientId: string;
   resolve: (result: string) => void;
   timer: ReturnType<typeof setTimeout>;
 };
@@ -1476,6 +1481,31 @@ function clearPendingTelephonyAcksForSession(
     pending.resolve(result);
   }
 }
+
+function clearPendingTelephonyAcksForClient(
+  sessionId: string,
+  clientId: string,
+  result: string,
+): void {
+  for (const [requestId, pending] of pendingTelephonyAcks) {
+    if (pending.sessionId !== sessionId || pending.clientId !== clientId) {
+      continue;
+    }
+    clearTimeout(pending.timer);
+    pendingTelephonyAcks.delete(requestId);
+    pending.resolve(result);
+  }
+}
+
+const DTMF_DIGIT_RE = /^[0-9*#A-D]$/;
+const CLIENT_CALL_STATES: ReadonlySet<string> = new Set([
+  "ringing",
+  "answered",
+  "busy",
+  "no_answer",
+  "failed",
+  "ended",
+]);
 
 function clearPendingConversationHistoryAcksForSession(
   sessionId: string,
@@ -2457,8 +2487,75 @@ async function handleParentMessage(
         process.disconnect();
       }
       break;
+    case "client_join": {
+      if (endedSessionIds.has(message.sessionId)) break;
+      const joined = message.client;
+      if (!joined || typeof joined.clientId !== "string") break;
+      let known = clientsBySessionId.get(message.sessionId);
+      if (!known) {
+        known = new Map();
+        clientsBySessionId.set(message.sessionId, known);
+      }
+      known.set(joined.clientId, joined);
+      // Session-level call context and the first client stay as session_start set them.
+      // Only onClientJoin fires: an agent with only onSessionStart is not told of extra clients.
+      await handlers.onClientJoin?.({
+        sessionId: message.sessionId,
+        env: peerEnvBySessionId.get(message.sessionId) ?? {},
+        channel: channelBySessionId.get(message.sessionId) ?? "webrtc",
+        ...(callBySessionId.has(message.sessionId)
+          ? { call: callBySessionId.get(message.sessionId)! }
+          : {}),
+        client: joined,
+        recordingAvailable:
+          recordingAvailableBySessionId.get(message.sessionId) ?? false,
+        conversationHistoryAvailable:
+          conversationHistoryAvailableBySessionId.get(message.sessionId) ??
+          false,
+        mixAvailable: mixAvailableBySessionId.get(message.sessionId) ?? false,
+        voiceLanguageSwitchAvailable:
+          voiceLanguageSwitchAvailableBySessionId.get(message.sessionId) ??
+          false,
+        ...speakerGateOf(message.sessionId),
+        ttsPoseAvailable:
+          ttsPoseAvailableBySessionId.get(message.sessionId) ?? false,
+        speakControlAvailable:
+          speakControlAvailableBySessionId.get(message.sessionId) ?? false,
+        sessionTimeLimitAvailable:
+          sessionTimeLimitAvailableBySessionId.get(message.sessionId) ?? false,
+        ...(endUserBySessionId.has(message.sessionId)
+          ? { user: endUserBySessionId.get(message.sessionId)! }
+          : {}),
+      });
+      break;
+    }
+    case "client_leave": {
+      if (endedSessionIds.has(message.sessionId)) break;
+      const known = clientsBySessionId.get(message.sessionId);
+      const left = known?.get(message.clientId);
+      known?.delete(message.clientId);
+      clearPendingTelephonyAcksForClient(
+        message.sessionId,
+        message.clientId,
+        "client_left",
+      );
+      await handlers.onClientLeave?.({
+        sessionId: message.sessionId,
+        ...(left ? { client: left } : {}),
+      });
+      break;
+    }
     case "dtmf":
       if (endedSessionIds.has(message.sessionId)) break;
+      if (
+        typeof message.digit !== "string" ||
+        !DTMF_DIGIT_RE.test(message.digit)
+      ) {
+        agentLog("debug", "dropped dtmf event with an invalid digit", {
+          sessionId: message.sessionId,
+        });
+        break;
+      }
       await handlers.onDtmf?.({
         sessionId: message.sessionId,
         clientId: message.clientId,
@@ -2467,6 +2564,12 @@ async function handleParentMessage(
       break;
     case "client_state_change":
       if (endedSessionIds.has(message.sessionId)) break;
+      if (!CLIENT_CALL_STATES.has(message.state)) {
+        agentLog("debug", "dropped client_state_change with an invalid state", {
+          sessionId: message.sessionId,
+        });
+        break;
+      }
       await handlers.onClientStateChange?.({
         sessionId: message.sessionId,
         clientId: message.clientId,
@@ -2601,6 +2704,7 @@ export function defineAgent(handlers: AgentHandlers): void {
       clearPendingSpeakerRequestsForSession(message.sessionId, "session_ended");
       clearPendingSpeakForSession(message.sessionId, "session_ended");
       clearPendingRecordingAcksForSession(message.sessionId, "session_ended");
+      clearPendingTelephonyAcksForSession(message.sessionId, "session_ended");
       clearPendingConversationHistoryAcksForSession(
         message.sessionId,
         "session_ended",
@@ -4552,11 +4656,21 @@ function sendTelephonyControl(
     }, timeoutMs);
     pendingTelephonyAcks.set(requestId, {
       sessionId: fields.sessionId,
+      clientId: fields.clientId,
       resolve,
       timer,
     });
     sendParentMessage({ type: "telephony_control", ...fields, requestId });
   });
+}
+
+function isIntInRange(value: unknown, min: number, max: number): boolean {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= min &&
+    value <= max
+  );
 }
 
 const SEND_DTMF_RESULTS: ReadonlySet<string> = new Set([
@@ -4566,6 +4680,7 @@ const SEND_DTMF_RESULTS: ReadonlySet<string> = new Set([
   "not_phone",
   "unsupported",
   "session_ended",
+  "client_left",
   "timeout",
 ]);
 
@@ -4575,6 +4690,7 @@ const HOLD_CLIENT_RESULTS: ReadonlySet<string> = new Set([
   "invalid_client",
   "unsupported",
   "session_ended",
+  "client_left",
   "timeout",
 ]);
 
@@ -4604,6 +4720,13 @@ export async function sendDtmf(
     !DTMF_DIGITS_RE.test(digits)
   ) {
     return "invalid_digits";
+  }
+  if (
+    (options.durationMs !== undefined &&
+      !isIntInRange(options.durationMs, 40, 1000)) ||
+    (options.gapMs !== undefined && !isIntInRange(options.gapMs, 0, 1000))
+  ) {
+    return "invalid_options";
   }
   const target = resolvePhoneClient(sessionId, options.clientId);
   if (!target.ok) return target.result;

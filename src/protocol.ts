@@ -31,6 +31,8 @@ export type ParentToChildMessage =
   | TelephonyControlAckMessage
   | DtmfMessage
   | ClientStateChangeMessage
+  | ClientJoinMessage
+  | ClientLeaveMessage
   | ConversationHistoryControlAckMessage
   | UserIdentifiedMessage
   | UserHistoryResponseMessage
@@ -486,8 +488,10 @@ export type SendDtmfResult =
   | "invalid_digits"
   | "invalid_client"
   | "not_phone"
+  | "invalid_options"
   | "unsupported"
   | "session_ended"
+  | "client_left"
   | "timeout";
 
 /** Result of {@link holdClient} and {@link resumeClient}. */
@@ -497,7 +501,26 @@ export type HoldClientResult =
   | "invalid_client"
   | "unsupported"
   | "session_ended"
+  | "client_left"
   | "timeout";
+
+/**
+ * Another participant joined a live session. `session_start` is sent once per
+ * session with the first client; every later participant arrives as `client_join`.
+ */
+export interface ClientJoinMessage {
+  type: "client_join";
+  sessionId: string;
+  client: ClientInfo;
+}
+
+/** A participant left a session that continues (`session_end` ends the session). */
+export interface ClientLeaveMessage {
+  type: "client_leave";
+  sessionId: string;
+  clientId: string;
+  reason?: string;
+}
 
 /** A DTMF digit the runner received from a phone participant. */
 export interface DtmfMessage {

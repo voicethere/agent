@@ -38,6 +38,8 @@ export {
   type TelephonyControlAckMessage,
   type TelephonyControlAction,
   type DtmfMessage,
+  type ClientJoinMessage,
+  type ClientLeaveMessage,
   type ClientStateChangeMessage,
   type ClientCallState,
   type SendDtmfResult,

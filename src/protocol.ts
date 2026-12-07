@@ -213,6 +213,12 @@ export interface SpeechEventMessage {
   sessionId: string;
   /** Native pipeline event payload (`type`, optional `text` / `error`). */
   event: SpeechEvent;
+  /**
+   * The session participant whose audio produced the event (same id as `clientId`
+   * on `client_join`). Absent on older runners and for events no single
+   * participant caused.
+   */
+  clientId?: string;
 }
 
 /**

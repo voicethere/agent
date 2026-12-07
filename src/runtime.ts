@@ -157,6 +157,8 @@ export interface SessionContext {
 
 export interface SpeechContext {
   sessionId: string;
+  /** Participant who spoke, when the runner sends it. Absent on older runners. */
+  clientId?: string;
   text: string;
   /**
    * `true` for a final the runner replayed through the new STT after a language
@@ -204,6 +206,8 @@ export interface UserUtteranceSplitContext {
 /** Spoken-language identification result (`speech.type` is `user_language`). */
 export interface UserLanguageContext {
   sessionId: string;
+  /** Participant whose speech was identified, when the runner sends it. */
+  clientId?: string;
   /** ISO 639-1 code from the parent voice pipeline (`en`, `de`, …). */
   language: string;
 }
@@ -220,6 +224,8 @@ export type AgentInterruptedContext = Omit<AgentInterruptedMessage, "type">;
 
 export interface SpeechEventContext {
   sessionId: string;
+  /** Participant whose audio produced the event, when the runner sends it. */
+  clientId?: string;
 }
 
 export interface DataChannelContext {
@@ -2335,9 +2341,13 @@ async function handleParentMessage(
       });
       break;
     }
-    case "speech_event":
+    case "speech_event": {
+      const speechClientId =
+        typeof message.clientId === "string" && message.clientId
+          ? { clientId: message.clientId }
+          : {};
       await handlers.onSpeechEvent?.(
-        { sessionId: message.sessionId },
+        { sessionId: message.sessionId, ...speechClientId },
         message.event,
       );
       if (
@@ -2351,6 +2361,7 @@ async function handleParentMessage(
           typeof rawUtteranceId === "string" ? rawUtteranceId.trim() : "";
         await handlers.onUserSpeechFinal?.({
           sessionId: message.sessionId,
+          ...speechClientId,
           text: message.event.text.trim(),
           ...((message.event as { replay?: unknown }).replay === true
             ? { replay: true }
@@ -2406,6 +2417,7 @@ async function handleParentMessage(
           lastVoiceLanguageBySessionId.set(message.sessionId, language);
           await handlers.onUserLanguage?.({
             sessionId: message.sessionId,
+            ...speechClientId,
             language,
           });
         }
@@ -2421,6 +2433,7 @@ async function handleParentMessage(
         }
       }
       break;
+    }
     case "agent_interrupted": {
       const { type: _type, ...interrupted } = message;
       await handlers.onAgentInterrupted?.(interrupted);

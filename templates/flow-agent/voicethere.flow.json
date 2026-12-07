@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "start": "greet",
   "models": {
     "default": {
@@ -106,5 +106,6 @@
       "type": "end",
       "reason": "done"
     }
-  ]
+  ],
+  "channels": ["voice", "chat"]
 }

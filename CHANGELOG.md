@@ -6,6 +6,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+## [0.46.2] - 2026-12-08
+
+### Fixed
+
+- The shipped flow templates (`flow-agent`, `airline-support`) are at the current flow schema (version 2, with `channels`). A new flow project used to open in the editor with the "migrated" banner and an unsaved-changes prompt, because its `voicethere.flow.json` was still version 1. A test now fails when a template flow document is left on an older version.
+
 ## [0.46.1] - 2026-12-08
 
 ### Fixed

@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import {
   cpSync,
+  utimesSync,
   mkdirSync,
   mkdtempSync,
   rmSync,
@@ -34,7 +35,10 @@ let client: Client;
 let logs: string[];
 const roots: string[] = [];
 
-async function connect(dir: string): Promise<void> {
+async function connectClient(
+  dir: string,
+  extra: Partial<McpContext> = {},
+): Promise<Client> {
   const workspace = createWorkspace(dir);
   const ctx: McpContext = {
     root: workspace.root,
@@ -43,18 +47,28 @@ async function connect(dir: string): Promise<void> {
     log: (m) => {
       logs.push(m);
     },
+    ...extra,
   };
   const server = createVoiceThereMcpServer(ctx);
   const [a, b] = InMemoryTransport.createLinkedPair();
-  client = new Client({ name: "test", version: "0.0.0" });
-  await Promise.all([server.connect(a), client.connect(b)]);
+  const c = new Client({ name: "test", version: "0.0.0" });
+  await Promise.all([server.connect(a), c.connect(b)]);
+  return c;
+}
+
+async function connect(
+  dir: string,
+  extra: Partial<McpContext> = {},
+): Promise<void> {
+  client = await connectClient(dir, extra);
 }
 
 async function call(
   name: string,
   args: Record<string, unknown> = {},
+  who: Client = client,
 ): Promise<{ isError: boolean; out: any }> {
-  const res = (await client.callTool({ name, arguments: args })) as {
+  const res = (await who.callTool({ name, arguments: args })) as {
     isError?: boolean;
     structuredContent?: unknown;
     content: Array<{ type: string; text: string }>;
@@ -222,6 +236,153 @@ describe("agent host chat", () => {
   it("leaves no agent process behind", async () => {
     await stopAllAgentHosts();
     expect(leftoverPids()).toBe("");
+  });
+});
+
+describe("agent host hardening", () => {
+  it("records a chat reply once and does not speak it again", async () => {
+    useFixture("record-chat");
+    await connect(root);
+    await call("chat_start");
+    const sent = await call("chat_send", { text: "hi", waitMs: 20_000 });
+    const replies = sent.out.events.filter((e: any) => e.text === "r:hi");
+    expect(replies).toHaveLength(1);
+    expect(replies[0].payload.recorded).toBe(true);
+    expect(sent.out.events.some((e: any) => e.type === "agent_text")).toBe(
+      false,
+    );
+  });
+
+  it("rebuilds when an imported file outside the revision changes", async () => {
+    mkdirSync(join(root, "node_modules", "local-dep"), { recursive: true });
+    writeFileSync(
+      join(root, "node_modules", "local-dep", "package.json"),
+      '{"name":"local-dep","main":"index.js"}',
+    );
+    const dep = join(root, "node_modules", "local-dep", "index.js");
+    writeFileSync(dep, 'module.exports = "a";\n');
+    writeFileSync(
+      join(root, "agent.ts"),
+      `import dep from "local-dep";
+import { defineAgent, parseChatText, sendToClient } from "@voicethere/agent";
+defineAgent({
+  onDataChannelMessage(ctx) {
+    const t = parseChatText(ctx.message);
+    if (t) sendToClient(ctx.sessionId, { type: "chat_reply", text: dep + ":" + t });
+  },
+});
+`,
+    );
+    linkAgentPackage(root);
+    // Age every input so the first build is cacheable.
+    const old = new Date(Date.now() - 60_000);
+    for (const f of [dep, join(root, "agent.ts")]) utimesSync(f, old, old);
+    await connect(root);
+    await call("chat_start");
+    const first = await call("chat_send", { text: "x", waitMs: 20_000 });
+    expect(first.out.events.map((e: any) => e.text)).toContain("a:x");
+    await call("chat_stop");
+    writeFileSync(dep, 'module.exports = "b";\n');
+    const later = new Date(old.getTime() + 2000);
+    utimesSync(dep, later, later);
+    await call("chat_start");
+    const second = await call("chat_send", { text: "x", waitMs: 20_000 });
+    expect(second.out.events.map((e: any) => e.text)).toContain("b:x");
+  });
+
+  it("caps event text at 4 KiB and drops a client message over 64 KiB", async () => {
+    useFixture("echo-chat");
+    await connect(root);
+    await call("chat_start");
+    const big = await call("chat_send", { text: "big", waitMs: 20_000 });
+    const bigEvent = big.out.events.find(
+      (e: any) => e.type === "client_message",
+    );
+    expect(bigEvent.text.length).toBe(4096);
+    const huge = await call("chat_send", { text: "huge", waitMs: 20_000 });
+    const texts = huge.out.events.map((e: any) => e.text ?? "");
+    expect(texts).toContain("after-huge");
+    expect(texts.some((t: string) => t.startsWith("yyyy"))).toBe(false);
+    expect(texts.some((t: string) => t.includes("dropped"))).toBe(true);
+  });
+
+  it("answers a play request with play_ack unsupported", () => {
+    const sent: unknown[] = [];
+    (CHILD_HANDLERS.play as any)(
+      { type: "play", requestId: "r1", url: "u" },
+      { reply: (m: unknown) => sent.push(m) },
+    );
+    expect(sent).toEqual([
+      { type: "play_ack", requestId: "r1", ok: false, reason: "unsupported" },
+    ]);
+  });
+
+  it("returns START_TIMEOUT and registers start_timeout when the ack is late", async () => {
+    useFixture("echo-chat");
+    await connect(root, { startAckTimeoutMs: 1 });
+    const r = await call("chat_start");
+    expect(r.isError).toBe(true);
+    expect(r.out.code).toBe("START_TIMEOUT");
+    const events = await call("chat_events");
+    expect(events.out.events.at(-1)).toMatchObject({
+      type: "end",
+      reason: "start_timeout",
+    });
+    expect(events.out.live).toBe(false);
+  });
+
+  it("returns BUILD_TIMEOUT when the build is too slow", async () => {
+    useFixture("echo-chat");
+    await connect(root, { buildTimeoutMs: 1 });
+    const r = await call("chat_start");
+    expect(r.isError).toBe(true);
+    expect(r.out.code).toBe("BUILD_TIMEOUT");
+    expect(liveAgentHostCount()).toBe(0);
+  });
+
+  it("does not let another session read, send to or stop the chat", async () => {
+    useFixture("echo-chat");
+    await connect(root, { pairingId: "pair-a" });
+    const other = await connectClient(root, { pairingId: "pair-b" });
+    await call("chat_start");
+    for (const [name, args] of [
+      ["chat_events", {}],
+      ["chat_send", { text: "hi" }],
+      ["chat_stop", {}],
+    ] as const) {
+      const r = await call(name, { ...args }, other);
+      expect(r.isError).toBe(true);
+      expect(r.out.code).toBe("SESSION_NOT_OWNED");
+    }
+    expect(liveAgentHostCount()).toBe(1);
+    const sent = await call("chat_send", { text: "hi", waitMs: 20_000 });
+    expect(sent.out.events.map((e: any) => e.text)).toContain("echo:hi");
+    await other.close();
+  });
+
+  it("stops an idle chat with reason idle", async () => {
+    useFixture("echo-chat");
+    await connect(root, { chatIdleTimeoutMs: 300 });
+    await call("chat_start");
+    // Counted loop, no clock reads: the idle timer fires inside it.
+    for (let i = 0; i < 400 && liveAgentHostCount() > 0; i++) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    expect(liveAgentHostCount()).toBe(0);
+    const events = await call("chat_events");
+    expect(events.out.events.at(-1)).toMatchObject({
+      type: "end",
+      reason: "idle",
+    });
+    expect(events.out.live).toBe(false);
+  });
+
+  it("waits for a reply that comes after the quiet window", async () => {
+    useFixture("echo-chat");
+    await connect(root);
+    await call("chat_start");
+    const sent = await call("chat_send", { text: "slow", waitMs: 20_000 });
+    expect(sent.out.events.map((e: any) => e.text)).toContain("late");
   });
 });
 

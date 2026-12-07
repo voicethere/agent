@@ -11,6 +11,7 @@ import {
   createTerminal,
   printBanner,
 } from "./http/terminal.js";
+import { stopAllAgentHosts } from "./host/agent-host.js";
 import { createVoiceThereMcpServer } from "./server.js";
 import { detect } from "./tools/project.js";
 import { createWorkspace } from "./workspace.js";
@@ -144,6 +145,13 @@ export async function runMcpCommand(
   if (opts.http) return runHttp(opts, ctx, io);
   const server = createVoiceThereMcpServer(ctx);
   await server.connect(new StdioServerTransport());
+  // Nothing is left running when the stdio server ends.
+  const stop = (): void => {
+    void stopAllAgentHosts("shutdown").finally(() => process.exit(0));
+  };
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
+  process.stdin.once("end", stop);
   return 0;
 }
 

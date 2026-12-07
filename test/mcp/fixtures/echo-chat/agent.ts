@@ -15,6 +15,27 @@ defineAgent({
   onDataChannelMessage(ctx) {
     const text = parseChatText(ctx.message);
     if (!text) return;
+    if (text === "big") {
+      sendToClient(ctx.sessionId, {
+        type: "chat_reply",
+        text: "x".repeat(10_000),
+      });
+      return;
+    }
+    if (text === "huge") {
+      sendToClient(ctx.sessionId, {
+        type: "chat_reply",
+        text: "y".repeat(70_000),
+      });
+      sendToClient(ctx.sessionId, { type: "chat_reply", text: "after-huge" });
+      return;
+    }
+    if (text === "slow") {
+      setTimeout(() => {
+        sendToClient(ctx.sessionId, { type: "chat_reply", text: "late" });
+      }, 2000);
+      return;
+    }
     sendToClient(ctx.sessionId, { type: "chat_reply", text: `echo:${text}` });
   },
 });

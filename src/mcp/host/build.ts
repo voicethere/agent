@@ -1,8 +1,9 @@
 import { join } from "node:path";
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { buildAgentBundle } from "../../build-bundle.js";
 import type { McpContext } from "../context.js";
 import { McpToolError } from "../errors.js";
+import { statInputs, type ToolNamesInput } from "../load-tool-names.js";
 
 /** Bound of one project build (esbuild). One timer, one phase. */
 export const BUILD_TIMEOUT_MS = 60_000;
@@ -26,9 +27,23 @@ interface Cached {
   revision: number;
   entryPath: string;
   bundlePath: string;
+  inputs: ToolNamesInput[];
 }
 
 const cache = new Map<string, Cached>();
+
+/** True when every input of the bundle still has the stat seen at build time. */
+function inputsUnchanged(inputs: ToolNamesInput[]): boolean {
+  for (const i of inputs) {
+    try {
+      const st = statSync(i.abs);
+      if (st.mtimeMs !== i.mtimeMs || st.size !== i.size) return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
 
 function issuesOf(err: unknown): BuildIssue[] {
   const errors = (err as { errors?: unknown }).errors;
@@ -60,7 +75,8 @@ export async function buildProject(
     hit &&
     hit.revision === revision &&
     hit.entryPath === entryPath &&
-    existsSync(hit.bundlePath)
+    existsSync(hit.bundlePath) &&
+    inputsUnchanged(hit.inputs)
   ) {
     return { bundlePath: hit.bundlePath, cached: true };
   }
@@ -69,19 +85,23 @@ export async function buildProject(
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(
-      () => reject(new McpToolError("BUILD_FAILED", "The build timed out.")),
-      BUILD_TIMEOUT_MS,
+      () =>
+        reject(new McpToolError("BUILD_TIMEOUT", "The agent build timed out.")),
+      ctx.buildTimeoutMs ?? BUILD_TIMEOUT_MS,
     );
   });
+  let metaKeys: string[] = [];
   try {
-    await Promise.race([
+    const done = await Promise.race([
       buildAgentBundle({
         entry: entryPath,
         outfile: BUNDLE_REL,
         cwd: ctx.root,
+        metafile: true,
       }),
       timeout,
     ]);
+    metaKeys = Object.keys(done.metafile?.inputs ?? {});
   } catch (err) {
     ctx.log(`[mcp] build failed waitedMs=${Date.now() - start}`);
     if (err instanceof McpToolError) throw err;
@@ -96,6 +116,12 @@ export async function buildProject(
     clearTimeout(timer);
   }
   ctx.log(`[mcp] build ok waitedMs=${Date.now() - start}`);
-  cache.set(ctx.root, { revision, entryPath, bundlePath });
+  // An input changed after the build started may not be what was bundled: do not cache.
+  const inputs = statInputs(ctx.root, metaKeys, "");
+  if (inputs !== null && !inputs.some((i) => i.mtimeMs >= start - 1000)) {
+    cache.set(ctx.root, { revision, entryPath, bundlePath, inputs });
+  } else {
+    cache.delete(ctx.root);
+  }
   return { bundlePath, cached: false };
 }

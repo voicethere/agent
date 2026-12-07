@@ -11,4 +11,10 @@ export interface McpContext {
   secretNames?(): string[];
   /** Bound of one custom tool-name load. Tests only; the default is TOOL_NAMES_LOAD_TIMEOUT_MS. */
   toolNamesTimeoutMs?: number;
+  /** Bound of one project build. Tests only; the default is BUILD_TIMEOUT_MS. */
+  buildTimeoutMs?: number;
+  /** Bound of the agent start ack. Tests only; the default is START_ACK_TIMEOUT_MS. */
+  startAckTimeoutMs?: number;
+  /** Idle bound of a chat. Tests only; the default is CHAT_IDLE_TIMEOUT_MS. */
+  chatIdleTimeoutMs?: number;
 }

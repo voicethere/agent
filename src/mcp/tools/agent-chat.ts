@@ -41,6 +41,8 @@ export function registerAgentChatTools(
   const host: AgentHost = agentHostFor(ctx, store);
   // Closing this MCP session (client gone, pairing revoked, server shutdown) stops its agent.
   const owner = {};
+  // The MCP session identity: the pairing for HTTP, one fixed id for stdio.
+  const callerId = ctx.pairingId ?? "stdio";
   const prevClose = server.server.onclose;
   server.server.onclose = () => {
     prevClose?.();
@@ -85,7 +87,7 @@ export function registerAgentChatTools(
         entryPath: z.string(),
       },
     },
-    run(async () => ({ ...(await host.start("chat", owner)) })),
+    run(async () => ({ ...(await host.start("chat", callerId, owner)) })),
   );
 
   server.registerTool(
@@ -105,6 +107,7 @@ export function registerAgentChatTools(
       },
     },
     run(async (a: { text: string; waitMs?: number }) => {
+      host.assertOwner(callerId);
       const after = host.sendChat(a.text);
       const r = await host.waitForEvents(
         after,
@@ -130,11 +133,14 @@ export function registerAgentChatTools(
         live: z.boolean(),
       },
     },
-    run(async (a: { afterSeq?: number; limit?: number }) => ({
-      events: host.events(a.afterSeq ?? 0, a.limit),
-      lastSeq: host.lastSeq(),
-      live: host.live,
-    })),
+    run(async (a: { afterSeq?: number; limit?: number }) => {
+      host.assertOwner(callerId);
+      return {
+        events: host.events(a.afterSeq ?? 0, a.limit),
+        lastSeq: host.lastSeq(),
+        live: host.live,
+      };
+    }),
   );
 
   server.registerTool(
@@ -146,6 +152,7 @@ export function registerAgentChatTools(
       outputSchema: { stopped: z.boolean() },
     },
     run(async () => {
+      host.assertOwner(callerId);
       const was = host.live;
       await host.stop("user_stop");
       return { stopped: was };

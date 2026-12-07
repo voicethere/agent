@@ -35,6 +35,8 @@ export const TERM_AFTER_MS = 2_000;
 /** After SIGTERM: wait this long, then SIGKILL. */
 export const KILL_AFTER_TERM_MS = 2_000;
 export const EVENT_RING = 500;
+/** A chat with no `chat_send` or `chat_events` for this long is stopped (`idle`). */
+export const CHAT_IDLE_TIMEOUT_MS = 15 * 60_000;
 
 export interface HostEvent extends HostEventInput {
   seq: number;
@@ -57,6 +59,7 @@ export interface AgentHost {
   readonly sessionId: string | null;
   start(
     kind: "chat" | "voice",
+    ownerId: string,
     owner: object,
   ): Promise<{ sessionId: string; ready: boolean; entryPath: string }>;
   sendChat(text: string): number;
@@ -69,6 +72,8 @@ export interface AgentHost {
     waitMs: number,
   ): Promise<{ events: HostEvent[]; waitedMs: number }>;
   stop(reason: string): Promise<void>;
+  /** Only the MCP session that started the chat may use it. */
+  assertOwner(callerId: string): void;
   stopIfOwner(owner: object, reason: string): Promise<void>;
   /** Synchronous hard kill, for process exit. */
   killNow(): void;
@@ -92,6 +97,9 @@ export function createAgentHost(
   let sessionId: string | null = null;
   let kind: "chat" | "voice" = "chat";
   let owner: object | null = null;
+  let ownerId: string | null = null;
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  let startTimedOut = false;
   let endReason: string | null = null;
   let ready = false;
   let ended = true;
@@ -133,6 +141,16 @@ export function createAgentHost(
     timers = [];
   };
 
+  const touch = (): void => {
+    clearTimeout(idleTimer);
+    if (ended) return;
+    idleTimer = setTimeout(() => {
+      // Registered synchronously by stop(), before session_end.
+      ctx.log("[mcp] chat idle: stopping");
+      void stop("idle");
+    }, ctx.chatIdleTimeoutMs ?? CHAT_IDLE_TIMEOUT_MS);
+  };
+
   const reply = (m: ParentToChildMessage): void => {
     child?.send(m);
   };
@@ -146,6 +164,7 @@ export function createAgentHost(
   const markReady = (): void => {
     if (ready) return;
     ready = true;
+    touch();
     flushPending();
     for (const f of onReady.splice(0)) f();
   };
@@ -173,6 +192,7 @@ export function createAgentHost(
 
   const onChildExit = (): void => {
     clearTimers();
+    clearTimeout(idleTimer);
     // Registered on exit: a stop decided the reason before; otherwise the agent crashed.
     emit({ type: "end", reason: endReason ?? "agent_crash" });
     endReason ??= "agent_crash";
@@ -207,7 +227,7 @@ export function createAgentHost(
     get sessionId() {
       return ended ? null : sessionId;
     },
-    async start(k, who) {
+    async start(k, who, token) {
       if (!ended) {
         throw new McpToolError(
           "SESSION_ACTIVE",
@@ -223,7 +243,9 @@ export function createAgentHost(
       // Claim the slot before the first await: two starts cannot both build.
       ended = false;
       aborted = false;
-      owner = who;
+      startTimedOut = false;
+      owner = token;
+      ownerId = who;
       try {
         const { bundlePath } = await buildProject(ctx, entryPath);
         if (aborted) {
@@ -243,7 +265,6 @@ export function createAgentHost(
         const startedAt = Date.now();
         sessionId = id;
         kind = k;
-        owner = who;
         endReason = null;
         ready = false;
         pending = [];
@@ -263,6 +284,9 @@ export function createAgentHost(
           type: "session_start",
           sessionId: id,
           env: { SESSION_ID: id, ROOM_ID: id, PEER_ID: "local" },
+          // A chat reply is recorded by the agent, not spoken again.
+          chatReplyRecordAvailable: k === "chat",
+          speakControlAvailable: true,
         });
         emit({ type: "start", reason: k });
         // Names only: tell the user which declared secrets are not set.
@@ -286,10 +310,18 @@ export function createAgentHost(
               type: "agent_error",
               text: "The agent did not signal ready in time.",
             });
+            startTimedOut = true;
+            // The end reason is registered synchronously inside stop().
             void stop("start_timeout");
-          }, START_ACK_TIMEOUT_MS),
+          }, ctx.startAckTimeoutMs ?? START_ACK_TIMEOUT_MS),
         );
         await new Promise<void>((resolve) => onReady.push(resolve));
+        if (startTimedOut) {
+          throw new McpToolError(
+            "START_TIMEOUT",
+            "The agent did not start in time.",
+          );
+        }
         ctx.log(
           `[mcp] agent ready=${ready} waitedMs=${Date.now() - startedAt}`,
         );
@@ -309,11 +341,13 @@ export function createAgentHost(
         sessionId,
         payload: JSON.stringify({ type: "chat", text }),
       };
+      touch();
       if (ready) reply(msg);
       else pending.push(msg);
       return after;
     },
     events(afterSeq, limit = EVENT_RING) {
+      touch();
       return ring.filter((e) => e.seq > afterSeq).slice(0, limit);
     },
     lastSeq: () => seq,
@@ -339,11 +373,20 @@ export function createAgentHost(
         // A session that ends settles the wait: no more events will come.
         if (ended) return finish();
         onEnded.push(finish);
-        bump();
+        // The quiet window starts at the first event after the send, not at the send.
+        if (ring.some((e) => e.seq > afterSeq)) bump();
         cap = setTimeout(finish, waitMs);
       });
     },
     stop,
+    assertOwner(callerId) {
+      if (ownerId !== null && ownerId !== callerId) {
+        throw new McpToolError(
+          "SESSION_NOT_OWNED",
+          "This chat belongs to another MCP session.",
+        );
+      }
+    },
     async stopIfOwner(who, reason) {
       if (owner !== who) return;
       // Closed while still building: the start sees this and spawns nothing.

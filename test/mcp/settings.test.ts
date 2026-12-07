@@ -159,4 +159,20 @@ describe("settings tools", () => {
     });
     expect(code(b)).toBe("INVALID");
   });
+
+  it("rejects a reserved env key and an empty value, leaving the file unchanged", async () => {
+    const file = join(root, "voicethere.project.json");
+    writeFileSync(file, '{"version":1}\n');
+    const rev = (
+      (await call("settings_get", {})).structuredContent as { revision: number }
+    ).revision;
+    for (const env of [{ AGENT_BUNDLE_PATH: "x" }, { AGENT_X: "" }]) {
+      const res = await call("settings_update", {
+        expectedRevision: rev,
+        settings: { version: 1, env },
+      });
+      expect(code(res)).toBe("INVALID");
+    }
+    expect(readFileSync(file, "utf8")).toBe('{"version":1}\n');
+  });
 });

@@ -1,5 +1,7 @@
 import {
   cpSync,
+  existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -13,7 +15,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { McpContext } from "../../src/mcp/context.js";
 import { createVoiceThereMcpServer } from "../../src/mcp/server.js";
-import { redactSecrets } from "../../src/mcp/settings/redact.js";
+import { redactDeep, redactSecrets } from "../../src/mcp/settings/redact.js";
 import { createSecretsStore } from "../../src/mcp/settings/secrets-store.js";
 import { createWorkspace } from "../../src/mcp/workspace.js";
 
@@ -135,7 +137,7 @@ describe("secrets tools", () => {
     expect(createSecretsStore(root).get("SOME_KEY")).toBeUndefined();
   });
 
-  it("feeds AGENT_* names to the flow validator and lists flow secrets as required", async () => {
+  it("lists flow secrets (declared, model key, MCP auth) as required", async () => {
     await client.close();
     cpSync(TEMPLATE, root, { recursive: true });
     const flowPath = join(root, "voicethere.flow.json");
@@ -143,22 +145,106 @@ describe("secrets tools", () => {
       string,
       unknown
     >;
-    flow.secrets = [{ name: "AGENT_FLOW_KEY" }];
+    flow.secrets = ["AGENT_FLOW_KEY"];
+    flow.tools = {
+      toolSources: [
+        {
+          kind: "mcp",
+          name: "docs",
+          url: "https://example.com/mcp",
+          auth: { type: "bearer", secret: "AGENT_MCP_TOKEN" },
+        },
+      ],
+    };
     writeFileSync(flowPath, JSON.stringify(flow));
     await connect();
-    const list = (await call("secrets_list", {})).structuredContent as {
+    type L = {
+      secrets: Array<{ name: string; set: boolean }>;
       required: string[];
     };
-    // Only asserts when the template flow declares secrets in this shape.
-    expect(Array.isArray(list.required)).toBe(true);
+    const before = (await call("secrets_list", {})).structuredContent as L;
+    // The template's model also names AGENT_OPENROUTER_API_KEY.
+    expect(before.required).toEqual([
+      "AGENT_FLOW_KEY",
+      "AGENT_MCP_TOKEN",
+      "AGENT_OPENROUTER_API_KEY",
+    ]);
+    expect(before.secrets).toContainEqual({
+      name: "AGENT_FLOW_KEY",
+      set: false,
+    });
     await call("secrets_set", { name: "AGENT_FLOW_KEY", value: CANARY });
-    const after = (await call("secrets_list", {})).structuredContent as {
-      secrets: Array<{ name: string; set: boolean }>;
-    };
-    expect(after.secrets.find((s) => s.name === "AGENT_FLOW_KEY")?.set).toBe(
-      true,
-    );
+    const after = (await call("secrets_list", {})).structuredContent as L;
+    expect(after.secrets).toContainEqual({ name: "AGENT_FLOW_KEY", set: true });
     expect(seen.join("\n")).not.toContain(CANARY);
+  });
+
+  it("redacts a value with a quote, backslash or tab", async () => {
+    const value = 'pa"ss\\wo\trd1';
+    await call("secrets_set", { name: "SOME_KEY", value });
+    const rev = (
+      (await call("settings_get", {})).structuredContent as { revision: number }
+    ).revision;
+    await call("settings_update", {
+      expectedRevision: rev,
+      settings: { version: 1, env: { AGENT_NOTE: value } },
+    });
+    const got = await call("settings_get", {});
+    const text = JSON.stringify(got);
+    expect(text).not.toContain(value);
+    expect(text).not.toContain(JSON.stringify(value).slice(1, -1));
+    expect(text).toContain("[redacted:SOME_KEY]");
+    expect(JSON.stringify(got.structuredContent)).toContain(
+      "[redacted:SOME_KEY]",
+    );
+  });
+
+  it("server-level redaction covers flow and project tools", async () => {
+    await client.close();
+    cpSync(TEMPLATE, root, { recursive: true });
+    mkdirSync(join(root, "src"), { recursive: true });
+    writeFileSync(
+      join(root, "src", "leak.ts"),
+      `export const k = "${CANARY}";\n`,
+    );
+    writeFileSync(
+      join(root, "voicethere.flow.mocks.json"),
+      JSON.stringify({ note: CANARY }),
+    );
+    await connect();
+    await call("secrets_set", { name: "AGENT_X", value: CANARY });
+    const load = await call("flow_load", {});
+    const read = await call("project_read_file", { path: "src/leak.ts" });
+    await call("flow_validate", {});
+    await call("project_info", {});
+    await call("project_list_files", {});
+    expect(JSON.stringify(load)).toContain("[redacted:AGENT_X]");
+    expect(JSON.stringify(read)).toContain("[redacted:AGENT_X]");
+    expect(seen.join("\n")).not.toContain(CANARY);
+  });
+
+  it("refuses to write back a redacted placeholder", async () => {
+    await call("secrets_set", { name: "AGENT_X", value: CANARY });
+    const rev = (
+      (await call("project_info", {})).structuredContent as { revision: number }
+    ).revision;
+    const res = await call("project_write_file", {
+      path: "notes.txt",
+      content: "key=[redacted:AGENT_X]",
+      expectedRevision: rev,
+    });
+    expect(res.isError).toBe(true);
+    expect(
+      JSON.parse((res.content as Array<{ text: string }>)[0]!.text).code,
+    ).toBe("INVALID");
+    expect(existsSync(join(root, "notes.txt"))).toBe(false);
+    // An unknown name is plain text and is allowed.
+    const fine = await call("project_write_file", {
+      path: "notes.txt",
+      content: "[redacted:OTHER_NAME]",
+      expectedRevision: rev,
+    });
+    expect(fine.isError).toBeFalsy();
   });
 });
 
@@ -170,5 +256,16 @@ describe("redactSecrets", () => {
   });
   it("leaves short values alone", () => {
     expect(redactSecrets("abc", new Map([["K", "abc"]]))).toBe("abc");
+  });
+});
+
+describe("redactDeep", () => {
+  it("leaves numbers alone", () => {
+    expect(
+      redactDeep(
+        { revision: 1234567, s: "x123456" },
+        new Map([["K", "123456"]]),
+      ),
+    ).toEqual({ revision: 1234567, s: "x[redacted:K]" });
   });
 });

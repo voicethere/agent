@@ -9,6 +9,10 @@ export const ENV_KEY_RE = /^AGENT_[A-Z0-9_]+$/;
 export const MAX_ENV_KEY_LENGTH = 128;
 export const MAX_ENV_VALUE_LENGTH = 8192;
 export const MAX_ENV_ENTRIES = 64;
+export const RESERVED_ENV_KEYS = [
+  "AGENT_BUNDLE_PATH",
+  "AGENT_CRASH_TTS_MESSAGE",
+];
 
 const secretName = z.string().regex(/^[A-Z][A-Z0-9_]{1,63}$/);
 const text = z.string().min(1).max(200);
@@ -55,8 +59,14 @@ export const projectSettingsSchema = z.strictObject({
     .optional(),
   env: z
     .record(
-      z.string().max(MAX_ENV_KEY_LENGTH).regex(ENV_KEY_RE),
-      z.string().max(MAX_ENV_VALUE_LENGTH),
+      z
+        .string()
+        .max(MAX_ENV_KEY_LENGTH)
+        .regex(ENV_KEY_RE)
+        .refine((k) => !RESERVED_ENV_KEYS.includes(k), {
+          message: "Reserved env key",
+        }),
+      z.string().trim().min(1).max(MAX_ENV_VALUE_LENGTH),
     )
     .refine((r) => Object.keys(r).length <= MAX_ENV_ENTRIES, {
       message: `At most ${MAX_ENV_ENTRIES} env entries`,

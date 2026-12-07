@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { validateFlow } from "../../flow/core/index.js";
+import { resolvePointer, validateFlow } from "../../flow/core/index.js";
 import type { McpContext } from "../context.js";
 import { McpToolError, toolError } from "../errors.js";
 import { locateFlowFiles } from "../flow-locate.js";
@@ -8,7 +8,6 @@ import {
   referencedSecrets,
   validateSettings,
 } from "../settings/project-settings.js";
-import { redactSecrets } from "../settings/redact.js";
 import { SECRET_NAME_RE } from "../settings/secrets-store.js";
 import type { SecretsStore } from "../settings/secrets-store.js";
 
@@ -16,33 +15,20 @@ export const SETTINGS_FILE = "voicethere.project.json";
 
 type ToolOut = Record<string, unknown>;
 
-/** Every tool result and error text passes through `redactSecrets` before it leaves the process. */
-function ok(store: SecretsStore, out: ToolOut) {
-  const text = redactSecrets(JSON.stringify(out), store.allValues());
+/** Redaction happens once for every tool, at server level (see createVoiceThereMcpServer). */
+function ok(out: ToolOut) {
   return {
-    structuredContent: JSON.parse(text) as ToolOut,
-    content: [{ type: "text" as const, text }],
+    structuredContent: out,
+    content: [{ type: "text" as const, text: JSON.stringify(out) }],
   };
 }
 
-function wrap<A>(
-  ctx: McpContext,
-  store: SecretsStore,
-  fn: (args: A) => ToolOut,
-) {
+function wrap<A>(ctx: McpContext, fn: (args: A) => ToolOut) {
   return (args: A) => {
     try {
-      return ok(store, fn(args));
+      return ok(fn(args));
     } catch (err) {
-      const res = toolError(err, ctx.log);
-      const values = store.allValues();
-      return {
-        ...res,
-        content: res.content.map((c) => ({
-          ...c,
-          text: redactSecrets(c.text, values),
-        })),
-      };
+      return toolError(err, ctx.log);
     }
   };
 }
@@ -69,7 +55,7 @@ function readSettings(ctx: McpContext): {
 
 /**
  * `AGENT_*` secrets the flow declares, found through the validator's
- * FLOW_SECRET_MISSING errors when it runs with no known project secrets.
+ * FLOW_SECRET_MISSING errors (resolved through their JSON pointer) when it runs with no known project secrets.
  */
 function flowSecretNames(ctx: McpContext): string[] {
   const files = ctx.workspace.exportAll().files;
@@ -87,9 +73,9 @@ function flowSecretNames(ctx: McpContext): string[] {
   if (result.ok) return [];
   const names = new Set<string>();
   for (const e of result.errors) {
-    if (e.code !== "FLOW_SECRET_MISSING") continue;
-    const m = /^Secret "([^"]+)"/.exec(e.message);
-    if (m?.[1]?.startsWith("AGENT_")) names.add(m[1]);
+    if (e.code !== "FLOW_SECRET_MISSING" || !e.path) continue;
+    const name = resolvePointer(doc, e.path);
+    if (typeof name === "string" && name.startsWith("AGENT_")) names.add(name);
   }
   return [...names];
 }
@@ -120,7 +106,7 @@ export function registerSettingsTools(
       },
       annotations: { readOnlyHint: true },
     },
-    wrap(ctx, store, () => {
+    wrap(ctx, () => {
       const { raw, readable } = readSettings(ctx);
       if (!readable) {
         return {
@@ -152,28 +138,24 @@ export function registerSettingsTools(
       },
       outputSchema: { revision: z.number(), issues: z.array(issueSchema) },
     },
-    wrap(
-      ctx,
-      store,
-      (args: { expectedRevision: number; settings: unknown }) => {
-        const v = validateSettings(args.settings);
-        if (!v.ok) {
-          throw new McpToolError(
-            "INVALID",
-            `Settings are invalid: ${v.issues
-              .map((i) => `${i.path ?? ""} ${i.message}`.trim())
-              .join("; ")
-              .slice(0, 1000)}`,
-          );
-        }
-        const revision = ws.write(
-          SETTINGS_FILE,
-          `${JSON.stringify(v.settings, null, 2)}\n`,
-          args.expectedRevision,
+    wrap(ctx, (args: { expectedRevision: number; settings: unknown }) => {
+      const v = validateSettings(args.settings);
+      if (!v.ok) {
+        throw new McpToolError(
+          "INVALID",
+          `Settings are invalid: ${v.issues
+            .map((i) => `${i.path ?? ""} ${i.message}`.trim())
+            .join("; ")
+            .slice(0, 1000)}`,
         );
-        return { revision, issues: [] };
-      },
-    ),
+      }
+      const revision = ws.write(
+        SETTINGS_FILE,
+        `${JSON.stringify(v.settings, null, 2)}\n`,
+        args.expectedRevision,
+      );
+      return { revision, issues: [] };
+    }),
   );
 
   server.registerTool(
@@ -189,7 +171,7 @@ export function registerSettingsTools(
       },
       annotations: { readOnlyHint: true },
     },
-    wrap(ctx, store, () => {
+    wrap(ctx, () => {
       const stored = new Set(store.list());
       const required = new Set<string>();
       const { raw } = readSettings(ctx);
@@ -216,7 +198,7 @@ export function registerSettingsTools(
       },
       outputSchema: { name: z.string(), set: z.literal(true) },
     },
-    wrap(ctx, store, (args: { name: string; value: string }) => {
+    wrap(ctx, (args: { name: string; value: string }) => {
       store.set(args.name, args.value);
       return { name: args.name, set: true };
     }),
@@ -230,7 +212,7 @@ export function registerSettingsTools(
       inputSchema: { name: z.string().regex(SECRET_NAME_RE) },
       outputSchema: { name: z.string(), set: z.literal(false) },
     },
-    wrap(ctx, store, (args: { name: string }) => {
+    wrap(ctx, (args: { name: string }) => {
       store.delete(args.name);
       return { name: args.name, set: false };
     }),

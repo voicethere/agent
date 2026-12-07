@@ -1,0 +1,164 @@
+name: Publish multi-arch image
+
+# Builds one service image per architecture on a native runner (amd64 on ubuntu-latest,
+# arm64 on ubuntu-24.04-arm) and merges the two digests into one manifest list.
+#
+# No QEMU: the images run `npm ci` and Node at build time, and Node under QEMU user-mode
+# emulation crashes at random ("qemu: uncaught target signal 4 (Illegal instruction)",
+# exit 132). That failed the docs-rag-mcp image in release/0.43.0 and release/0.45.0.
+# scripts/ci/check-no-qemu-image-builds.sh fails CI if a workflow sets up QEMU again.
+#
+# Pattern: Docker docs, "Multi-platform image with GitHub Actions" › "Distribute build
+# across multiple runners" (push by digest, then `docker buildx imagetools create`).
+#
+# push: false builds both architectures without pushing (pull request and dry run).
+# The caller grants `packages: write` when push is true.
+
+on:
+  workflow_call:
+    inputs:
+      context:
+        description: Docker build context, e.g. services/docs-rag-mcp
+        type: string
+        required: true
+      image:
+        description: Image name without tag, e.g. ghcr.io/voicethere/docs-rag-mcp
+        type: string
+        required: true
+      version:
+        description: Version tag; the image is also tagged latest. Ignored when push is false.
+        type: string
+        required: false
+        default: ""
+      push:
+        description: Push the per-arch digests and the manifest list
+        type: boolean
+        required: false
+        default: false
+  workflow_dispatch:
+    inputs:
+      context:
+        description: Docker build context, e.g. services/docs-rag-mcp
+        type: string
+        required: true
+      image:
+        description: Image name without tag, e.g. ghcr.io/voicethere/docs-rag-mcp
+        type: string
+        required: true
+      version:
+        description: Version tag (only used with push)
+        type: string
+        required: false
+        default: ""
+      push:
+        description: Push the image (leave off for a dry run)
+        type: boolean
+        required: false
+        default: false
+
+jobs:
+  build:
+    name: Build ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-latest
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare
+        run: |
+          platform="${{ matrix.platform }}"
+          echo "PLATFORM_PAIR=${platform//\//-}" >> "$GITHUB_ENV"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        if: inputs.push
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build (and push by digest)
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ inputs.context }}
+          platforms: ${{ matrix.platform }}
+          tags: ${{ inputs.image }}
+          outputs: ${{ inputs.push && 'type=image,push-by-digest=true,name-canonical=true,push=true' || 'type=cacheonly' }}
+
+      - name: Export digest
+        if: inputs.push
+        run: |
+          mkdir -p "${{ runner.temp }}/digests"
+          digest="${{ steps.build.outputs.digest }}"
+          touch "${{ runner.temp }}/digests/${digest#sha256:}"
+
+      - name: Upload digest
+        if: inputs.push
+        uses: actions/upload-artifact@v4
+        with:
+          name: digests-${{ env.PLATFORM_PAIR }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  merge:
+    name: Merge manifest list
+    if: inputs.push
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [ -z "$VERSION" ]; then
+            echo "::error::version is required when push is true"
+            exit 1
+          fi
+
+      - name: Download digests
+        uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digests-*
+          merge-multiple: true
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Create manifest list and push
+        working-directory: ${{ runner.temp }}/digests
+        env:
+          IMAGE: ${{ inputs.image }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -eu
+          refs=()
+          for digest in *; do refs+=("$IMAGE@sha256:$digest"); done
+          if [ "${#refs[@]}" -ne 2 ]; then
+            echo "::error::expected 2 digests (amd64, arm64), got ${#refs[@]}"
+            exit 1
+          fi
+          docker buildx imagetools create \
+            -t "$IMAGE:$VERSION" -t "$IMAGE:latest" \
+            "${refs[@]}"
+
+      - name: Inspect image
+        env:
+          IMAGE: ${{ inputs.image }}
+          VERSION: ${{ inputs.version }}
+        run: docker buildx imagetools inspect "$IMAGE:$VERSION"

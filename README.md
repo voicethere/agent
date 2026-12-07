@@ -1122,6 +1122,74 @@ npx @voicethere/agent build    # bundle agent.ts → dist/agent.js
 npx @voicethere/agent verify   # build + static checks
 ```
 
+## Local MCP server
+
+`npx @voicethere/agent mcp [dir]` starts an MCP server for the project in `dir` (default: the current directory). It lets an AI coding tool, or the dashboard at `app.voicethere.dev`, read and edit your flow, run its tests, chat with the agent and, with the optional packages below, hold a voice call, all on your machine. Nothing leaves it unless your agent code calls out.
+
+### Connect a coding tool (stdio)
+
+Claude Code:
+
+```bash
+claude mcp add voicethere -- npx @voicethere/agent mcp /path/to/project
+```
+
+Cursor, in `.cursor/mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "voicethere": {
+      "command": "npx",
+      "args": ["@voicethere/agent", "mcp", "."]
+    }
+  }
+}
+```
+
+A stdio client starts the server itself and talks to it over the pipe, so it acts with your permissions on the project folder. Point it only at projects you trust: the server builds and runs the project's agent code.
+
+### Connect the dashboard (HTTP and pairing)
+
+```bash
+npx @voicethere/agent mcp /path/to/project --http
+```
+
+The server listens on `127.0.0.1` only (port 4870; `--port 0` picks a free one). The dashboard pairs with it in two steps. The terminal prints an 8-digit code, and the dashboard presents a signed grant that you approve with that code. A session is then bound to the dashboard's Origin and to one project, so another tab or site cannot reuse it. Further dashboard origins need `--allow-origin <origin>`. Other options: `--models-dir <path>`, `--pairing-output text|json`, `--grant-keys-url <origin>=<url>` and `--grant-public-key <origin>=<file>`; `--help` lists them all.
+
+### Tools
+
+| Area | Tools |
+| ---- | ----- |
+| Project | `project_info`, `project_list_files`, `project_read_file`, `project_write_file`, `project_delete_file`, `project_export_workspace`, `project_apply_workspace` |
+| Flow | `flow_load`, `flow_validate`, `flow_save`, `flow_run_tests`, `flow_sim_start`, `flow_sim_say`, `flow_sim_silence`, `flow_sim_stop`, `tools_list_custom` |
+| Text chat | `chat_start`, `chat_send`, `chat_events`, `chat_stop` |
+| Settings | `settings_get`, `settings_update`, `secrets_list`, `secrets_set`, `secrets_delete` |
+| Models | `models_list`, `models_download`, `models_download_status` |
+| Voice | `voice_config_get`, `voice_session_start`, `voice_session_stop` |
+
+Writes take an `expectedRevision`; a stale one fails with `CONFLICT`, so two editors cannot overwrite each other. Errors come back as `{ "code", "message" }` with codes such as `PATH_DENIED`, `INVALID`, `NOT_FOUND` and `BUILD_FAILED`.
+
+Settings live in `voicethere.project.json`. Secrets are written to `.voicethere/secrets.env` (mode 0600, git-ignored) and their values are never returned by any tool. `tools_list_custom` gets the names of your `defineTool` tools by loading the built agent in a sandboxed child process.
+
+### Local voice
+
+`voice_config_get` reports what a call still needs, `voice_session_start` returns a signaling URL and join token for the dashboard, and `voice_session_stop` ends the call. Voice works under these conditions:
+
+- HTTP mode only. On stdio, `voice_session_start` fails with `VOICE_HTTP_ONLY`.
+- The optional packages `@node-webrtc-rust/helpers`, `@node-webrtc-rust/signaling` and `@node-webrtc-rust/voice-catalog`, version 0.23.5 or newer, are installed next to `@voicethere/agent`. Without them: `VOICE_DEPS_MISSING`.
+- Speech is configured and ready: local sherpa models for speech-to-text, text-to-speech and language ID (fetch them with `models_download`), or vendor keys stored with `secrets_set`. Anything missing gives `VOICE_NOT_READY` with the list. `azure` and `aws` are not supported locally yet.
+
+Models are downloaded with pinned checksums into `--models-dir`, else `VOICETHERE_MODELS_DIR`, else a per-user cache folder.
+
+Voice signaling opens no port of its own. It runs inside the same process behind the same pairing check, and each session gets its own credential.
+
+### Known limits
+
+- On Windows the bundled `tar` (bsdtar) may lack bzip2 support, so a model download can fail there. Use vendor keys instead.
+- `WEBRTC_DEBUG=1` output contains the per-session voice credential. Do not share those logs.
+- One text chat and one voice session run at a time, and a flow has at most 4 live simulator sessions.
+
 ## Release
 
 See [`scripts/RELEASE.md`](./scripts/RELEASE.md) — tag `release/X.Y.Z` triggers npm publish (same workflow pattern as [`node-webrtc-rust`](https://github.com/akirilyuk/node-webrtc-rust)).

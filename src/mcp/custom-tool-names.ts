@@ -309,6 +309,27 @@ function allowAnnotatedToolArrays(skel: string): string {
   return out.join("");
 }
 
+/**
+ * True when an object member has a computed key: a `[` after `{`, `,` or a member modifier
+ * whose matching `]` is followed by `:` or `(`. A nested array (`[[a], [b]]`) is not one.
+ */
+function hasComputedKey(skel: string): boolean {
+  for (let k = skel.indexOf("["); k !== -1; k = skel.indexOf("[", k + 1)) {
+    let p = k - 1;
+    while (p >= 0 && /\s/.test(skel[p]!)) p--;
+    const prev = skel[p];
+    const modifier = /(?<![\w$.])(?:async|get|set|static)$/.test(
+      skel.slice(0, p + 1),
+    );
+    if (prev !== "{" && prev !== "," && prev !== "*" && !modifier) continue;
+    const end = skipGroup(skel, k);
+    if (end === -1) return true;
+    const after = skel[skipSpace(skel, end)];
+    if (after === ":" || after === "(") return true;
+  }
+  return false;
+}
+
 export function scanCustomToolNames(files: readonly ScanFile[]): ScanResult {
   const names = new Set<string>();
   let complete = true;
@@ -337,7 +358,7 @@ export function scanCustomToolNames(files: readonly ScanFile[]): ScanResult {
     // A quoted or computed `handler` key is not counted below.
     if (/(["'`])handler\1/.test(file.content)) complete = false;
     // A computed key or a unicode escape in an identifier can spell `handler` or `name`.
-    if (/[{,]\s*\[/.test(skel) || skel.includes("\\u")) complete = false;
+    if (hasComputedKey(skel) || skel.includes("\\u")) complete = false;
     const handlers = (noImports.match(/(?<![\w$.])handler\s*[:(,}]/g) ?? [])
       .length;
     let calls = 0;

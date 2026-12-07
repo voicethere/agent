@@ -376,4 +376,24 @@ describe("scanCustomToolNames", () => {
       complete: true,
     });
   });
+
+  it("a nested array literal is not a computed key", () => {
+    const src = "const rows = [\n  [1, 2],\n  [3],\n];\n" + T;
+    expect(scanCustomToolNames(file(src))).toEqual({
+      names: ["hidden"],
+      complete: true,
+    });
+  });
+
+  it("a computed method or a modifier before a computed key is incomplete", () => {
+    expect(scanCustomToolNames(file("const o = { [k]() {} };")).complete).toBe(
+      false,
+    );
+    expect(
+      scanCustomToolNames(file("const o = { async [k]() {} };")).complete,
+    ).toBe(false);
+    expect(
+      scanCustomToolNames(file("class A { static [k] = 1 }")).complete,
+    ).toBe(true);
+  });
 });

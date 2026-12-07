@@ -240,6 +240,18 @@ export class FlowSession {
   onUserText(text: string, o: UserInputOptions = {}): Promise<void> {
     if (this._ended || !this.started) return Promise.resolve();
     const w = this.waiting;
+    if (text === "" && o.buttonId !== undefined) {
+      // A tap without text answers only a node that offers buttons or rows;
+      // a stale tap must not answer a free-text listen or be buffered.
+      const wn = w ? this.compiled.nodes[w.index]! : undefined;
+      if (wn?.type !== "msg_buttons" && wn?.type !== "msg_list") {
+        this.fx.log?.("info", "flow_tap_ignored", {
+          nodeId: this.compiled.nodes[this.nodeIndex]!.id,
+          buttonId: o.buttonId,
+        });
+        return Promise.resolve();
+      }
+    }
     if (w) {
       this.resumeListen(w, "input", { text, ...o });
       return this.drive();

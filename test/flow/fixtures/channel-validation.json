@@ -1408,6 +1408,83 @@
           "path": "/nodes/2/onError"
         }
       ]
+    },
+    {
+      "name": "msg_buttons with a templated button id",
+      "flow": {
+        "version": 2,
+        "start": "hello",
+        "models": {
+          "default": {
+            "provider": "openrouter",
+            "model": "m",
+            "apiKeySecret": "AGENT_K"
+          }
+        },
+        "variables": {
+          "who": {
+            "type": "string",
+            "default": ""
+          }
+        },
+        "nodes": [
+          {
+            "id": "hello",
+            "type": "speak",
+            "text": "Hi",
+            "next": "bye"
+          },
+          {
+            "id": "entry",
+            "type": "channel_entry",
+            "channel": "whatsapp",
+            "next": "n"
+          },
+          {
+            "id": "n",
+            "type": "msg_buttons",
+            "body": "Pick",
+            "buttons": [
+              {
+                "id": "{{who}}",
+                "title": "T",
+                "next": "bye"
+              },
+              {
+                "id": "b1",
+                "title": "T",
+                "next": "bye"
+              }
+            ],
+            "onOther": "other",
+            "onError": "err"
+          },
+          {
+            "id": "bye",
+            "type": "end",
+            "reason": "done"
+          },
+          {
+            "id": "err",
+            "type": "end",
+            "reason": "err"
+          },
+          {
+            "id": "other",
+            "type": "end",
+            "reason": "other"
+          }
+        ],
+        "channels": ["voice"]
+      },
+      "severity": "error",
+      "expected": [
+        {
+          "code": "FLOW_SCHEMA",
+          "nodeId": "n",
+          "path": "/nodes/2/buttons/0/id"
+        }
+      ]
     }
   ]
 }

@@ -344,6 +344,14 @@ function msgShapeIssues(n: FlowNode): MsgIssue[] {
     if (v !== undefined && v.trim() === "")
       out.push({ suffix, message: `${what} must not be empty` });
   };
+  const noTemplate = (suffix: string, v: string): void => {
+    if (!isLit(v))
+      out.push({
+        suffix,
+        message:
+          "button/row ids are sent as written; templates are not allowed",
+      });
+  };
   switch (n.type) {
     case "msg_send_voice":
       empty("/text", n.text, "Text");
@@ -367,6 +375,7 @@ function msgShapeIssues(n: FlowNode): MsgIssue[] {
       const seen = new Set<string>();
       n.buttons.forEach((b, j) => {
         empty(`/buttons/${j}/id`, b.id, "Button id");
+        noTemplate(`/buttons/${j}/id`, b.id);
         empty(`/buttons/${j}/title`, b.title, "Button title");
         if (seen.has(b.id))
           out.push({
@@ -392,6 +401,7 @@ function msgShapeIssues(n: FlowNode): MsgIssue[] {
         sec.rows.forEach((r, j) => {
           const rp = `/sections/${k}/rows/${j}`;
           empty(`${rp}/id`, r.id, "Row id");
+          noTemplate(`${rp}/id`, r.id);
           empty(`${rp}/title`, r.title, "Row title");
           if (seen.has(r.id))
             out.push({ suffix: `${rp}/id`, message: "Row ids must be unique" });

@@ -480,6 +480,27 @@ describe("messaging nodes: validator", () => {
     );
   });
 
+  it("a template in a button or row id is FLOW_SCHEMA", () => {
+    const b: any = { ...structuredClone(BUTTONS), id: "n" };
+    b.buttons[0].id = "{{who}}";
+    expect(validateFlow(flowWith(b)).errors).toContainEqual(
+      expect.objectContaining({
+        code: "FLOW_SCHEMA",
+        path: "/nodes/2/buttons/0/id",
+        message:
+          "button/row ids are sent as written; templates are not allowed",
+      }),
+    );
+    const l: any = { ...structuredClone(LIST), id: "n" };
+    l.sections[0].rows[0].id = "r-{{who}}";
+    expect(validateFlow(flowWith(l)).errors).toContainEqual(
+      expect.objectContaining({
+        code: "FLOW_SCHEMA",
+        path: "/nodes/2/sections/0/rows/0/id",
+      }),
+    );
+  });
+
   it("a templated value is not measured against a limit", () => {
     const n: any = { ...structuredClone(BUTTONS), id: "n" };
     n.buttons[0].title = "{{who}} {{who}} {{who}} {{who}} {{who}}";
@@ -1025,14 +1046,53 @@ describe("msg_buttons", () => {
     const { h, s } = make("whatsapp", flow(), { sendButtons: () => gate });
     const started = s.start();
     await new Promise((r) => setImmediate(r));
-    await s.onUserText("", {
+    await s.onUserText("typed", {
       source: "whatsapp",
-      messageType: "interactive",
-      buttonId: "yes",
+      messageType: "text",
     });
     release();
     await started;
-    expect(h.ends).toEqual(["a"]);
+    expect(h.ends).toEqual(["other"]);
+  });
+
+  it("a text-less tap is ignored unless buttons or a list wait, with one flow_tap_ignored log", async () => {
+    const logs: [string, Record<string, unknown>][] = [];
+    const log = (_l: string, m: string, f: Record<string, unknown>) => {
+      logs.push([m, f]);
+    };
+    const tap = {
+      source: "whatsapp" as const,
+      messageType: "interactive",
+      buttonId: "yes",
+    };
+    // msg_listen: ignored, state untouched
+    const l = make(
+      "whatsapp",
+      flowWith({ id: "n", type: "msg_listen", saveAs: "ans", next: "bye" }),
+      { log },
+    );
+    await l.s.start();
+    const before = JSON.stringify(l.s.snapshot());
+    await l.s.onUserText("", tap);
+    expect(JSON.stringify(l.s.snapshot())).toBe(before);
+    expect(l.s.variables["last.buttonId"]).toBeUndefined();
+    expect(l.s.variables["ans"]).toBeUndefined();
+    expect(logs).toEqual([
+      ["flow_tap_ignored", { nodeId: "n", buttonId: "yes" }],
+    ]);
+    await l.s.onUserText("tea", { source: "whatsapp", messageType: "text" });
+    expect(l.s.variables["ans"]).toBe("tea");
+    // not waiting (buttons still being sent): ignored, not buffered
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const b = make("whatsapp", flow(), { sendButtons: () => gate, log });
+    const started = b.s.start();
+    await new Promise((r) => setImmediate(r));
+    await b.s.onUserText("", tap);
+    release();
+    await started;
+    expect(b.h.ends).toEqual([]);
+    expect(logs).toHaveLength(2);
   });
 });
 
@@ -1138,7 +1198,7 @@ describe("last.messageType, last.buttonId, last.wasVoice", () => {
     ]);
     const { s } = make("whatsapp", d);
     await s.start();
-    await s.onUserText("", {
+    await s.onUserText("Yes", {
       source: "whatsapp",
       messageType: "interactive",
       buttonId: "yes",

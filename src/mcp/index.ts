@@ -1,5 +1,6 @@
 import { statSync } from "node:fs";
 import { basename, resolve } from "node:path";
+import { optionalPeerLines } from "./optional-peers.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { KeyObject } from "node:crypto";
 import type { McpContext } from "./context.js";
@@ -143,6 +144,8 @@ export async function runMcpCommand(
     ...(opts.modelsDir === undefined ? {} : { modelsDir: opts.modelsDir }),
     log: (line) => io.stderr(`[@voicethere/agent mcp] ${line}\n`),
   };
+  for (const line of optionalPeerLines(ctx))
+    ctx.log(`missing optional package: ${line}`);
   if (opts.http) return runHttp(opts, ctx, io);
   const server = createVoiceThereMcpServer(ctx);
   await server.connect(new StdioServerTransport());

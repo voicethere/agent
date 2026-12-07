@@ -76,7 +76,7 @@ function packageJsonOf(
 }
 
 /** Resolves a package from the project dir first, then from the agent package. */
-function resolveFrom(root: string, name: string): string | null {
+export function resolveFrom(root: string, name: string): string | null {
   const bases = [
     createRequire(join(root, "package.json")),
     createRequire(import.meta.url),

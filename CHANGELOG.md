@@ -13,6 +13,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 - The local MCP server (`npx @voicethere/agent mcp`) builds a project whose vendor SDK is not installed. A flow agent that imports `@voicethere/agent/llm/openai` (the `flow-agent` template, which runs on OpenRouter) used to fail every build with `Could not resolve "openai"` when only `@voicethere/agent` was installed, so tool names, chat and voice sessions all failed. The local build now leaves a missing optional SDK (`openai`, `@anthropic-ai/sdk`, `@google/genai`) out of the bundle, and the provider loads it when it is first used.
 - Using a provider whose SDK is not installed throws `LlmProviderSdkMissingError` (an `LlmProviderError` with code `LLM_BAD_REQUEST` and `packageName`), with the install command in the message, for example `npm install openai@7.43.0`.
 - `npx @voicethere/agent build`, `verify` and the hosted build still inline the SDK and still fail the build when it is missing, because a deployed bundle has no `node_modules`.
+- A flow agent's spoken text now reaches the client as captions. Each `speak` node and each spoken sentence of an `llm` node sends `assistant_delta` (`turnId`, `text`, `spoken: true`) before its audio, and `assistant_done` (`turnId`, `text`, `spoken: true`, `status`) once the speaks of that caption have ended, which is the same shape an LLM agent sends. `@voicethere/client` shows it through `onAgentText`. Before, only LLM agents sent captions, so a flow agent's greeting and replies were heard but never shown.
+- In a local voice call (`agent mcp`), client messages the agent sends before the browser joins (the greeting's caption) are held and delivered with the queued speech, in the order they were sent. Before, they were dropped.
+
+### Added
+
+- `agent mcp` prints one line at startup for each feature whose optional packages are missing: voice calls (`@node-webrtc-rust/*`) and the LLM provider SDK of each `@voicethere/agent/llm/<provider>` import in the agent entry, with the install command. The server starts either way.
 
 ## [0.46.0] - 2026-12-08
 

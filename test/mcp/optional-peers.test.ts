@@ -19,6 +19,7 @@ import { buildAgentBundle } from "../../src/build-bundle.js";
 import { buildProject, removeBuiltBundle } from "../../src/mcp/host/build.js";
 import { loadCustomToolNames } from "../../src/mcp/load-tool-names.js";
 import { createWorkspace } from "../../src/mcp/workspace.js";
+import { optionalPeerLines } from "../../src/mcp/optional-peers.js";
 import {
   LlmProviderSdkMissingError,
   OPTIONAL_PEER_SDK_VERSIONS,
@@ -188,5 +189,40 @@ describe("LlmProviderSdkMissingError", () => {
     expect(err.name).toBe("LlmProviderSdkMissingError");
     expect(err.packageName).toBe("@anthropic-ai/sdk");
     expect(err.message).toContain("npm install @anthropic-ai/sdk@1.3.0");
+  });
+});
+
+describe("optionalPeerLines (agent mcp startup)", () => {
+  const project = () => ({ root, workspace: createWorkspace(root) });
+
+  it("names the voice packages and the SDK of the provider the entry imports", () => {
+    cpSync(join(TEMPLATES, "flow-agent"), root, { recursive: true });
+    expect(optionalPeerLines(project(), () => null)).toEqual([
+      "voice calls need @node-webrtc-rust/sdk, @node-webrtc-rust/helpers, @node-webrtc-rust/signaling, @node-webrtc-rust/voice-catalog: npm install @node-webrtc-rust/sdk@0.23.5 @node-webrtc-rust/helpers@0.23.5 @node-webrtc-rust/signaling@0.23.5 @node-webrtc-rust/voice-catalog@0.23.5",
+      "the agent imports @voicethere/agent/llm/openai; its LLM calls need openai: npm install openai@7.43.0",
+    ]);
+  });
+
+  it("prints only what is missing", () => {
+    cpSync(join(TEMPLATES, "flow-agent"), root, { recursive: true });
+    const lines = optionalPeerLines(project(), (_root, name) =>
+      name === "@node-webrtc-rust/helpers" ? null : `/x/${name}`,
+    );
+    expect(lines).toEqual([
+      "voice calls need @node-webrtc-rust/helpers: npm install @node-webrtc-rust/helpers@0.23.5",
+    ]);
+  });
+
+  it("says nothing when everything is installed or the entry imports no provider", () => {
+    writeFileSync(
+      join(root, "agent.ts"),
+      'import { defineAgent } from "@voicethere/agent";\ndefineAgent({});\n',
+    );
+    expect(optionalPeerLines(project(), (_r, n) => `/x/${n}`)).toEqual([]);
+    expect(
+      optionalPeerLines(project(), (_r, n) =>
+        n.startsWith("@node-webrtc-rust/") ? `/x/${n}` : null,
+      ),
+    ).toEqual([]);
   });
 });

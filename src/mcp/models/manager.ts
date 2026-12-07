@@ -10,7 +10,7 @@ import {
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { McpToolError } from "../errors.js";
-import { downloadVerified } from "./download.js";
+import { downloadVerified, ModelFetchError } from "./download.js";
 import type { DownloadOptions, ManifestEntry } from "./download.js";
 import { extractBundle } from "./extract.js";
 
@@ -178,6 +178,8 @@ export function createModelManager(opts: ModelManagerOptions): ModelManager {
         log(
           `model job failed: ${err instanceof Error ? err.message : String(err)}`,
         );
+      } else if (err instanceof ModelFetchError && err.detail) {
+        log(`model job failed: ${err.message}; tar stderr: ${err.detail}`);
       }
     } finally {
       rmSync(work, { recursive: true, force: true });

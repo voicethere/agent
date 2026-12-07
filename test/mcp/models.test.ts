@@ -141,6 +141,80 @@ describe("safe extract", () => {
   });
 });
 
+/** Runs `fn` with a PATH whose first entry holds a `tar` shim that prints `stderr` and fails. */
+async function withTarShim<T>(
+  stderr: string,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const bin = mkdtempSync(join(tmpdir(), "vt-tar-shim-"));
+  writeFileSync(
+    join(bin, "tar"),
+    `#!/bin/sh\ncat >&2 <<'EOF_SHIM'\n${stderr}\nEOF_SHIM\nexit 2\n`,
+  );
+  chmodSync(join(bin, "tar"), 0o755);
+  const saved = process.env.PATH;
+  process.env.PATH = `${bin}:${saved ?? ""}`;
+  try {
+    return await fn();
+  } finally {
+    process.env.PATH = saved;
+    rmSync(bin, { recursive: true, force: true });
+  }
+}
+
+describe("extract without bzip2", () => {
+  const run = () => {
+    const modelsDir = join(tmp, "models");
+    execFileSync("mkdir", ["-p", modelsDir]);
+    return extractBundle(
+      join(tmp, "any.tar.bz2"),
+      BUNDLE,
+      join(tmp, "x"),
+      modelsDir,
+    );
+  };
+
+  it("names BZIP2_MISSING for the GNU tar message", async () => {
+    await withTarShim(
+      "tar (child): bzip2: Cannot exec: No such file or directory\ntar: Child returned status 2",
+      async () => {
+        await expect(run()).rejects.toMatchObject({
+          code: "DOWNLOAD_FAILED",
+          reason: "BZIP2_MISSING",
+          message:
+            "BZIP2_MISSING: bzip2 is not installed; install it (e.g. apt-get install bzip2) and retry",
+        });
+      },
+    );
+  });
+
+  it("names BZIP2_MISSING for the busybox wording", async () => {
+    await withTarShim(
+      "tar: can't execute 'bzip2': No such file or directory",
+      async () => {
+        await expect(run()).rejects.toMatchObject({ reason: "BZIP2_MISSING" });
+      },
+    );
+    await withTarShim("sh: bzip2: not found", async () => {
+      await expect(run()).rejects.toMatchObject({ reason: "BZIP2_MISSING" });
+    });
+  });
+
+  it("keeps ARCHIVE_UNREADABLE for any other tar error and logs the stderr", async () => {
+    await withTarShim(
+      "tar: This does not look like a tar archive",
+      async () => {
+        const err = await run().catch((e: unknown) => e);
+        expect(err).toMatchObject({
+          reason: "ARCHIVE_UNREADABLE",
+          message: "ARCHIVE_UNREADABLE: the archive could not be read",
+          detail: "tar: This does not look like a tar archive",
+        });
+      },
+    );
+  });
+});
+
 describe("downloadVerified and the manager", () => {
   let server: Server;
   let port: number;
@@ -351,6 +425,41 @@ describe("downloadVerified and the manager", () => {
       readFileSync(join(m.modelsDir, BUNDLE, ".voicethere-model.json"), "utf8"),
     );
     expect(marker).toEqual({ id: "t", sha256: entry.sha256 });
+  });
+
+  it("an extract failure logs tar's stderr on the model job failed line", async () => {
+    const logs: string[] = [];
+    const manifest: Manifest = {
+      version: 1,
+      allowedHosts: hosts,
+      models: [entry],
+    };
+    const modelsDir = join(tmp, "m");
+    execFileSync("mkdir", ["-p", modelsDir]);
+    const m = createModelManager({
+      modelsDir,
+      manifest,
+      download: { fetch: toLocal },
+      log: (l) => logs.push(l),
+    });
+    await withTarShim(
+      "tar (child): bzip2: Cannot exec: No such file or directory",
+      async () => {
+        const job = m.start("t");
+        await m.idle();
+        expect(m.status(job)).toMatchObject({
+          state: "failed",
+          error: {
+            code: "DOWNLOAD_FAILED",
+            message:
+              "BZIP2_MISSING: bzip2 is not installed; install it (e.g. apt-get install bzip2) and retry",
+          },
+        });
+      },
+    );
+    expect(logs).toContain(
+      "model job failed: BZIP2_MISSING: bzip2 is not installed; install it (e.g. apt-get install bzip2) and retry; tar stderr: tar (child): bzip2: Cannot exec: No such file or directory",
+    );
   });
 
   it("a failed job reports the error and leaves nothing in the models dir", async () => {

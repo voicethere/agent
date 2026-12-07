@@ -100,6 +100,7 @@ Where the paths come from:
 
 - Sherpa bundles are downloaded into:
   - `agent/.models/`
+- The bundles are `.tar.bz2` files. On Linux the download needs `tar` and `bzip2` on PATH (for example `apt-get install bzip2` on a minimal image); `agent mcp` prints a hint at startup when `bzip2` is missing.
 - Catalog/source list:
   - `agent/scripts/sherpa-stt-catalog.json` (STT)
   - `agent/scripts/sherpa-tts-catalog.json` (TTS)

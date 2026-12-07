@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { accessSync, constants, readFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
 
 import { OPTIONAL_PEER_SDK_VERSIONS } from "../llm/peer-sdk.js";
 import type { OptionalPeerSdk } from "../llm/peer-sdk.js";
@@ -61,4 +61,35 @@ export function optionalPeerLines(
     );
   }
   return lines;
+}
+
+/** True when an executable `name` is on PATH. */
+export function onPath(
+  name: string,
+  pathEnv = process.env.PATH ?? "",
+): boolean {
+  for (const dir of pathEnv.split(delimiter)) {
+    if (!dir) continue;
+    try {
+      accessSync(join(dir, name), constants.X_OK);
+      return true;
+    } catch {
+      // keep looking
+    }
+  }
+  return false;
+}
+
+/**
+ * Hint lines for system tools the agent shells out to. `bzip2` unpacks the local speech
+ * model bundles on Linux (macOS tar has it built in; Windows is not covered). Never fails.
+ */
+export function systemToolLines(
+  platform: NodeJS.Platform = process.platform,
+  hasTool: (name: string) => boolean = onPath,
+): string[] {
+  if (platform === "darwin" || platform === "win32") return [];
+  return hasTool("bzip2")
+    ? []
+    : ["missing system tool: bzip2 (needed to unpack local speech models)"];
 }

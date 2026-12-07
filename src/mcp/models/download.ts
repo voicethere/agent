@@ -25,13 +25,17 @@ export interface ManifestEntry {
 /** A download or extract failure with a machine-readable reason. */
 export class ModelFetchError extends McpToolError {
   readonly reason: string;
+  /** Diagnostic text for the log only (tar's stderr); never part of the message clients see. */
+  readonly detail: string | undefined;
   constructor(
     code: "DOWNLOAD_FAILED" | "CHECKSUM_MISMATCH",
     reason: string,
     message: string,
+    detail?: string,
   ) {
     super(code, `${reason}: ${message}`);
     this.reason = reason;
+    this.detail = detail;
   }
 }
 

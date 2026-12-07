@@ -6,7 +6,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
-## [0.48.0] - 2026-12-08
+## [0.49.0] - 2026-12-08
 
 ### Added
 
@@ -17,6 +17,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
   - `msg_media { url, mediaType: "image" | "document", caption?, next }` and `wa_template { name, language, parameters?, next }` (WhatsApp only).
   - The built-in variables `last.messageType`, `last.buttonId` and `last.wasVoice`, set from every inbound messaging message.
   - `FlowEffects` gains the optional `sendVoice`, `reply`, `sendButtons`, `sendList`, `sendMedia` and `sendTemplate`; `createFlowAgent` fills them from `messaging.*`.
+
+## [0.48.0] - 2026-12-08
+
+### Added
+
 - `ctx.via` (code agents) and the flow variable `session.via` are filled for calls started from the Telegram Mini App (`telegram_miniapp`).
 
 ## [0.47.0] - 2026-12-08

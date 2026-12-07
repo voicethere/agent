@@ -19,7 +19,10 @@ import { buildAgentBundle } from "../../src/build-bundle.js";
 import { buildProject, removeBuiltBundle } from "../../src/mcp/host/build.js";
 import { loadCustomToolNames } from "../../src/mcp/load-tool-names.js";
 import { createWorkspace } from "../../src/mcp/workspace.js";
-import { optionalPeerLines } from "../../src/mcp/optional-peers.js";
+import {
+  optionalPeerLines,
+  systemToolLines,
+} from "../../src/mcp/optional-peers.js";
 import {
   LlmProviderSdkMissingError,
   OPTIONAL_PEER_SDK_VERSIONS,
@@ -224,5 +227,33 @@ describe("optionalPeerLines (agent mcp startup)", () => {
         n.startsWith("@node-webrtc-rust/") ? `/x/${n}` : null,
       ),
     ).toEqual([]);
+  });
+});
+
+describe("systemToolLines (agent mcp startup)", () => {
+  const LINE =
+    "missing system tool: bzip2 (needed to unpack local speech models)";
+
+  it("hints on linux when bzip2 is not on PATH", () => {
+    expect(systemToolLines("linux", () => false)).toEqual([LINE]);
+  });
+
+  it("is silent when bzip2 is found", () => {
+    const asked: string[] = [];
+    expect(
+      systemToolLines("linux", (n) => {
+        asked.push(n);
+        return true;
+      }),
+    ).toEqual([]);
+    expect(asked).toEqual(["bzip2"]);
+  });
+
+  it("is silent on darwin and win32 without looking", () => {
+    const never = () => {
+      throw new Error("must not look");
+    };
+    expect(systemToolLines("darwin", never)).toEqual([]);
+    expect(systemToolLines("win32", never)).toEqual([]);
   });
 });

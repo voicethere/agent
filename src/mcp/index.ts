@@ -1,6 +1,6 @@
 import { statSync } from "node:fs";
 import { basename, resolve } from "node:path";
-import { optionalPeerLines } from "./optional-peers.js";
+import { optionalPeerLines, systemToolLines } from "./optional-peers.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { KeyObject } from "node:crypto";
 import type { McpContext } from "./context.js";
@@ -146,6 +146,7 @@ export async function runMcpCommand(
   };
   for (const line of optionalPeerLines(ctx))
     ctx.log(`missing optional package: ${line}`);
+  for (const line of systemToolLines()) ctx.log(line);
   if (opts.http) return runHttp(opts, ctx, io);
   const server = createVoiceThereMcpServer(ctx);
   await server.connect(new StdioServerTransport());

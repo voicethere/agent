@@ -6,6 +6,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+## [0.49.1] - 2026-12-08
+
+### Fixed
+
+- Downloading a local speech model on a Linux system without `bzip2` failed with the generic `ARCHIVE_UNREADABLE: the archive could not be read`. It now fails with `BZIP2_MISSING: bzip2 is not installed; install it (e.g. apt-get install bzip2) and retry`, and the `model job failed` log line carries tar's stderr (trimmed to 2 KB). `agent mcp` prints `missing system tool: bzip2 (needed to unpack local speech models)` at startup on Linux when `bzip2` is not on PATH.
+
 ## [0.49.0] - 2026-12-08
 
 ### Added

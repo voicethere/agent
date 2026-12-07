@@ -11,20 +11,50 @@ function unsafe(msg: string): ModelFetchError {
   return new ModelFetchError("DOWNLOAD_FAILED", "ARCHIVE_UNSAFE", msg);
 }
 
+export const TAR_STDERR_LOG_BYTES = 2048;
+
+// GNU tar: `tar (child): bzip2: Cannot exec: No such file or directory`.
+// busybox: `tar: can't execute 'bzip2': No such file or directory` or `bzip2: not found`.
+// bsdtar: `Can't initialize filter; unable to run program "bzip2"`.
+const BZIP2_MISSING =
+  /bzip2: (?:Cannot exec|not found)|can't execute 'bzip2'|unable to run program "bzip2"/i;
+
+/** Pure: tar's stderr names a missing bzip2 binary. */
+export function isBzip2Missing(stderr: string): boolean {
+  return BZIP2_MISSING.test(stderr);
+}
+
+function boundedStderr(stderr: string): string {
+  const t = stderr.trim();
+  return t.length > TAR_STDERR_LOG_BYTES
+    ? `${t.slice(0, TAR_STDERR_LOG_BYTES)}...`
+    : t;
+}
+
 function tar(args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile(
       "tar",
       args,
       { timeout: TAR_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 },
-      (err, stdout) => {
+      (err, stdout, stderr) => {
         if (err) {
+          const text = String(stderr ?? "");
+          const detail = boundedStderr(text);
           reject(
-            new ModelFetchError(
-              "DOWNLOAD_FAILED",
-              "ARCHIVE_UNREADABLE",
-              "the archive could not be read",
-            ),
+            isBzip2Missing(text)
+              ? new ModelFetchError(
+                  "DOWNLOAD_FAILED",
+                  "BZIP2_MISSING",
+                  "bzip2 is not installed; install it (e.g. apt-get install bzip2) and retry",
+                  detail,
+                )
+              : new ModelFetchError(
+                  "DOWNLOAD_FAILED",
+                  "ARCHIVE_UNREADABLE",
+                  "the archive could not be read",
+                  detail,
+                ),
           );
         } else {
           resolve(stdout);

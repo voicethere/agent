@@ -1,9 +1,9 @@
-FROM node:26-alpine AS deps
+FROM node:26-alpine3.25 AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
-FROM node:26-alpine
+FROM node:26-alpine3.25
 WORKDIR /app
 ENV NODE_ENV=production PORT=8080
 COPY --from=deps /app/node_modules ./node_modules

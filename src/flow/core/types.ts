@@ -45,9 +45,21 @@ export interface FlowSpeakNode extends FlowNodeBase {
   next: string;
 }
 
+/** Keypad digits a `listen` node collects from a phone caller. */
+export interface FlowListenDtmf {
+  /** 1..32. Default 1. The node finishes when this many digits arrived. */
+  maxDigits?: number;
+  /** Ends the entry early; never stored. */
+  terminator?: "#" | "*";
+  /** 500..60000. Longest pause between two digits once the first arrived. Default 5000. */
+  timeoutMs?: number;
+}
+
 export interface FlowListenNode extends FlowNodeBase {
   type: "listen";
   timeoutMs?: number;
+  /** Also collect keypad digits (phone calls). Speech still ends the node. */
+  dtmf?: FlowListenDtmf;
   next: string;
   onNoInput: string;
 }
@@ -158,6 +170,31 @@ export interface FlowLlmNode extends FlowNodeBase {
   filler?: { text: string; afterMs: number };
   next: string;
   onError?: string;
+}
+
+export const FLOW_DTMF_MAX_DIGITS = 32;
+
+/** Controls the session's conversation recording. */
+export interface FlowRecordingNode extends FlowNodeBase {
+  type: "recording";
+  action: "start" | "pause" | "resume" | "stop";
+  /** Taken when the runner applied the action. */
+  next: string;
+  /** Taken for any other result (disabled, unsupported, timeout, error). */
+  onFailed: string;
+}
+
+/** Plays keypad digits to the phone caller (for example to navigate a remote menu). */
+export interface FlowSendDtmfNode extends FlowNodeBase {
+  type: "send_dtmf";
+  /** `0-9*#A-D` and `,` (500 ms pause), at most 32 after rendering. Templates allowed. */
+  digits: string;
+  /** Client id to send to; template allowed. Default: the session's phone client. */
+  client?: string;
+  /** Taken when the digits were sent. */
+  next: string;
+  /** Taken for any other result (invalid digits, not a phone client, unsupported, timeout). */
+  onFailed: string;
 }
 
 export interface FlowEndNode extends FlowNodeBase {
@@ -397,6 +434,8 @@ export type FlowNode =
   | FlowMcpNode
   | FlowToolNode
   | FlowLlmNode
+  | FlowRecordingNode
+  | FlowSendDtmfNode
   | FlowEndNode;
 
 export type FlowNodeType = FlowNode["type"];

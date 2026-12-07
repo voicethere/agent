@@ -1,7 +1,12 @@
 import {
   agentLog,
   disconnectClient,
+  pauseRecording,
   recordReply,
+  resumeRecording,
+  sendDtmf,
+  startRecording,
+  stopRecording,
   reportFlowError,
   sendToClient,
   getVoiceLanguage,
@@ -300,6 +305,25 @@ export function createNodeEffects(o: NodeEffectsOptions): FlowEffects {
       if (!r.ok)
         return { ok: false, message: r.message ?? r.reason ?? "switch failed" };
       return { ok: true, switched: true };
+    },
+    async recording(action) {
+      const impl = {
+        start: startRecording,
+        pause: pauseRecording,
+        resume: resumeRecording,
+        stop: stopRecording,
+      }[action];
+      const r = await impl(sid);
+      return {
+        ok: r.ok,
+        ...(r.reason !== undefined ? { reason: r.reason } : {}),
+      };
+    },
+    sendDtmf(req) {
+      return sendDtmf(sid, {
+        digits: req.digits,
+        ...(req.clientId !== undefined ? { clientId: req.clientId } : {}),
+      });
     },
     end(reason) {
       log("info", "flow_end", { reason }, sid);

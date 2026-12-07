@@ -249,6 +249,15 @@ export const FLOW_NODE_SCHEMAS: Record<string, JsonSchema> = {
   }),
   listen: node("listen", ["next", "onNoInput"], {
     timeoutMs: INT_MIN1,
+    dtmf: {
+      type: "object",
+      properties: {
+        maxDigits: { type: "integer", minimum: 1, maximum: 32 },
+        terminator: { enum: ["#", "*"] },
+        timeoutMs: { type: "integer", minimum: 500, maximum: 60000 },
+      },
+      additionalProperties: false,
+    },
     next: TARGET,
     onNoInput: TARGET,
   }),
@@ -384,6 +393,17 @@ export const FLOW_NODE_SCHEMAS: Record<string, JsonSchema> = {
     },
     next: TARGET,
     onError: TARGET,
+  }),
+  recording: node("recording", ["action", "next", "onFailed"], {
+    action: { enum: ["start", "pause", "resume", "stop"] },
+    next: TARGET,
+    onFailed: TARGET,
+  }),
+  send_dtmf: node("send_dtmf", ["digits", "next", "onFailed"], {
+    digits: STR,
+    client: STR,
+    next: TARGET,
+    onFailed: TARGET,
   }),
   subflow: node("subflow", ["flow", "next"], {
     flow: STR,

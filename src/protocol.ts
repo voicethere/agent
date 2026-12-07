@@ -28,6 +28,11 @@ export type ParentToChildMessage =
   | SessionTimeLimitMessage
   | SessionTimeLimitControlAckMessage
   | RecordingControlAckMessage
+  | TelephonyControlAckMessage
+  | DtmfMessage
+  | ClientStateChangeMessage
+  | ClientJoinMessage
+  | ClientLeaveMessage
   | ConversationHistoryControlAckMessage
   | UserIdentifiedMessage
   | UserHistoryResponseMessage
@@ -64,6 +69,7 @@ export type ChildToParentMessage =
   | SessionTimeLimitControlMessage
   | AgentStateMessage
   | RecordingControlMessage
+  | TelephonyControlMessage
   | ConversationHistoryControlMessage
   | UserHistoryRequestMessage
   | PlayMessage
@@ -103,8 +109,12 @@ export interface SessionStartMessage {
   type: "session_start";
   /** Browser/signaling peer id for this conversation leg. */
   sessionId: string;
-  /** Set on a peerless messaging session (no voice, no data channel). */
-  channel?: "whatsapp" | "telegram";
+  /**
+   * `whatsapp` or `telegram` on a peerless messaging session (no voice, no data
+   * channel); `webrtc` or `sip` on a voice session. Absent on older runners:
+   * treat as `webrtc`.
+   */
+  channel?: "whatsapp" | "telegram" | SessionChannel;
   /**
    * How a voice/webrtc session was started (for example a call opened from the
    * Telegram Mini App). Absent for every other session.
@@ -135,6 +145,16 @@ export interface SessionStartMessage {
    * runners and for sessions without an end user.
    */
   endUser?: EndUserInfo;
+  /** SIP call metadata; present when `channel` is `sip`. */
+  call?: CallInfo;
+  /** The joining participant. Absent on older runners. */
+  client?: ClientInfo;
+  /**
+   * When `true`, the runner accepts {@link TelephonyControlMessage} (send DTMF, hold,
+   * resume) and sends {@link DtmfMessage} / {@link ClientStateChangeMessage} for
+   * this session. Absent on older runners — treat as `false`.
+   */
+  telephonyAvailable?: boolean;
   /**
    * When `true`, the runner can apply {@link VoiceLanguageControlMessage} for this
    * session (spoken-language switching via agent IPC). Absent on older runners —
@@ -195,6 +215,12 @@ export interface SpeechEventMessage {
   sessionId: string;
   /** Native pipeline event payload (`type`, optional `text` / `error`). */
   event: SpeechEvent;
+  /**
+   * The session participant whose audio produced the event (same id as `clientId`
+   * on `client_join`). Absent on older runners and for events no single
+   * participant caused.
+   */
+  clientId?: string;
 }
 
 /**
@@ -206,6 +232,8 @@ export interface SessionEndMessage {
   type: "session_end";
   /** Peer/session id that ended. */
   sessionId: string;
+  /** The participant that left. Absent on older runners. */
+  client?: ClientInfo;
 }
 
 /**
@@ -425,6 +453,109 @@ export type RecordingControlResult = {
   requestId: string;
 };
 
+/** What a {@link TelephonyControlMessage} asks the runner to do. */
+export type TelephonyControlAction = "send_dtmf" | "hold" | "resume";
+
+/**
+ * Ask the runner to act on one phone participant. Use {@link sendDtmf},
+ * {@link holdClient} and {@link resumeClient} instead of raw `process.send`.
+ * Only sent when {@link SessionStartMessage.telephonyAvailable} is `true`.
+ */
+export interface TelephonyControlMessage {
+  type: "telephony_control";
+  sessionId: string;
+  action: TelephonyControlAction;
+  /** The phone participant the action applies to (resolved by the agent). */
+  clientId: string;
+  /** `send_dtmf` only: `0-9*#A-D` and `,` (500 ms pause), at most 32. */
+  digits?: string;
+  /** `send_dtmf` only: tone length per digit. */
+  durationMs?: number;
+  /** `send_dtmf` only: silence between digits. */
+  gapMs?: number;
+  /** Correlates with {@link TelephonyControlAckMessage.requestId}. */
+  requestId: string;
+}
+
+/** Runner acknowledgement for a {@link TelephonyControlMessage}. */
+export interface TelephonyControlAckMessage {
+  type: "telephony_control_ack";
+  sessionId: string;
+  action: TelephonyControlAction;
+  requestId: string;
+  /**
+   * `send_dtmf`: `sent | invalid_digits | invalid_client | not_phone | unsupported`.
+   * `hold` / `resume`: `ok | not_phone | invalid_client | unsupported`.
+   */
+  result: string;
+}
+
+/** Result of {@link sendDtmf}. */
+export type SendDtmfResult =
+  | "sent"
+  | "invalid_digits"
+  | "invalid_client"
+  | "not_phone"
+  | "invalid_options"
+  | "unsupported"
+  | "session_ended"
+  | "client_left"
+  | "timeout";
+
+/** Result of {@link holdClient} and {@link resumeClient}. */
+export type HoldClientResult =
+  | "ok"
+  | "not_phone"
+  | "invalid_client"
+  | "unsupported"
+  | "session_ended"
+  | "client_left"
+  | "timeout";
+
+/**
+ * Another participant joined a live session. `session_start` is sent once per
+ * session with the first client; every later participant arrives as `client_join`,
+ * always after `session_start` on the same channel (earlier ones are dropped).
+ * A join of an already known `clientId` only refreshes the agent's record.
+ */
+export interface ClientJoinMessage {
+  type: "client_join";
+  sessionId: string;
+  client: ClientInfo;
+}
+
+/**
+ * A participant left a session that continues. The last client never gets one:
+ * it leaves through `session_end`, which ends the session.
+ */
+export interface ClientLeaveMessage {
+  type: "client_leave";
+  sessionId: string;
+  clientId: string;
+  reason?: string;
+}
+
+/** A DTMF digit the runner received from a phone participant. */
+export interface DtmfMessage {
+  type: "dtmf";
+  sessionId: string;
+  clientId: string;
+  /** One of `0-9*#A-D`. */
+  digit: string;
+}
+
+/** State of a phone participant's call leg. */
+export type ClientCallState =
+  "ringing" | "answered" | "busy" | "no_answer" | "failed" | "ended";
+
+/** A phone participant's call leg changed state. */
+export interface ClientStateChangeMessage {
+  type: "client_state_change";
+  sessionId: string;
+  clientId: string;
+  state: ClientCallState;
+}
+
 /**
  * Ask the parent to enable or disable conversation history storage for a session.
  *
@@ -467,6 +598,38 @@ export interface EndUserInfo {
   verified: boolean;
   attributes?: Record<string, unknown>;
   sessionContext?: Record<string, unknown>;
+}
+
+/** A phone number as the carrier presented it, with the optional display name. */
+export interface CallParty {
+  number: string;
+  displayName?: string;
+}
+
+/**
+ * SIP call metadata of a session, as the runner read it at session start.
+ * Phone numbers and headers are caller PII: never log them.
+ */
+export interface CallInfo {
+  callId: string;
+  direction: "inbound";
+  from: CallParty;
+  to: CallParty;
+  diversion?: string;
+  assertedIdentity?: string;
+  /** Only the headers the trunk lists for passthrough. */
+  headers: Record<string, string>;
+}
+
+/** Session channel: a browser/SDK client (`webrtc`) or a phone call (`sip`). */
+export type SessionChannel = "webrtc" | "sip";
+
+/** The participant that started or left a session. `kind` is set by the platform. */
+export interface ClientInfo {
+  clientId: string;
+  kind: "browser" | "phone";
+  /** Present for a phone leg. */
+  call?: CallInfo;
 }
 
 /** Runner tells the child that a session now has a verified end user (login mid-call). */
@@ -1323,6 +1486,8 @@ export interface SessionTimeLimitDoneMessage {
 export interface DisconnectClientMessage {
   type: "disconnect_client";
   sessionId: string;
+  /** One participant to disconnect. Absent: today's behaviour (the session's peer). */
+  clientId?: string;
   reason?: string;
 }
 

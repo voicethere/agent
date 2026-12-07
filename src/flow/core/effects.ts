@@ -149,6 +149,19 @@ export interface FlowEffects {
     signal: AbortSignal,
   ): Promise<{ path: string; tokens?: { input?: number; output?: number } }>;
   end(reason: string): void;
+  /**
+   * Conversation recording control. `ok: false` takes the `recording` node's
+   * failed branch. Absent = unsupported (failed branch).
+   */
+  recording?(
+    action: "start" | "pause" | "resume" | "stop",
+  ): Promise<{ ok: boolean; reason?: string }>;
+  /**
+   * Plays validated digits to a phone participant. Resolves to the result
+   * string of `sendDtmf`; `"sent"` takes the node's `next`, anything else its
+   * `onFailed`. Absent = unsupported (failed branch).
+   */
+  sendDtmf?(req: { digits: string; clientId?: string }): Promise<string>;
   /** The session's current voice language (it can drift through LID auto-switch). */
   getLanguage?(): string | undefined;
   /** True when the runner can switch STT/TTS language for this session. */

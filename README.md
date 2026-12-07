@@ -210,6 +210,39 @@ defineAgent({
 
 `getUserHistory` has no user id parameter: the runner reads earlier conversations of the verified user it holds for that session. Unverified sessions get an empty list with `reason: "unverified"`. When history access is off for the project the reason is `"disabled"`, and when the runner could not read the history it is `"unavailable"` (`ok: false`; retry later).
 
+### Phone calls
+
+`ctx.channel` is `"sip"` for a call that arrived over a SIP trunk and `"webrtc"` otherwise. For a call, `ctx.call` holds `{ callId, direction, from: { number, displayName? }, to: { number }, diversion?, assertedIdentity?, headers }`; `headers` has only the headers the trunk is configured to pass through. `onClientJoin` and `onClientLeave` also get `client: { clientId, kind: "browser" | "phone", call? }`; the platform sets `kind`, the client cannot. Treat numbers and headers as personal data and keep them out of logs.
+
+Phone functions (all need a runner that sets `telephonyAvailable` on `session_start`; on older runners they return `"unsupported"` and send nothing):
+
+```ts
+import {
+  defineAgent,
+  sendDtmf,
+  holdClient,
+  resumeClient,
+  disconnectClient,
+} from "@voicethere/agent";
+
+defineAgent({
+  async onDtmf({ sessionId, clientId, digit }) {
+    if (digit === "1") await sendDtmf(sessionId, { clientId, digits: "9,#" });
+  },
+  onClientStateChange({ sessionId, clientId, state }) {
+    // state: "ringing" | "answered" | "busy" | "no_answer" | "failed" | "ended"
+  },
+});
+```
+
+- `sendDtmf(sessionId, { clientId?, digits, durationMs?, gapMs? })` returns `"sent"`, `"invalid_digits"`, `"invalid_options"`, `"invalid_client"`, `"not_phone"` or `"unsupported"`. Digits are `0-9*#A-D` plus `,` (500 ms pause), at most 32; they are checked before anything is sent. Without `clientId` the session's only phone client is used; with several phone clients it returns `"invalid_client"`. It can also return `"session_ended"` or `"timeout"` (no answer from the runner in time).
+- `holdClient(sessionId, { clientId })` and `resumeClient(sessionId, { clientId })` return `"ok"`, `"not_phone"`, `"invalid_client"` or `"unsupported"` (also `"session_ended"` and `"timeout"`).
+- `sendDtmf` also validates `durationMs` (integer 40-1000) and `gapMs` (integer 0-1000) before anything is sent and returns `"invalid_options"` otherwise. It returns `"client_left"` (as do `holdClient` and `resumeClient`) when the target client leaves while the call is waiting for the runner.
+- A session starts once (`session_start` carries the first client); every later participant arrives as a client join and fires only `onClientJoin`, and a leaving participant fires `onClientLeave` while the session goes on. An agent that defines only `onSessionStart` is not called for the extra clients. The session's `ctx.call` stays as the first call set it, whatever kind the later clients are. The runner sends a join only after `session_start`, a repeated join of a known client fires nothing, and the last client leaves through the session end (no separate leave).
+- `disconnectClient(sessionId, { clientId?, reason? })` ends one participant; without `clientId` it behaves as before.
+- In a session with several participants, `onSpeechEvent`, `onUserSpeechFinal` and `onUserLanguage` carry an optional `clientId` naming who spoke. It is `undefined` on older runners and for events no single participant caused.
+- `onDtmf({ sessionId, clientId, digit })` fires once per key the caller presses. `onClientStateChange({ sessionId, clientId, state })` fires when a phone leg changes state.
+
 For LLM agents, `defineTool({ requiresVerifiedUser: true, ... })` keeps a tool away from the model until the user is verified (handlers read `ctx.user`, never an id from the model's input). `createLlmAgent({ endUserTools: true })` adds `get_previous_conversations` and `get_current_user`.
 
 ### Shared Redis (project-scoped)
@@ -811,6 +844,28 @@ A sub-flow can run in its own language, so one flow serves callers in several la
 
 The `airline-support` template is a bilingual (English and Spanish) support desk built this way: the main flow asks which language the caller wants and calls a `desk` sub-flow with `"language": "{{lang}}"`, and the desk calls the baggage, rebooking, refund and hand-off sub-flows without a `language` of their own. In a tests file, `expect.languages` lists the languages the run switched to, in order, restores included: `["es", "en"]` for a Spanish call that ended normally, `[]` for a call that never switched.
 
+#### Phone calls in flows
+
+On a phone session (`ctx.call` is set) a flow can read the call and work with the keypad. Nothing here changes a flow that never runs on a phone.
+
+- `{{session.transport}}` is `sip` on a phone session and `webrtc` otherwise. (`{{session.channel}}` is unchanged: `voice` or `chat`, how the caller is answered.)
+- Variables: `{{call.from}}`, `{{call.to}}` (numbers), `{{call.callId}}` and `{{call.headers.<name>}}` (only headers the trunk passes through). On a browser session they render empty and a rule sees them as missing.
+- `listen` takes `dtmf: { maxDigits, terminator, timeoutMs }`. `maxDigits` is 1 to 32 (default 1), `terminator` is `#` or `*` and is not stored, and `timeoutMs` (500 to 60000, default 5000) is the longest pause between two digits once the first has arrived. The first digit replaces the node's no-input timer. When the entry ends, `{{last.source}}` is `dtmf` and `{{last.digits}}` holds the digits. Speech still ends the node as before; then `{{last.source}}` is `speech` and `{{last.transcript}}` holds the words. These two variables are set only on a `listen` node that has `dtmf`. Digits that arrive while no such `listen` node waits are dropped, When the session started with a phone call, only digits from that caller count and digits from other clients are ignored. On a session a browser started, or with a runner that does not report the client, digits from any client count.
+- `recording` with `action` `start`, `pause`, `resume` or `stop` calls the matching recording function. It goes to `next` when the runner applied it and to `onFailed` otherwise (recording disabled, not supported, timeout).
+- `send_dtmf` plays `digits` to the phone caller, for example to move through a remote menu. `digits` is a literal or a template such as `{{extension}}#`; after rendering it must be 1 to 32 characters from `0-9`, `*`, `#`, `A-D` and `,` (a 500 ms pause). A literal that breaks this is a validation error (`FLOW_DTMF_DIGITS_INVALID`); a rendered one that breaks it takes `onFailed` without sending anything. `client` optionally names the client id to send to (a template is allowed); by default it is the session's phone client. It goes to `next` when the digits were sent and to `onFailed` for any other result, including a session without a phone leg.
+
+```json
+{
+  "id": "ask-pin",
+  "type": "listen",
+  "dtmf": { "maxDigits": 4, "terminator": "#" },
+  "next": "check",
+  "onNoInput": "ask-pin"
+}
+```
+
+In flow tests, `run.dtmf("1234#")` presses keys and `run.sentDtmf` lists the digit strings the flow sent.
+
 #### Complete example
 
 A main flow that asks for an order number, looks the order up in an isolated sub-flow, and hands any unhandled failure to an error-handler sub-flow.
@@ -933,7 +988,7 @@ test("an invoice question gets the invoice status", async () => {
 
 `createFlowTestRun(flow, options)` validates the flow first and throws `FlowTestError` with `FLOW_INVALID` (or `MOCKS_INVALID`, `CASE_UNKNOWN`). Options: `mocks`, `cases` (node id to case name), `override` (an inline answer for a node, wins over `cases`), `vars`, `channel` (`"chat"` by default), `now`, `maxStepsPerTurn` and `http`. A node with no mock answer fails with `MOCK_MISSING` and the node id. Node ids inside a sub-flow are `<sub-flow>/<node id>`.
 
-The run gives you `start()`, `say(text)`, `silence()` and `stop()`, and the state `replies`, `path`, `vars`, `ended`, `errors` and `trace`. `silence()` is a caller who stays quiet: it fires the `listen` node's no-input timer. A `wait` node advances a virtual clock, so a test never sleeps. Calling `say` before `start` throws `NOT_STARTED`, and after the call ended `ALREADY_ENDED`. Each turn returns the replies, path and end state of that turn only; `run.path` covers the whole run.
+The run gives you `start()`, `say(text)`, `dtmf(digits)`, `silence()` and `stop()`, and the state `replies`, `path`, `vars`, `ended`, `errors` and `trace`. `silence()` is a caller who stays quiet: it fires the `listen` node's no-input timer. A `wait` node advances a virtual clock, so a test never sleeps. Calling `say` before `start` throws `NOT_STARTED`, and after the call ended `ALREADY_ENDED`. Each turn returns the replies, path and end state of that turn only; `run.path` covers the whole run.
 
 Matchers: `toHaveVisited(id | ids)` (in order, other nodes may sit between), `toHaveSaid(text | regex)`, `toHaveEndedWith(reason)`, `toHaveHandledError(nodeId, code?)`, `toHaveUnhandledError(code?)` and `toHaveVar(name, value?)`.
 

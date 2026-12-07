@@ -248,6 +248,7 @@ describe("defineAgent", () => {
           PROJECT_ID: "proj",
           BUILD_ID: "build-1",
         },
+        channel: "webrtc",
         recordingAvailable: false,
         conversationHistoryAvailable: false,
         mixAvailable: false,
@@ -292,6 +293,7 @@ describe("defineAgent", () => {
       expect(onSessionStart).toHaveBeenCalledWith({
         sessionId: "peer-delay-default",
         env: { SESSION_ID: "peer-delay-default" },
+        channel: "webrtc",
         recordingAvailable: false,
         conversationHistoryAvailable: false,
         mixAvailable: false,
@@ -344,6 +346,7 @@ describe("defineAgent", () => {
       expect(onSessionStart).toHaveBeenCalledWith({
         sessionId: "peer-delay-custom",
         env: { SESSION_ID: "peer-delay-custom" },
+        channel: "webrtc",
         recordingAvailable: false,
         conversationHistoryAvailable: false,
         mixAvailable: false,
@@ -389,6 +392,7 @@ describe("defineAgent", () => {
         expect(onSessionStart).toHaveBeenCalledWith({
           sessionId: "peer-delay-disabled",
           env: { SESSION_ID: "peer-delay-disabled" },
+          channel: "webrtc",
           recordingAvailable: false,
           conversationHistoryAvailable: false,
           mixAvailable: false,
@@ -1516,6 +1520,55 @@ describe("conversation history control", () => {
     capture.restore();
   });
 
+  it("passes channel, call and client to onClientJoin and client to onClientLeave", async () => {
+    const capture = installProcessMessageCapture();
+    const onClientJoin = vi.fn();
+    const onClientLeave = vi.fn();
+    defineAgent({ onClientJoin, onClientLeave });
+    const call = {
+      callId: "c-1",
+      direction: "inbound" as const,
+      from: { number: "+15550001", displayName: "Ann" },
+      to: { number: "+15550002" },
+      headers: { "X-Plan": "pro" },
+    };
+    const client = { clientId: "client-1", kind: "phone" as const, call };
+    capture.emit({
+      type: "session_start",
+      sessionId: "peer-sip",
+      env: {},
+      channel: "sip",
+      call,
+      client,
+    });
+    await vi.waitFor(() => expect(onClientJoin).toHaveBeenCalled());
+    expect(onClientJoin.mock.calls[0]![0]).toMatchObject({
+      channel: "sip",
+      call,
+      client,
+    });
+    capture.emit({ type: "session_end", sessionId: "peer-sip" });
+    await vi.waitFor(() => expect(onClientLeave).toHaveBeenCalled());
+    expect(onClientLeave.mock.calls[0]![0]).toEqual({
+      sessionId: "peer-sip",
+      client,
+    });
+    capture.restore();
+  });
+
+  it("defaults channel to webrtc and omits call and client when session_start has none", async () => {
+    const capture = installProcessMessageCapture();
+    const onSessionStart = vi.fn();
+    defineAgent({ onSessionStart });
+    capture.emit({ type: "session_start", sessionId: "peer-w", env: {} });
+    await vi.waitFor(() => expect(onSessionStart).toHaveBeenCalled());
+    const ctx = onSessionStart.mock.calls[0]![0];
+    expect(ctx.channel).toBe("webrtc");
+    expect(ctx).not.toHaveProperty("call");
+    expect(ctx).not.toHaveProperty("client");
+    capture.restore();
+  });
+
   it("reads ctx.user from AGENT_END_USER when session_start has no endUser", async () => {
     const capture = installProcessMessageCapture();
     const onSessionStart = vi.fn();
@@ -2159,6 +2212,7 @@ describe("session_start recordingAvailable", () => {
     expect(onSessionStart).toHaveBeenCalledWith({
       sessionId: "peer-1",
       env: { SESSION_ID: "peer-1" },
+      channel: "webrtc",
       recordingAvailable: true,
       conversationHistoryAvailable: false,
       mixAvailable: false,
@@ -2185,6 +2239,7 @@ describe("session_start recordingAvailable", () => {
     expect(onSessionStart).toHaveBeenCalledWith({
       sessionId: "peer-1",
       env: { SESSION_ID: "peer-1" },
+      channel: "webrtc",
       recordingAvailable: false,
       conversationHistoryAvailable: false,
       mixAvailable: false,

@@ -644,6 +644,25 @@
                 "type": "integer",
                 "minimum": 1
               },
+              "dtmf": {
+                "type": "object",
+                "properties": {
+                  "maxDigits": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 32
+                  },
+                  "terminator": {
+                    "enum": ["#", "*"]
+                  },
+                  "timeoutMs": {
+                    "type": "integer",
+                    "minimum": 500,
+                    "maximum": 60000
+                  }
+                },
+                "additionalProperties": false
+              },
               "next": {
                 "type": "string"
               },
@@ -1095,6 +1114,61 @@
               }
             },
             "required": ["id", "type", "instructions", "send", "next"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+              },
+              "type": {
+                "const": "recording"
+              },
+              "label": {
+                "type": "string"
+              },
+              "action": {
+                "enum": ["start", "pause", "resume", "stop"]
+              },
+              "next": {
+                "type": "string"
+              },
+              "onFailed": {
+                "type": "string"
+              }
+            },
+            "required": ["id", "type", "action", "next", "onFailed"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+              },
+              "type": {
+                "const": "send_dtmf"
+              },
+              "label": {
+                "type": "string"
+              },
+              "digits": {
+                "type": "string"
+              },
+              "client": {
+                "type": "string"
+              },
+              "next": {
+                "type": "string"
+              },
+              "onFailed": {
+                "type": "string"
+              }
+            },
+            "required": ["id", "type", "digits", "next", "onFailed"],
             "additionalProperties": false
           },
           {
@@ -1746,6 +1820,25 @@
                       "type": "integer",
                       "minimum": 1
                     },
+                    "dtmf": {
+                      "type": "object",
+                      "properties": {
+                        "maxDigits": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 32
+                        },
+                        "terminator": {
+                          "enum": ["#", "*"]
+                        },
+                        "timeoutMs": {
+                          "type": "integer",
+                          "minimum": 500,
+                          "maximum": 60000
+                        }
+                      },
+                      "additionalProperties": false
+                    },
                     "next": {
                       "type": "string"
                     },
@@ -2197,6 +2290,61 @@
                     }
                   },
                   "required": ["id", "type", "instructions", "send", "next"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                    },
+                    "type": {
+                      "const": "recording"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "action": {
+                      "enum": ["start", "pause", "resume", "stop"]
+                    },
+                    "next": {
+                      "type": "string"
+                    },
+                    "onFailed": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "type", "action", "next", "onFailed"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                    },
+                    "type": {
+                      "const": "send_dtmf"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "digits": {
+                      "type": "string"
+                    },
+                    "client": {
+                      "type": "string"
+                    },
+                    "next": {
+                      "type": "string"
+                    },
+                    "onFailed": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "type", "digits", "next", "onFailed"],
                   "additionalProperties": false
                 },
                 {

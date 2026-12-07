@@ -67,6 +67,10 @@ export interface FlowTestTurn {
 export interface FlowTestRun {
   start(): Promise<FlowTestTurn>;
   say(text: string, o?: { language?: string }): Promise<FlowTestTurn>;
+  /** A phone caller presses keys: each character of `digits` is one key press. */
+  dtmf(digits: string): Promise<FlowTestTurn>;
+  /** Digit strings the flow sent with `send_dtmf` nodes, in order. */
+  readonly sentDtmf: string[];
   /** Fires the earliest pending timer (the listen no-input timer) and runs to idle. */
   silence(): Promise<FlowTestTurn>;
   stop(): void;
@@ -162,6 +166,7 @@ export function createFlowTestRun(
     t!.fn();
   };
 
+  const sentDtmf: string[] = [];
   const mock = createMockEffects(
     {
       speak(text) {
@@ -195,6 +200,7 @@ export function createFlowTestRun(
     },
     merged,
     {
+      sentDtmf,
       pick: (id, cases) => {
         const want =
           opts.override && Object.hasOwn(opts.override, id)
@@ -334,6 +340,18 @@ export function createFlowTestRun(
           ...(o.language !== undefined ? { language: o.language } : {}),
         }),
       );
+    },
+    async dtmf(digits) {
+      if (!started)
+        throw new FlowTestError("NOT_STARTED", "call start() before dtmf()");
+      if (ended || session.ended)
+        throw new FlowTestError("ALREADY_ENDED", "the flow has ended");
+      return turn(async () => {
+        for (const d of digits) await session.onDtmf(d);
+      });
+    },
+    get sentDtmf() {
+      return [...sentDtmf];
     },
     async silence() {
       if (!started)

@@ -56,6 +56,20 @@ This does **not** replace a voice roundtrip with mic/WebRTC — deploy to the Vo
 For repository-local verify scripts, `dist/cli.js` is generated from `src/cli.ts` by `npm run build:lib`.
 That is the package-local `@voicethere/agent` CLI artifact (not `@voicethere/cli`).
 
+### Reading tool names from a built bundle (`@voicethere/agent/build`)
+
+`readBundleToolNames(bundlePath, opts?)` runs a built bundle in the same sandboxed child the local MCP server uses and returns the names of its custom tools:
+
+```ts
+import { readBundleToolNames } from "@voicethere/agent/build";
+
+const res = await readBundleToolNames("./dist/agent.js", { timeoutMs: 30_000 });
+if (res.names) console.log(res.names); // ["lookup_order", ...]
+else console.warn(res.reason); // "timeout" | "load_failed" | "no_tools"
+```
+
+It never throws. The child is killed on timeout and gone before the promise settles. Options: `timeoutMs` (default 30 s), `cwd` (base for a relative path) and `log` (one line with `waitedMs` on a failed read).
+
 ## Live browser test page (local stack)
 
 The live harness runs fully from the `agent` repo:

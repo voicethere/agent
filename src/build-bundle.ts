@@ -4,6 +4,13 @@ import { dirname, resolve } from "node:path";
 
 import * as esbuild from "esbuild";
 
+export {
+  readBundleToolNames,
+  type BundleToolNames,
+  type BundleToolNamesFailReason,
+  type ReadBundleToolNamesOptions,
+} from "./build/bundle-tool-names.js";
+
 export interface BuildAgentBundleOptions {
   /** Agent source entry (TypeScript or JavaScript). */
   entry: string;

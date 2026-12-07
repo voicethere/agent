@@ -61,15 +61,6 @@ function useTemplate(name: string): void {
   cpSync(join(TEMPLATES, name), root, { recursive: true });
 }
 
-/** tools.ts without the `CustomTool` annotation, so the custom tool scan is complete. */
-function useScannableTools(): void {
-  const p = join(root, "tools.ts");
-  const src = readFileSync(p, "utf8")
-    .replace("import { defineTool, type CustomTool }", "import { defineTool }")
-    .replace("tools: CustomTool[]", "tools");
-  writeFileSync(p, src);
-}
-
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "vt-flow-"));
   secrets = [];
@@ -285,7 +276,6 @@ describe("flow tools", () => {
 
   it("flow_validate flags a tool node naming an unknown tool when the scan is complete", async () => {
     useTemplate("airline-support");
-    useScannableTools();
     await connect(root);
     const { out: loaded } = await call("flow_load");
     expect(loaded.customToolsComplete).toBe(true);
@@ -305,6 +295,11 @@ describe("flow tools", () => {
 
   it("flow_validate skips the tool check when the scan is incomplete", async () => {
     useTemplate("airline-support");
+    const p = join(root, "tools.ts");
+    writeFileSync(
+      p,
+      `${readFileSync(p, "utf8")}\nconst extra = { name: "x", description: "d", inputSchema: {}, handler: async () => "" };\n`,
+    );
     await connect(root);
     const { out: loaded } = await call("flow_load");
     expect(loaded.customToolsComplete).toBe(false);
@@ -320,7 +315,6 @@ describe("flow tools", () => {
 
   it("flow_validate skips the tool check when the flow declares an MCP tool source", async () => {
     useTemplate("airline-support");
-    useScannableTools();
     await connect(root);
     const { out: loaded } = await call("flow_load");
     const doc = structuredClone(loaded.doc);
@@ -341,7 +335,6 @@ describe("flow tools", () => {
 
   it("tools_list_custom lists the defineTool names", async () => {
     useTemplate("airline-support");
-    useScannableTools();
     await connect(root);
     const { out } = await call("tools_list_custom");
     expect(out).toEqual({

@@ -8,7 +8,7 @@ import { scanCustomToolNames } from "../../src/mcp/custom-tool-names.js";
 const file = (content: string, p = "tools.ts") => [{ path: p, content }];
 
 describe("scanCustomToolNames", () => {
-  it("reads the airline-support template's four tools, but not complete (its `CustomTool[]` annotation)", () => {
+  it("airline-support tools.ts as shipped is complete", () => {
     const content = readFileSync(
       join(__dirname, "../../templates/airline-support/tools.ts"),
       "utf8",
@@ -20,31 +20,72 @@ describe("scanCustomToolNames", () => {
         "rebook_options",
         "refund_eligibility",
       ],
-      // The template annotates `tools: CustomTool[]`. A `CustomTool` mention outside an
-      // import may hide a tool built without defineTool, so the scan stays unsure.
-      complete: false,
+      complete: true,
     });
   });
 
-  it("the same four tools without the CustomTool annotation are complete", () => {
-    const content = readFileSync(
-      join(__dirname, "../../templates/airline-support/tools.ts"),
-      "utf8",
-    )
-      .replace(
-        "import { defineTool, type CustomTool }",
-        "import { defineTool }",
-      )
-      .replace("tools: CustomTool[]", "tools");
-    expect(scanCustomToolNames(file(content))).toEqual({
-      names: [
-        "bag_status",
-        "lookup_booking",
-        "rebook_options",
-        "refund_eligibility",
-      ],
+  it("the flow-agent and llm-docs-rag tools.ts as shipped are complete", () => {
+    for (const t of ["flow-agent", "llm-docs-rag"]) {
+      const content = readFileSync(
+        join(__dirname, `../../templates/${t}/tools.ts`),
+        "utf8",
+      );
+      expect(scanCustomToolNames(file(content))).toEqual({
+        names: [],
+        complete: true,
+      });
+    }
+  });
+
+  it("CustomTool[] array with a spread is incomplete", () => {
+    const src = `const tools: CustomTool[] = [...base, a]`;
+    expect(scanCustomToolNames(file(src)).complete).toBe(false);
+  });
+
+  it("CustomTool[] array with an object literal is incomplete", () => {
+    const src = `const tools: CustomTool[] = [{ name: "x", description: "d", inputSchema: {}, run: 1 }]`;
+    expect(scanCustomToolNames(file(src)).complete).toBe(false);
+  });
+
+  it("CustomTool[] array with a non-defineTool identifier is incomplete", () => {
+    const src = `const x = make(); const tools: CustomTool[] = [x]`;
+    expect(scanCustomToolNames(file(src)).complete).toBe(false);
+  });
+
+  it("CustomTool[] array with another call or a member access is incomplete", () => {
+    expect(
+      scanCustomToolNames(file(`const tools: CustomTool[] = [make()]`))
+        .complete,
+    ).toBe(false);
+    expect(
+      scanCustomToolNames(file(`const tools: CustomTool[] = [a.b]`)).complete,
+    ).toBe(false);
+  });
+
+  it("CustomTool[] array with inline defineTool calls is complete", () => {
+    const src = `export const tools: CustomTool[] = [\n  defineTool({ name: "a", handler: () => "" }),\n  defineTool<{ x: 1 }>({ name: "b", handler: () => "" }),\n];`;
+    expect(scanCustomToolNames(file(src))).toEqual({
+      names: ["a", "b"],
       complete: true,
     });
+  });
+
+  it("CustomTool[] array of identifiers bound to defineTool is complete", () => {
+    const src = `const a = defineTool({ name: "a", handler: () => "" });\nconst tools: CustomTool[] = [a];`;
+    expect(scanCustomToolNames(file(src))).toEqual({
+      names: ["a"],
+      complete: true,
+    });
+  });
+
+  it("satisfies CustomTool[] is incomplete", () => {
+    const src = `const tools = [defineTool({ name: "a", handler: () => "" })] satisfies CustomTool[];`;
+    expect(scanCustomToolNames(file(src)).complete).toBe(false);
+  });
+
+  it("as CustomTool[] is incomplete", () => {
+    const src = `const tools = [defineTool({ name: "a", handler: () => "" })] as CustomTool[];`;
+    expect(scanCustomToolNames(file(src)).complete).toBe(false);
   });
 
   it("a variable name makes the scan incomplete", () => {

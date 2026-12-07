@@ -122,6 +122,84 @@ function nameOfCall(orig: string, skel: string, brace: number): CallName {
   return { kind: "dynamic" };
 }
 
+/** Index after the bracket group opened at `open` (`(`, `[` or `{`), or -1. */
+function skipGroup(s: string, open: number): number {
+  let depth = 0;
+  for (let k = open; k < s.length; k++) {
+    const c = s[k]!;
+    if (c === "{" || c === "[" || c === "(") depth++;
+    else if (c === "}" || c === "]" || c === ")") {
+      depth--;
+      if (depth === 0) return k + 1;
+    }
+  }
+  return -1;
+}
+
+const DEFINE_CALL = /^(?:[\w$]+\.)?defineTool(?![\w$])/;
+
+/** True when the whole element is one `defineTool(...)` call (generics allowed). */
+function isInlineDefineToolCall(el: string): boolean {
+  const m = DEFINE_CALL.exec(el);
+  if (!m) return false;
+  let i = skipSpace(el, m[0].length);
+  if (el[i] === "<") {
+    i = skipAngles(el, i);
+    if (i === -1) return false;
+    i = skipSpace(el, i);
+  }
+  if (el[i] !== "(") return false;
+  const end = skipGroup(el, i);
+  return end !== -1 && el.slice(end).trim() === "";
+}
+
+/**
+ * Blanks the `CustomTool` word of each `const|let <ident>: CustomTool[] = [ ... ]` whose
+ * elements are all `defineTool(...)` calls or identifiers bound by `const x = defineTool(`.
+ * Any other element leaves the mention in place, so the caller reports the scan incomplete.
+ */
+function allowAnnotatedToolArrays(skel: string): string {
+  const out = skel.split("");
+  const decl =
+    /(?<![\w$.])(?:const|let)\s+([\w$]+)\s*:\s*(CustomTool)\s*\[\s*\]\s*=\s*\[/g;
+  for (const m of skel.matchAll(decl)) {
+    const open = m.index + m[0].length - 1;
+    const end = skipGroup(skel, open);
+    if (end === -1) continue;
+    const body = skel.slice(open + 1, end - 1);
+    // Split at top-level commas.
+    const elements: string[] = [];
+    let depth = 0;
+    let from = 0;
+    for (let k = 0; k < body.length; k++) {
+      const c = body[k]!;
+      if (c === "{" || c === "[" || c === "(") depth++;
+      else if (c === "}" || c === "]" || c === ")") depth--;
+      else if (c === "," && depth === 0) {
+        elements.push(body.slice(from, k));
+        from = k + 1;
+      }
+    }
+    elements.push(body.slice(from));
+    const items = elements.map((e) => e.trim());
+    // A trailing comma leaves one empty last element; an empty element elsewhere is a hole.
+    if (items.length > 0 && items[items.length - 1] === "") items.pop();
+    const allowed = items.every((el) => {
+      if (/^[\w$]+$/.test(el)) {
+        const bound = new RegExp(
+          `(?<![\\w$.])const\\s+${el.replace(/\$/g, "\\$")}\\s*=\\s*(?:[\\w$]+\\.)?defineTool(?![\\w$])`,
+        );
+        return bound.test(skel);
+      }
+      return isInlineDefineToolCall(el);
+    });
+    if (!allowed) continue;
+    const at = m.index + m[0].indexOf("CustomTool", m[0].indexOf(":"));
+    for (let k = at; k < at + "CustomTool".length; k++) out[k] = " ";
+  }
+  return out.join("");
+}
+
 export function scanCustomToolNames(files: readonly ScanFile[]): ScanResult {
   const names = new Set<string>();
   let complete = true;
@@ -140,7 +218,13 @@ export function scanCustomToolNames(files: readonly ScanFile[]): ScanResult {
       /\bimport\b[^;]*?\bfrom\s*(['"])\s*\1/g,
       "",
     );
-    if (/(?<![\w$.])CustomTool(?![\w$])/.test(withoutImports)) complete = false;
+    if (
+      /(?<![\w$.])CustomTool(?![\w$])/.test(
+        allowAnnotatedToolArrays(withoutImports),
+      )
+    ) {
+      complete = false;
+    }
     const handlers = (skel.match(/(?<![\w$.])handler\s*[:(]/g) ?? []).length;
     let calls = 0;
     for (const match of skel.matchAll(/(?<![\w$])defineTool(?![\w$])/g)) {

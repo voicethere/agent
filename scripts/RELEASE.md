@@ -30,7 +30,7 @@ You do **not** pre-create `@voicethere/agent` in the npm UI — the **first** `n
 You **do** need the **`voicethere`** scope on npm:
 
 1. Sign in at [npmjs.com](https://www.npmjs.com) as an org admin.
-2. Confirm the org exists: [npmjs.com/org/voicethere](https://www.npmjs.com/org/voicethere) (0 packages is fine).
+3. **Members** → invite each maintainer who may publish or manage the trusted publisher settings.
 3. **Members** → invite the npm user whose token will power CI (or use an org-owner account for the token).
 4. That member needs permission to **publish** packages under `@voicethere` (Developer or Owner).
 

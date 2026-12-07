@@ -1,0 +1,161 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://voicethere.io/schema/voicethere.project.schema.json",
+  "title": "VoiceThere local project settings",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version"],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "const": 1
+    },
+    "entryPath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "voice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stt", "tts"],
+      "properties": {
+        "stt": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["provider", "modelId"],
+              "properties": {
+                "provider": {
+                  "const": "local-sherpa"
+                },
+                "modelId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["provider", "apiKeySecret"],
+              "properties": {
+                "provider": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "not": {
+                    "const": "local-sherpa"
+                  }
+                },
+                "model": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "language": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "apiKeySecret": {
+                  "type": "string",
+                  "pattern": "^[A-Z][A-Z0-9_]{1,63}$",
+                  "description": "Must start with the provider id upper-cased, with - as _ (checked in code)."
+                }
+              }
+            }
+          ]
+        },
+        "tts": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["provider", "modelId"],
+              "properties": {
+                "provider": {
+                  "const": "local-sherpa"
+                },
+                "modelId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["provider", "apiKeySecret"],
+              "properties": {
+                "provider": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "not": {
+                    "const": "local-sherpa"
+                  }
+                },
+                "model": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "voice": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "apiKeySecret": {
+                  "type": "string",
+                  "pattern": "^[A-Z][A-Z0-9_]{1,63}$",
+                  "description": "Must start with the provider id upper-cased, with - as _ (checked in code)."
+                }
+              }
+            }
+          ]
+        },
+        "languageId": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["enabled", "modelId"],
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "modelId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "allowlist": {
+              "type": "array",
+              "maxItems": 20,
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z]{2}$"
+              }
+            }
+          }
+        }
+      }
+    },
+    "env": {
+      "type": "object",
+      "maxProperties": 64,
+      "propertyNames": {
+        "pattern": "^AGENT_[A-Z0-9_]+$",
+        "maxLength": 128
+      },
+      "additionalProperties": {
+        "type": "string",
+        "maxLength": 8192
+      }
+    }
+  }
+}

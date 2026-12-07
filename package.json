@@ -86,6 +86,11 @@
       "require": "./schema/voicethere.llm.schema.json",
       "default": "./schema/voicethere.llm.schema.json"
     },
+    "./project/schema.json": {
+      "import": "./schema/voicethere.project.schema.json",
+      "require": "./schema/voicethere.project.schema.json",
+      "default": "./schema/voicethere.project.schema.json"
+    },
     "./flow/schema.json": {
       "import": "./schema/voicethere.flow.schema.json",
       "require": "./schema/voicethere.flow.schema.json",

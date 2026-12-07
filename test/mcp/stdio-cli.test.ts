@@ -1,0 +1,76 @@
+import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+const CLI = join(__dirname, "../../dist/cli.js");
+let dir: string;
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "vt-stdio-"));
+});
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe("mcp over stdio", () => {
+  it("answers initialize and tools/list with JSON-RPC only on stdout", async () => {
+    const child = spawn(process.execPath, [CLI, "mcp", dir], {
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    let out = "";
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (d: string) => {
+      out += d;
+    });
+    const send = (m: unknown): void => {
+      child.stdin.write(JSON.stringify(m) + "\n");
+    };
+    const lines = (): string[] => out.split("\n").filter((l) => l.length > 0);
+    const waitFor = async (id: number): Promise<void> => {
+      const deadline = Date.now() + 10_000;
+      while (Date.now() < deadline) {
+        if (lines().some((l) => JSON.parse(l).id === id)) return;
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      throw new Error(`no response for id ${id}`);
+    };
+    try {
+      send({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: {
+          protocolVersion: "2025-06-18",
+          capabilities: {},
+          clientInfo: { name: "t", version: "0" },
+        },
+      });
+      await waitFor(1);
+      send({ jsonrpc: "2.0", method: "notifications/initialized" });
+      send({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
+      await waitFor(2);
+    } finally {
+      child.kill();
+    }
+    const parsed = lines().map((l) => JSON.parse(l) as Record<string, unknown>);
+    for (const m of parsed) expect(m.jsonrpc).toBe("2.0");
+    const list = parsed.find((m) => m.id === 2) as {
+      result: { tools: Array<{ name: string }> };
+    };
+    expect(list.result.tools.map((t) => t.name)).toContain("project_info");
+  });
+
+  it("exits 2 with a message for --http until HTTP mode lands", async () => {
+    const child = spawn(process.execPath, [CLI, "mcp", dir, "--http"]);
+    let err = "";
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (d: string) => {
+      err += d;
+    });
+    const code = await new Promise<number | null>((r) => child.on("close", r));
+    expect(code).toBe(2);
+    expect(err).toContain("HTTP mode arrives in the next version");
+  });
+});

@@ -1124,7 +1124,7 @@ npx @voicethere/agent verify   # build + static checks
 
 ## Local MCP server
 
-`npx @voicethere/agent mcp [dir]` starts an MCP server for the project in `dir` (default: the current directory). It lets an AI coding tool, or the dashboard at `app.voicethere.dev`, read and edit your flow, run its tests, chat with the agent and, with the optional packages below, hold a voice call, all on your machine. Nothing leaves it unless your agent code calls out.
+`npx @voicethere/agent mcp [dir]` starts an MCP server for the project in `dir` (default: the current directory). It lets an AI coding tool, or the dashboard at `app.voicethere.dev`, read and edit your flow, run its tests, chat with the agent and, with the optional packages below, hold a voice call, all on your machine. The project's files stay on your machine; the server sends them only to the paired dashboard tab, and network calls come from model downloads, the dashboard's key check, speech vendors you configure and your own agent code. Point it only at projects you trust: the server builds and runs the project's agent code.
 
 ### Connect a coding tool (stdio)
 
@@ -1141,13 +1141,15 @@ Cursor, in `.cursor/mcp.json`:
   "mcpServers": {
     "voicethere": {
       "command": "npx",
-      "args": ["@voicethere/agent", "mcp", "."]
+      "args": ["@voicethere/agent", "mcp", "/path/to/project"]
     }
   }
 }
 ```
 
-A stdio client starts the server itself and talks to it over the pipe, so it acts with your permissions on the project folder. Point it only at projects you trust: the server builds and runs the project's agent code.
+Use the absolute path of the project folder. See Cursor's MCP documentation for where the config file lives.
+
+A stdio client starts the server itself and talks to it over the pipe, so it acts with your permissions on the project folder.
 
 ### Connect the dashboard (HTTP and pairing)
 
@@ -1155,7 +1157,7 @@ A stdio client starts the server itself and talks to it over the pipe, so it act
 npx @voicethere/agent mcp /path/to/project --http
 ```
 
-The server listens on `127.0.0.1` only (port 4870; `--port 0` picks a free one). The dashboard pairs with it in two steps. The terminal prints an 8-digit code, and the dashboard presents a signed grant that you approve with that code. A session is then bound to the dashboard's Origin and to one project, so another tab or site cannot reuse it. Further dashboard origins need `--allow-origin <origin>`. Other options: `--models-dir <path>`, `--pairing-output text|json`, `--grant-keys-url <origin>=<url>` and `--grant-public-key <origin>=<file>`; `--help` lists them all.
+The server listens on `127.0.0.1` only (port 4870; `--port 0` picks a free one). The dashboard first sends a grant signed by VoiceThere. The server checks it and only then prints the verified user, organization and project with an 8-digit code in the terminal. You type that code into the dashboard. A session is then bound to the dashboard's Origin and to one project, so a page on another site cannot use it. Further dashboard origins need `--allow-origin <origin>`. Other options: `--models-dir <path>`, `--pairing-output text|json`, `--grant-keys-url <origin>=<url>` and `--grant-public-key <origin>=<file>`; `--help` lists them all.
 
 ### Tools
 
@@ -1168,7 +1170,7 @@ The server listens on `127.0.0.1` only (port 4870; `--port 0` picks a free one).
 | Models | `models_list`, `models_download`, `models_download_status` |
 | Voice | `voice_config_get`, `voice_session_start`, `voice_session_stop` |
 
-Writes take an `expectedRevision`; a stale one fails with `CONFLICT`, so two editors cannot overwrite each other. Errors come back as `{ "code", "message" }` with codes such as `PATH_DENIED`, `INVALID`, `NOT_FOUND` and `BUILD_FAILED`.
+File, flow and settings writes take an `expectedRevision`; a stale one fails with `CONFLICT`, so two editors cannot overwrite each other. Errors come back as `{ "code", "message" }` with codes such as `PATH_DENIED`, `INVALID`, `NOT_FOUND` and `BUILD_FAILED`.
 
 Settings live in `voicethere.project.json`. Secrets are written to `.voicethere/secrets.env` (mode 0600, git-ignored) and their values are never returned by any tool. `tools_list_custom` gets the names of your `defineTool` tools by loading the built agent in a sandboxed child process.
 
@@ -1188,7 +1190,7 @@ Voice signaling opens no port of its own. It runs inside the same process behind
 
 - On Windows the bundled `tar` (bsdtar) may lack bzip2 support, so a model download can fail there. Use vendor keys instead.
 - `WEBRTC_DEBUG=1` output contains the per-session voice credential. Do not share those logs.
-- One text chat and one voice session run at a time, and a flow has at most 4 live simulator sessions.
+- One agent session runs at a time, either a text chat or a voice call. Starting a voice call ends a running chat; starting a chat during a call fails with `SESSION_ACTIVE`. At most 4 simulator sessions stay live; starting a fifth stops the oldest.
 
 ## Release
 

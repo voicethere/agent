@@ -11,7 +11,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 ### Added
 
 - `npx @voicethere/agent mcp [dir]`: a local MCP server for a project. It speaks stdio for coding tools and, with `--http`, serves the dashboard on `127.0.0.1` only. HTTP clients pair with an 8-digit terminal code plus a signed grant from the dashboard, and each session is bound to the dashboard's Origin and the project.
-- Tools for files (`project_*`), flows (`flow_load`, `flow_validate`, `flow_save`, `flow_run_tests`, `flow_sim_*`, `tools_list_custom`), text chat (`chat_*`), settings and write-only secrets (`settings_*`, `secrets_*`) and models (`models_*`). Writes carry an `expectedRevision` and fail with `CONFLICT` when stale.
+- Tools for files (`project_*`), flows (`flow_load`, `flow_validate`, `flow_save`, `flow_run_tests`, `flow_sim_*`, `tools_list_custom`), text chat (`chat_*`), settings and write-only secrets (`settings_*`, `secrets_*`) and models (`models_*`). File, flow and settings writes carry an `expectedRevision` and fail with `CONFLICT` when stale.
 - `voicethere.project.json` for voice, environment and secret names, with the schema at `@voicethere/agent/project/schema.json`. Secret values go to a git-ignored file under `.voicethere/` and are never returned by a tool.
 - Model manager: pinned sherpa STT, TTS and language ID models download with checksums and a safe extract into `--models-dir` (or `VOICETHERE_MODELS_DIR`).
 - Local voice: `voice_config_get`, `voice_session_start` and `voice_session_stop` run the project agent with local speech behind the paired HTTP session. Errors: `VOICE_HTTP_ONLY`, `VOICE_DEPS_MISSING`, `VOICE_NOT_READY`. `azure` and `aws` are not supported locally yet.

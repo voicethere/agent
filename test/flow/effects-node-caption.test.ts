@@ -31,13 +31,13 @@ describe("createNodeEffects spoken caption", () => {
     delete process.env.__CHILD_BUNDLE_PATH__;
   });
 
-  async function start() {
+  async function start(speakControlAvailable = true) {
     defineAgent({});
     capture.emit({
       type: "session_start",
       sessionId: SESSION,
       env: { SESSION_ID: SESSION },
-      speakControlAvailable: true,
+      speakControlAvailable,
     });
     await vi.waitFor(() =>
       expect(all().filter((m) => m.type === "session_start_ack")).toHaveLength(
@@ -140,6 +140,37 @@ describe("createNodeEffects spoken caption", () => {
         type: "assistant_done",
         turnId: "t2",
         status: "interrupted",
+      }),
+    );
+  });
+
+  it("a runner without speak control still completes the caption", async () => {
+    const fx = await start(false);
+    const h = fx.speak("hi", { interruptible: true, turnId: "t3" });
+    await h.done;
+    await vi.waitFor(() =>
+      expect(timeline().at(-1)).toEqual({
+        type: "assistant_done",
+        turnId: "t3",
+        text: "hi",
+        spoken: true,
+        status: "completed",
+      }),
+    );
+  });
+
+  it("a rejected speak closes its caption as failed", async () => {
+    const fx = await start();
+    const h = fx.speak("Bye.", { interruptible: true, turnId: "t4" });
+    // The runtime's speak handle never rejects; a failed speak arrives as status "failed".
+    finish("failed");
+    await h.done;
+    await vi.waitFor(() =>
+      expect(timeline().at(-1)).toMatchObject({
+        type: "assistant_done",
+        turnId: "t4",
+        text: "Bye.",
+        status: "failed",
       }),
     );
   });

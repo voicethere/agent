@@ -93,7 +93,12 @@ interface SpokenCaption {
 
 /** One speak of the caption ended; the last one sends `assistant_done`. */
 function settleCaption(c: SpokenCaption, status: string): void {
-  if (c.status === "completed" && status !== "played") {
+  // "unsupported": a runner without speak control; the audio still plays.
+  if (
+    c.status === "completed" &&
+    status !== "played" &&
+    status !== "unsupported"
+  ) {
     c.status =
       status === "interrupted" || status === "cancelled" ? status : "failed";
   }

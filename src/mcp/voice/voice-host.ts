@@ -196,6 +196,10 @@ interface LiveVoice {
   ownerId: string;
   peer: VoiceCtx | null;
   queued: QueuedItem[];
+  /** Pre-join speaks dropped over `MAX_QUEUED_SPEAK`. */
+  droppedSpeaks: number;
+  /** Pre-join client messages dropped over `MAX_QUEUED_CLIENT_MESSAGES`. */
+  droppedClientMessages: number;
   joinTimer?: ReturnType<typeof setTimeout>;
   startedAt: number;
   /** Lets this session's pod server peer through the proxy; revoked at teardown. */
@@ -317,6 +321,10 @@ export function createVoiceHost(
       if (!s.peer) {
         if (s.queued.filter((q) => "speak" in q).length < MAX_QUEUED_SPEAK)
           s.queued.push({ speak: text });
+        else if (s.droppedSpeaks++ === 0)
+          ctx.log(
+            `[mcp] voice pre-join speaks over cap=${MAX_QUEUED_SPEAK}; dropping newer ones`,
+          );
         return;
       }
       await s.peer.speak(text, { nonBlocking: true });
@@ -330,6 +338,10 @@ export function createVoiceHost(
           MAX_QUEUED_CLIENT_MESSAGES
         )
           s.queued.push({ payload });
+        else if (s.droppedClientMessages++ === 0)
+          ctx.log(
+            `[mcp] voice pre-join client messages over cap=${MAX_QUEUED_CLIENT_MESSAGES}; dropping newer ones`,
+          );
         return;
       }
       s.peer.sendToClient(payload);
@@ -361,6 +373,10 @@ export function createVoiceHost(
         `[mcp] voice signaling join waitedMs=${Date.now() - s.startedAt}`,
       );
       s.peer = v;
+      if (s.droppedSpeaks > 0 || s.droppedClientMessages > 0)
+        ctx.log(
+          `[mcp] voice pre-join dropped speaks=${s.droppedSpeaks} clientMessages=${s.droppedClientMessages}`,
+        );
       for (const q of s.queued.splice(0)) {
         if ("speak" in q)
           void v.speak(q.speak, { nonBlocking: true }).catch(() => undefined);
@@ -482,6 +498,8 @@ export function createVoiceHost(
         ownerId: callerId,
         peer: null,
         queued: [],
+        droppedSpeaks: 0,
+        droppedClientMessages: 0,
         startedAt: Date.now(),
       };
       session = s;

@@ -1,5 +1,13 @@
 import { lstatSync, realpathSync } from "node:fs";
-import { dirname, isAbsolute, join, posix, resolve, sep } from "node:path";
+import {
+  dirname,
+  isAbsolute,
+  join,
+  posix,
+  relative,
+  resolve,
+  sep,
+} from "node:path";
 import { McpToolError } from "./errors.js";
 
 const DENIED_SEGMENTS = new Set([".git", ".voicethere", "node_modules"]);
@@ -13,9 +21,14 @@ function deny(rel: string): never {
   );
 }
 
+/** NFKC then lower case, so `ſ`, `ﬆ` and `ﬅ` fold like the file system does. */
+function foldSegment(segment: string): string {
+  return segment.normalize("NFKC").toLowerCase();
+}
+
 function segmentDenied(segment: string): boolean {
   // Case-insensitive: macOS and Windows file systems fold case.
-  const s = segment.toLowerCase();
+  const s = foldSegment(segment);
   if (DENIED_SEGMENTS.has(s)) return true;
   if (s.startsWith(".env")) return true;
   // `*.local.*`: a `.local.` between a non-empty prefix and suffix.
@@ -60,6 +73,27 @@ function nearestExistingAncestor(p: string): string {
 }
 
 /**
+ * The canonical defence: `onDisk` is a path as the file system spells it
+ * (`realpathSync.native`). True when any segment below `canonicalRoot` is
+ * deny-listed or unlisted, whatever spelling was used to reach it.
+ */
+export function isCanonicalPathDenied(
+  canonicalRoot: string,
+  onDisk: string,
+): boolean {
+  const rel = relative(canonicalRoot, onDisk);
+  if (rel === "") return false;
+  if (rel.startsWith("..") || isAbsolute(rel)) return true;
+  for (const segment of rel.split(sep)) {
+    if (segment === "") continue;
+    if (segmentDenied(segment)) return true;
+    const s = foldSegment(segment);
+    if (s === "dist" || s.startsWith(TMP_PREFIX)) return true;
+  }
+  return false;
+}
+
+/**
  * Resolves a project-relative path to an absolute one, or throws
  * `PATH_DENIED`. Rejects absolute paths, `..`, NUL, the deny-listed segments,
  * anything whose real parent leaves the project root, and symlink targets.
@@ -80,6 +114,19 @@ export function resolveProjectPath(root: string, rel: string): string {
     // Missing target is fine (a new file).
   }
   if (isLink) deny(rel);
+  const canonicalRoot = realpathSync.native(root);
+  if (isCanonicalPathDenied(canonicalRoot, realpathSync.native(ancestor))) {
+    deny(rel);
+  }
+  try {
+    lstatSync(abs);
+    if (isCanonicalPathDenied(canonicalRoot, realpathSync.native(abs))) {
+      deny(rel);
+    }
+  } catch (err) {
+    if (err instanceof McpToolError) throw err;
+    // Missing target: the ancestor check above covers its directory.
+  }
   if (resolve(abs) !== abs) deny(rel);
   return abs;
 }
@@ -93,7 +140,7 @@ export function isListed(rel: string): boolean {
     return false;
   }
   for (const segment of normalized.split("/")) {
-    const s = segment.toLowerCase();
+    const s = foldSegment(segment);
     if (s === "dist" || s.startsWith(TMP_PREFIX)) return false;
   }
   return true;

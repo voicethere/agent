@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { McpToolError } from "../../src/mcp/errors.js";
+import { isCanonicalPathDenied } from "../../src/mcp/path-policy.js";
 import { createWorkspace } from "../../src/mcp/workspace.js";
 
 let root: string;
@@ -195,6 +196,67 @@ describe("workspace", () => {
     ).toBe("PATH_DENIED");
     expect(ws.list()).toEqual([]);
     expect(messages.join("\n")).not.toContain(canary);
+  });
+
+  it("denies deny-listed segments under Unicode case folding", () => {
+    mkdirSync(join(root, "node_modules"));
+    mkdirSync(join(root, "dist"));
+    writeFileSync(join(root, "node_modules", "x.js"), "dep");
+    writeFileSync(join(root, "dist", "x.js"), "built");
+    const ws = createWorkspace(root);
+    const rev = ws.revision();
+    for (const p of [
+      "node_moduleſ/x.js",
+      "diſt/x.js",
+      "diﬆ/x.js",
+      "diﬅ/x.js",
+      ".ﬆ/../.env",
+    ]) {
+      expect(
+        codeOf(() => ws.read(p)),
+        p,
+      ).toBe("PATH_DENIED");
+      expect(
+        codeOf(() => ws.write(p, "x", rev)),
+        p,
+      ).toBe("PATH_DENIED");
+      expect(
+        codeOf(() => ws.remove(p, rev)),
+        p,
+      ).toBe("PATH_DENIED");
+    }
+    expect(readFileSync(join(root, "node_modules", "x.js"), "utf8")).toBe(
+      "dep",
+    );
+    expect(readFileSync(join(root, "dist", "x.js"), "utf8")).toBe("built");
+  });
+
+  it("denies by the on-disk spelling, independent of the lexical check", () => {
+    const canon = "/proj";
+    expect(isCanonicalPathDenied(canon, "/proj/node_modules/x.js")).toBe(true);
+    expect(isCanonicalPathDenied(canon, "/proj/DIST/x.js")).toBe(true);
+    expect(isCanonicalPathDenied(canon, "/proj/.voicethere/secrets.env")).toBe(
+      true,
+    );
+    expect(isCanonicalPathDenied(canon, "/proj/src/a.ts")).toBe(false);
+    expect(isCanonicalPathDenied(canon, "/proj")).toBe(false);
+    expect(isCanonicalPathDenied(canon, "/other/a.ts")).toBe(true);
+  });
+
+  it("apply with a missing deletePath is NOT_FOUND and changes nothing", () => {
+    writeFileSync(join(root, "a.txt"), "keep");
+    const ws = createWorkspace(root);
+    expect(
+      codeOf(() =>
+        ws.apply({
+          expectedRevision: ws.revision(),
+          entryPath: "n.txt",
+          files: [{ path: "n.txt", content: "new" }],
+          deletePaths: ["a.txt", "missing.txt"],
+        }),
+      ),
+    ).toBe("NOT_FOUND");
+    expect(ws.list().map((f) => f.path)).toEqual(["a.txt"]);
   });
 
   it("apply with a directory in deletePaths changes nothing", () => {

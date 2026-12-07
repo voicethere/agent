@@ -1,5 +1,4 @@
-import { FunctionCallingConfigMode, GoogleGenAI } from "@google/genai";
-import type { Content, Part } from "@google/genai";
+import type { Content, GoogleGenAI, Part } from "@google/genai";
 import type {
   EmbeddingsRequest,
   EmbeddingsResult,
@@ -12,6 +11,7 @@ import type {
   LlmStreamEvent,
   LlmToolCall,
 } from "./types.js";
+import { lazy, loadPeerSdk } from "./peer-sdk.js";
 
 export interface GeminiConfig {
   apiKey: string;
@@ -69,14 +69,36 @@ function mapFinish(
   }
 }
 
-export function createGeminiProvider(config: GeminiConfig): LlmProvider {
-  const ai = new GoogleGenAI({
-    apiKey: config.apiKey,
-    ...(config.baseUrl ? { httpOptions: { baseUrl: config.baseUrl } } : {}),
+/**
+ * The `@google/genai` SDK is an optional peer: it is loaded when the provider is first
+ * used, so a bundle that imports this module still loads without it.
+ */
+function geminiClient(config: GeminiConfig): () => Promise<{
+  ai: GoogleGenAI;
+  FunctionCallingConfigMode: typeof import("@google/genai").FunctionCallingConfigMode;
+}> {
+  return lazy(async () => {
+    const sdk = await loadPeerSdk(
+      "@google/genai",
+      "gemini",
+      () => import("@google/genai"),
+    );
+    return {
+      ai: new sdk.GoogleGenAI({
+        apiKey: config.apiKey,
+        ...(config.baseUrl ? { httpOptions: { baseUrl: config.baseUrl } } : {}),
+      }),
+      FunctionCallingConfigMode: sdk.FunctionCallingConfigMode,
+    };
   });
+}
+
+export function createGeminiProvider(config: GeminiConfig): LlmProvider {
+  const gemini = geminiClient(config);
   return {
     id: "gemini",
     async *stream(req: LlmRequest): AsyncIterable<LlmStreamEvent> {
+      const { ai, FunctionCallingConfigMode } = await gemini();
       const stream = await ai.models.generateContentStream({
         model: req.model,
         contents: toContents(req.messages),
@@ -171,13 +193,11 @@ export function createGeminiProvider(config: GeminiConfig): LlmProvider {
  * token count for embeddings, so `inputTokens` is never set.
  */
 export function createGeminiEmbedder(config: GeminiConfig): LlmEmbedder {
-  const ai = new GoogleGenAI({
-    apiKey: config.apiKey,
-    ...(config.baseUrl ? { httpOptions: { baseUrl: config.baseUrl } } : {}),
-  });
+  const gemini = geminiClient(config);
   return {
     id: "gemini",
     async embed(req: EmbeddingsRequest): Promise<EmbeddingsResult> {
+      const { ai } = await gemini();
       const res = await ai.models.embedContent({
         model: req.model,
         contents: req.inputs,

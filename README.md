@@ -1140,6 +1140,8 @@ npx @voicethere/agent verify   # build + static checks
 
 `npx @voicethere/agent mcp [dir]` starts an MCP server for the project in `dir` (default: the current directory). It lets an AI coding tool, or the dashboard at `app.voicethere.dev`, read and edit your flow, run its tests, chat with the agent and, with the optional packages below, hold a voice call, all on your machine. The project's files stay on your machine; the server sends them only to the paired dashboard tab, and network calls come from model downloads, the dashboard's key check, speech vendors you configure and your own agent code. Point it only at projects you trust: the server builds and runs the project's agent code.
 
+The project builds without the LLM vendor SDKs (`openai`, `@anthropic-ai/sdk`, `@google/genai`), so you can list tools and run flow tests before installing one. Chatting with the agent needs the SDK of the provider it uses; without it the LLM call fails with `LlmProviderSdkMissingError`, whose message gives the install command, for example `npm install openai@7.43.0` for OpenAI and OpenRouter.
+
 ### Connect a coding tool (stdio)
 
 Claude Code:

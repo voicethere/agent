@@ -1,4 +1,4 @@
-import OpenAI from "openai";
+import type OpenAI from "openai";
 import type {
   ChatCompletionChunk,
   ChatCompletionCreateParamsStreaming,
@@ -17,6 +17,7 @@ import type {
   LlmStreamEvent,
   LlmToolCall,
 } from "./types.js";
+import { lazy, loadPeerSdk } from "./peer-sdk.js";
 
 export interface OpenAiCompatibleConfig {
   id: "openai" | "openrouter";
@@ -135,21 +136,40 @@ export function buildChatCompletionParams(
   return params;
 }
 
+/**
+ * The `openai` SDK is an optional peer: it is loaded when the provider is first used, so
+ * a bundle that imports this module still loads (tool names, flow tests) without it.
+ */
+function openAiClient(config: OpenAiCompatibleConfig): () => Promise<OpenAI> {
+  return lazy(async () => {
+    const { default: OpenAIClient } = await loadPeerSdk(
+      "openai",
+      config.id,
+      () => import("openai"),
+    );
+    return new OpenAIClient({
+      apiKey: config.apiKey,
+      baseURL:
+        config.baseUrl ??
+        (config.id === "openrouter"
+          ? "https://openrouter.ai/api/v1"
+          : undefined),
+      maxRetries: 0,
+    });
+  });
+}
+
 export function createOpenAiCompatibleProvider(
   config: OpenAiCompatibleConfig,
 ): LlmProvider {
-  const client = new OpenAI({
-    apiKey: config.apiKey,
-    baseURL:
-      config.baseUrl ??
-      (config.id === "openrouter" ? "https://openrouter.ai/api/v1" : undefined),
-    maxRetries: 0,
-  });
+  const client = openAiClient(config);
   return {
     id: config.id,
     async *stream(req: LlmRequest): AsyncIterable<LlmStreamEvent> {
       const params = buildChatCompletionParams(req, config.id);
-      const stream = await client.chat.completions.create(params, {
+      const stream = await (
+        await client()
+      ).chat.completions.create(params, {
         signal: req.signal,
       });
       let text = "";
@@ -208,17 +228,13 @@ export function createOpenAiCompatibleProvider(
 export function createOpenAiCompatibleEmbedder(
   config: OpenAiCompatibleConfig,
 ): LlmEmbedder {
-  const client = new OpenAI({
-    apiKey: config.apiKey,
-    baseURL:
-      config.baseUrl ??
-      (config.id === "openrouter" ? "https://openrouter.ai/api/v1" : undefined),
-    maxRetries: 0,
-  });
+  const client = openAiClient(config);
   return {
     id: config.id,
     async embed(req: EmbeddingsRequest): Promise<EmbeddingsResult> {
-      const res = await client.embeddings.create(
+      const res = await (
+        await client()
+      ).embeddings.create(
         {
           model: req.model,
           input: req.inputs,

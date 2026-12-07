@@ -6,6 +6,14 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+## [0.46.1] - 2026-12-08
+
+### Fixed
+
+- The local MCP server (`npx @voicethere/agent mcp`) builds a project whose vendor SDK is not installed. A flow agent that imports `@voicethere/agent/llm/openai` (the `flow-agent` template, which runs on OpenRouter) used to fail every build with `Could not resolve "openai"` when only `@voicethere/agent` was installed, so tool names, chat and voice sessions all failed. The local build now leaves a missing optional SDK (`openai`, `@anthropic-ai/sdk`, `@google/genai`) out of the bundle, and the provider loads it when it is first used.
+- Using a provider whose SDK is not installed throws `LlmProviderSdkMissingError` (an `LlmProviderError` with code `LLM_BAD_REQUEST` and `packageName`), with the install command in the message, for example `npm install openai@7.43.0`.
+- `npx @voicethere/agent build`, `verify` and the hosted build still inline the SDK and still fail the build when it is missing, because a deployed bundle has no `node_modules`.
+
 ## [0.46.0] - 2026-12-08
 
 ### Added

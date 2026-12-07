@@ -82,7 +82,34 @@ function codeOf(err: unknown): string {
  * task and return (`rt.serial-queue-head-of-line`): they never await a speak,
  * an HTTP call or an LLM round.
  */
+/** Global key of the tool-name capture hook (see `createFlowAgent`). */
+export const FLOW_TOOL_CAPTURE_KEY = Symbol.for("voicethere.flowToolCapture");
+
+/**
+ * Thrown by `createFlowAgent` right after it handed the tool names to the capture hook, so
+ * the entry that called it stops before it starts any session.
+ */
+export class FlowToolCaptureDone extends Error {
+  constructor() {
+    super("flow tool names captured");
+    this.name = "FlowToolCaptureDone";
+  }
+}
+
 export function createFlowAgent(opts: CreateFlowAgentOptions): AgentHandlers {
+  // The local MCP server runs the project's entry in a sandboxed child to learn which custom
+  // tools it offers. It installs a function under `FLOW_TOOL_CAPTURE_KEY`; this is the one
+  // place that sees the `tools` array, whatever helper built it. Only the names cross the
+  // hook, never the tool objects or their handlers. Without a hook nothing changes.
+  const capture = (globalThis as Record<symbol, unknown>)[
+    FLOW_TOOL_CAPTURE_KEY
+  ];
+  if (typeof capture === "function") {
+    capture(
+      (opts.tools ?? []).map((t) => (t as { name?: unknown } | null)?.name),
+    );
+    throw new FlowToolCaptureDone();
+  }
   const migrated = migrateFlow(opts.flow);
   const validated = validateFlow(migrated.doc);
   if (!validated.ok || !validated.flow) {

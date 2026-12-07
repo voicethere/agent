@@ -210,6 +210,10 @@ defineAgent({
 
 `getUserHistory` has no user id parameter: the runner reads earlier conversations of the verified user it holds for that session. Unverified sessions get an empty list with `reason: "unverified"`. When history access is off for the project the reason is `"disabled"`, and when the runner could not read the history it is `"unavailable"` (`ok: false`; retry later).
 
+### Phone calls
+
+`ctx.channel` is `"sip"` for a call that arrived over a SIP trunk and `"webrtc"` otherwise. For a call, `ctx.call` holds `{ callId, direction, from: { number, displayName? }, to: { number }, diversion?, assertedIdentity?, headers }`; `headers` has only the headers the trunk is configured to pass through. `onClientJoin` and `onClientLeave` also get `client: { clientId, kind: "browser" | "phone", call? }`; the platform sets `kind`, the client cannot. Treat numbers and headers as personal data and keep them out of logs.
+
 For LLM agents, `defineTool({ requiresVerifiedUser: true, ... })` keeps a tool away from the model until the user is verified (handlers read `ctx.user`, never an id from the model's input). `createLlmAgent({ endUserTools: true })` adds `get_previous_conversations` and `get_current_user`.
 
 ### Shared Redis (project-scoped)

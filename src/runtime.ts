@@ -38,6 +38,10 @@ import type {
   ConversationHistoryControlAckMessage,
   ConversationHistoryControlResult,
   EndUserInfo,
+  CallInfo,
+  CallParty,
+  ClientInfo,
+  SessionChannel,
   UserHistoryConversation,
   UserHistoryResponseMessage,
   UserIdentifiedMessage,
@@ -111,6 +115,15 @@ export interface SessionContext {
    * is true only when the platform verified the user. Updated by `onUserIdentified`.
    */
   user?: EndUserInfo;
+  /** `sip` for a phone call, `webrtc` otherwise (and on older runners). */
+  channel: SessionChannel;
+  /** SIP call metadata (`from`, `to`, `diversion`, allowlisted headers). Present when `channel` is `sip`. */
+  call?: CallInfo;
+  /**
+   * The participant that joined. `kind` is set by the platform, never by the client.
+   * Absent on older runners.
+   */
+  client?: ClientInfo;
   /** `true` when the runner advertises conversation recording for this project. */
   recordingAvailable: boolean;
   /** `true` when the runner advertises conversation history storage for this project. */
@@ -303,7 +316,11 @@ export interface AgentHandlers {
    */
   onAgentInterrupted?: (ctx: AgentInterruptedContext) => void | Promise<void>;
   /** Alias for {@link AgentHandlers.onSessionEnd}. */
-  onClientLeave?: (ctx: { sessionId: string }) => void | Promise<void>;
+  onClientLeave?: (ctx: {
+    sessionId: string;
+    /** The participant that left. Absent on older runners. */
+    client?: ClientInfo;
+  }) => void | Promise<void>;
   onSessionEnd?: (ctx: { sessionId: string }) => void | Promise<void>;
   /** Browser data channel JSON (chat, custom app protocol). */
   onDataChannelMessage?: (ctx: DataChannelContext) => void | Promise<void>;
@@ -346,7 +363,14 @@ export interface SessionTimeLimitContext {
   graceMs: number;
 }
 
-export type { EndUserInfo, UserHistoryConversation };
+export type {
+  CallInfo,
+  CallParty,
+  ClientInfo,
+  EndUserInfo,
+  SessionChannel,
+  UserHistoryConversation,
+};
 
 export type { SessionTimeLimitState, SessionTimeLimitError };
 
@@ -675,6 +699,10 @@ const recordingAvailableBySessionId = new Map<string, boolean>();
 const conversationHistoryAvailableBySessionId = new Map<string, boolean>();
 /** Cached from `session_start.endUser` / `user_identified` until `session_end`. */
 const endUserBySessionId = new Map<string, EndUserInfo>();
+/** Cached from `session_start.channel` / `call` / `client` until `session_end`. */
+const callBySessionId = new Map<string, CallInfo>();
+const channelBySessionId = new Map<string, SessionChannel>();
+const clientBySessionId = new Map<string, ClientInfo>();
 /** Cached from `session_start.mixAvailable` until `session_end`. */
 const mixAvailableBySessionId = new Map<string, boolean>();
 /** Cached from `session_start.voiceLanguageSwitchAvailable` until `session_end`. */
@@ -2062,6 +2090,17 @@ async function handleParentMessage(
         parseEndUserEnv(message.env?.AGENT_END_USER);
       if (startUser) endUserBySessionId.set(message.sessionId, startUser);
       else endUserBySessionId.delete(message.sessionId);
+      channelBySessionId.set(
+        message.sessionId,
+        message.channel === "sip" ? "sip" : "webrtc",
+      );
+      if (message.call) callBySessionId.set(message.sessionId, message.call);
+      else callBySessionId.delete(message.sessionId);
+      if (message.client) {
+        clientBySessionId.set(message.sessionId, message.client);
+      } else {
+        clientBySessionId.delete(message.sessionId);
+      }
       mixAvailableBySessionId.set(
         message.sessionId,
         message.mixAvailable ?? false,
@@ -2119,6 +2158,9 @@ async function handleParentMessage(
         env: message.env,
         ...(message.via !== undefined ? { via: message.via } : {}),
         ...(startUser ? { user: startUser } : {}),
+        channel: channelBySessionId.get(message.sessionId) ?? "webrtc",
+        ...(message.call ? { call: message.call } : {}),
+        ...(message.client ? { client: message.client } : {}),
         recordingAvailable: message.recordingAvailable ?? false,
         conversationHistoryAvailable:
           message.conversationHistoryAvailable ?? false,
@@ -2144,6 +2186,13 @@ async function handleParentMessage(
       await handlers.onUserIdentified?.({
         sessionId: message.sessionId,
         env: peerEnvBySessionId.get(message.sessionId) ?? {},
+        channel: channelBySessionId.get(message.sessionId) ?? "webrtc",
+        ...(callBySessionId.has(message.sessionId)
+          ? { call: callBySessionId.get(message.sessionId)! }
+          : {}),
+        ...(clientBySessionId.has(message.sessionId)
+          ? { client: clientBySessionId.get(message.sessionId)! }
+          : {}),
         recordingAvailable:
           recordingAvailableBySessionId.get(message.sessionId) ?? false,
         conversationHistoryAvailable:
@@ -2298,8 +2347,14 @@ async function handleParentMessage(
       chatReplyRecordAvailableBySessionId.delete(message.sessionId);
       sessionTimeLimitAvailableBySessionId.delete(message.sessionId);
       clearPendingSpeakForSession(message.sessionId, "session_ended");
+      const leftClient =
+        message.client ?? clientBySessionId.get(message.sessionId);
+      channelBySessionId.delete(message.sessionId);
+      callBySessionId.delete(message.sessionId);
+      clientBySessionId.delete(message.sessionId);
       await (handlers.onClientLeave ?? handlers.onSessionEnd)?.({
         sessionId: message.sessionId,
+        ...(leftClient ? { client: leftClient } : {}),
       });
       // Opt-in by the local MCP host, which runs one session per child. A cloud
       // runner reuses the child across sessions, so it never sets this.

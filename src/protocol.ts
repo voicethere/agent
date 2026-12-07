@@ -135,6 +135,12 @@ export interface SessionStartMessage {
    * runners and for sessions without an end user.
    */
   endUser?: EndUserInfo;
+  /** Session channel. Absent on older runners: treat as `webrtc`. */
+  channel?: SessionChannel;
+  /** SIP call metadata; present when `channel` is `sip`. */
+  call?: CallInfo;
+  /** The joining participant. Absent on older runners. */
+  client?: ClientInfo;
   /**
    * When `true`, the runner can apply {@link VoiceLanguageControlMessage} for this
    * session (spoken-language switching via agent IPC). Absent on older runners —
@@ -206,6 +212,8 @@ export interface SessionEndMessage {
   type: "session_end";
   /** Peer/session id that ended. */
   sessionId: string;
+  /** The participant that left. Absent on older runners. */
+  client?: ClientInfo;
 }
 
 /**
@@ -467,6 +475,38 @@ export interface EndUserInfo {
   verified: boolean;
   attributes?: Record<string, unknown>;
   sessionContext?: Record<string, unknown>;
+}
+
+/** A phone number as the carrier presented it, with the optional display name. */
+export interface CallParty {
+  number: string;
+  displayName?: string;
+}
+
+/**
+ * SIP call metadata of a session, as the runner read it at session start.
+ * Phone numbers and headers are caller PII: never log them.
+ */
+export interface CallInfo {
+  callId: string;
+  direction: "inbound";
+  from: CallParty;
+  to: CallParty;
+  diversion?: string;
+  assertedIdentity?: string;
+  /** Only the headers the trunk lists for passthrough. */
+  headers: Record<string, string>;
+}
+
+/** Session channel: a browser/SDK client (`webrtc`) or a phone call (`sip`). */
+export type SessionChannel = "webrtc" | "sip";
+
+/** The participant that started or left a session. `kind` is set by the platform. */
+export interface ClientInfo {
+  clientId: string;
+  kind: "browser" | "phone";
+  /** Present for a phone leg. */
+  call?: CallInfo;
 }
 
 /** Runner tells the child that a session now has a verified end user (login mid-call). */

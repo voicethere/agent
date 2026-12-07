@@ -6,6 +6,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+## [0.46.0] - 2026-12-08
+
 ### Added
 
 - `onMessage(ctx)` handler for messaging channels (WhatsApp). `ctx` carries `sessionId`, `conversationId`, `channel`, `messageId`, `type` (`text`, `audio`, `interactive`, `media`), `text`, `transcript`, `interactiveReplyId`, `media`, `receivedAt` and `user`. Messages of one session run one at a time, in order.

@@ -6,6 +6,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+## [0.50.0] - 2026-12-08
+
 ### Added
 
 - `ctx.channel` (`"webrtc" | "sip"`) and `ctx.call` (`callId`, `direction`, `from`, `to`, `diversion`, `assertedIdentity`, `headers`) on the session context for phone calls. `onClientJoin` and `onClientLeave` also receive `client` (`clientId`, `kind: "browser" | "phone"`, `call`). Exported types: `CallInfo`, `CallParty`, `ClientInfo`, `SessionChannel`. All additive; older runners send none of them and `channel` is then `"webrtc"`.

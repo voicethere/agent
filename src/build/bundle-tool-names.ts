@@ -4,6 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import {
   TOOL_NAMES_LOAD_TIMEOUT_MS,
   runChild,
+  type RunChildOptions,
   wrapperSource,
 } from "./tool-names-core.js";
 
@@ -19,6 +20,8 @@ export interface ReadBundleToolNamesOptions {
   cwd?: string;
   /** Receives one line (never child output) on a failed read. Defaults to `console.error`. */
   log?: (line: string) => void;
+  /** Test seam: replaces `child_process.fork`. */
+  forkFn?: RunChildOptions["forkFn"];
 }
 
 /**
@@ -53,7 +56,12 @@ export async function readBundleToolNames(
     bundleAbs = realpathSync(bundleAbs);
     wrapperPath = join(dirname(bundleAbs), `tool-names-${id}.mjs`);
     writeFileSync(wrapperPath, wrapperSource(bundleAbs));
-    const result = await runChild(wrapperPath, Math.max(1, timeoutMs));
+    const result = await runChild(wrapperPath, Math.max(1, timeoutMs), {
+      // The bundle is customer code: its warnings and stdout never reach our logs.
+      printNodeWarnings: false,
+      ignoreStdout: true,
+      forkFn: opts.forkFn,
+    });
     if (!result.complete) {
       return failed(
         result.reason ?? "load_failed",

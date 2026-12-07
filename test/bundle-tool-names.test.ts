@@ -8,7 +8,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { EventEmitter } from "node:events";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readBundleToolNames } from "../src/build-bundle.js";
 
 const HOOK = 'globalThis[Symbol.for("voicethere.flowToolCapture")]';
@@ -23,6 +24,7 @@ beforeEach(() => {
   logs = [];
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -110,5 +112,55 @@ describe("readBundleToolNames", () => {
       [],
     );
     expect(existsSync(path)).toBe(true);
+  });
+
+  it("does not print a warning the bundle emits", async () => {
+    const path = bundle(
+      "agent.mjs",
+      `process.emitWarning("cust-warning-text");\nawait new Promise((r) => setImmediate(r));\n${HOOK}(["a_tool"]);\n`,
+    );
+    const writes: string[] = [];
+    vi.spyOn(process.stderr, "write").mockImplementation(((chunk: unknown) => {
+      writes.push(String(chunk));
+      return true;
+    }) as typeof process.stderr.write);
+    const res = await readBundleToolNames(path, { log: () => {} });
+    expect(res).toEqual({ names: ["a_tool"] });
+    expect(writes.some((w) => w.includes("cust-warning-text"))).toBe(false);
+  });
+
+  it("reports load_failed, without throwing, when the child cannot be spawned", async () => {
+    const path = bundle("agent.mjs", `${HOOK}(["a_tool"]);\n`);
+    const forkFn = (() => {
+      const fake = new EventEmitter() as EventEmitter & {
+        kill: () => boolean;
+        connected: boolean;
+        stderr: null;
+      };
+      fake.kill = () => false;
+      fake.connected = false;
+      fake.stderr = null;
+      setImmediate(() => fake.emit("error", new Error("spawn EAGAIN")));
+      return fake;
+    }) as unknown as NonNullable<
+      Parameters<typeof readBundleToolNames>[1]
+    >["forkFn"];
+    const res = await readBundleToolNames(path, {
+      forkFn,
+      log: (l) => logs.push(l),
+    });
+    expect(res).toEqual({ names: null, reason: "load_failed" });
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatch(/load_failed waitedMs=\d+/);
+    expect(logs[0]).not.toContain("EAGAIN");
+  });
+
+  it("returns the names of a bundle that writes 200 KB to stdout first", async () => {
+    const path = bundle(
+      "agent.mjs",
+      `process.stdout.write("x".repeat(200 * 1024));\n${HOOK}(["a_tool"]);\n`,
+    );
+    const res = await readBundleToolNames(path, { log: () => {} });
+    expect(res).toEqual({ names: ["a_tool"] });
   });
 });

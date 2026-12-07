@@ -1,4 +1,7 @@
-import { startSandboxedChild } from "../sandbox/start-child.js";
+import {
+  startSandboxedChild,
+  type StartSandboxedChildOptions,
+} from "../sandbox/start-child.js";
 
 /** Bound of one tool-name load: the bundle step plus a run of the project's entry. */
 export const TOOL_NAMES_LOAD_TIMEOUT_MS = 30_000;
@@ -102,9 +105,19 @@ function parseNames(message: unknown): ChildToolNamesResult {
   return { names: [...new Set(names as string[])].sort(), complete: true };
 }
 
+export interface RunChildOptions {
+  /** Print the bundle's own Node warnings to our stderr (default true). */
+  printNodeWarnings?: boolean;
+  /** Discard the child's stdout so a chatty bundle never blocks on a full pipe. */
+  ignoreStdout?: boolean;
+  /** Test seam: replaces `child_process.fork`. */
+  forkFn?: StartSandboxedChildOptions["forkFn"];
+}
+
 export function runChild(
   bundlePath: string,
   timeoutMs: number,
+  opts: RunChildOptions = {},
 ): Promise<ChildToolNamesResult> {
   return new Promise((resolve) => {
     let settled = false;
@@ -120,6 +133,13 @@ export function runChild(
       sessionId: "tool-names",
       bundlePath,
       onStderr: () => {},
+      printNodeWarnings: opts.printNodeWarnings,
+      ignoreStdout: opts.ignoreStdout,
+      forkFn: opts.forkFn,
+    });
+    child.onError(() => {
+      finish(fail("The agent entry could not be started.", "load_failed"));
+      child.kill("SIGKILL");
     });
     let timedOut = false;
     const timer = setTimeout(() => {

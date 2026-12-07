@@ -277,4 +277,14 @@ export const CHILD_HANDLERS = {
     h.voice?.disconnect(m.reason);
   },
   webhook_handled: noop,
+  // The local host has no messaging channel: sends fail with a stable code.
+  messaging_send: (m, h) =>
+    h.reply({
+      type: "messaging_send_result",
+      sessionId: m.sessionId,
+      requestId: m.requestId,
+      ok: false,
+      code: "MSG_UNSUPPORTED_ON_CHANNEL",
+    }),
+  messaging_turn_done: noop,
 } satisfies HandlerMap;

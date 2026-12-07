@@ -53,6 +53,9 @@ import type {
   VoiceReplayResult,
   VoiceVendorSelection,
   WebhookMessage,
+  MessagingMessage,
+  MessagingSendResultMessage,
+  MessagingSendMessage,
   ResetSpeakerEnrollmentResult,
   ResetSpeakerEnrollmentResultMessage,
   SetSpeakerGateResult,
@@ -76,6 +79,20 @@ import {
   TTS_POSE_REQUIRES_VOICE,
 } from "./protocol.js";
 import { SessionSerialQueue } from "./session-serial-queue.js";
+import {
+  MessagingError,
+  validateButtons,
+  validateList,
+  validateMedia,
+  validateTemplate,
+  validateText,
+  type MessageContext,
+  type MessagingButton,
+  type MessagingChannel,
+  type MessagingListSection,
+  type MessagingReplyMode,
+  type MessagingSendResult,
+} from "./messaging.js";
 
 export const SESSION_START_INIT_DELAY_ENABLED_ENV =
   "AGENT_SESSION_START_INIT_DELAY_ENABLED";
@@ -225,6 +242,12 @@ export interface AgentHandlers {
    * `process.env` and verify HMAC on {@link WebhookContext.body} before parsing JSON.
    */
   onWebhook?: (ctx: WebhookContext) => void | Promise<void>;
+  /**
+   * An inbound message from a messaging channel (WhatsApp) for this session.
+   * Reply with the `messaging` send functions ({@link sendText}, {@link reply}, ...).
+   * Messages of one session run one at a time, in order.
+   */
+  onMessage?: (ctx: MessageContext) => void | Promise<void>;
   /**
    * The session got a verified end user after it started (login mid-call).
    * Called once per change, after `ctx.user` is updated.
@@ -519,6 +542,16 @@ function isWebhookMessage(value: unknown): value is WebhookMessage {
   );
 }
 
+function isMessagingSendResultMessage(
+  value: unknown,
+): value is MessagingSendResultMessage {
+  if (!value || typeof value !== "object") return false;
+  const msg = value as { type?: string; requestId?: unknown };
+  return (
+    msg.type === "messaging_send_result" && typeof msg.requestId === "string"
+  );
+}
+
 function coerceInboundBinary(value: unknown): Buffer | null {
   if (!value) return null;
   if (Buffer.isBuffer(value)) return value;
@@ -583,7 +616,9 @@ function isParentMessage(value: unknown): value is ParentToChildMessage {
     msg.type === "speak_result" ||
     msg.type === "barge_in_control_ack" ||
     msg.type === "agent_interrupted" ||
-    msg.type === "webhook"
+    msg.type === "webhook" ||
+    msg.type === "messaging_message" ||
+    msg.type === "messaging_send_result"
   );
 }
 
@@ -591,6 +626,7 @@ function isParentMessage(value: unknown): value is ParentToChildMessage {
 type SessionScopedParentMessage = Exclude<
   ParentToChildMessage,
   | WebhookMessage
+  | MessagingSendResultMessage
   | RecordingControlAckMessage
   | ConversationHistoryControlAckMessage
   | UserHistoryResponseMessage
@@ -614,7 +650,11 @@ type SessionScopedParentMessage = Exclude<
 function isSessionScopedParentMessage(
   value: unknown,
 ): value is SessionScopedParentMessage {
-  return isParentMessage(value) && !isWebhookMessage(value);
+  return (
+    isParentMessage(value) &&
+    !isWebhookMessage(value) &&
+    !isMessagingSendResultMessage(value)
+  );
 }
 
 function parseDataChannelPayload(raw: string): unknown {
@@ -1549,6 +1589,297 @@ function resolveSessionStartInitDelayMs(): number {
   );
 }
 
+// ---------------------------------------------------------------------------
+// Messaging channels (WhatsApp): inbound `onMessage` turns and outbound sends.
+// ---------------------------------------------------------------------------
+
+/** Upper bound for one runner answer to a `messaging_send`. */
+const MESSAGING_SEND_TIMEOUT_MS = 30_000;
+
+type MessagingStateProvider = (
+  sessionId: string,
+) => unknown | null | Promise<unknown | null>;
+
+interface PendingMessagingSend {
+  sessionId: string;
+  resolve: (result: MessagingSendResult) => void;
+  reject: (error: MessagingError) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+const pendingMessagingSends = new Map<string, PendingMessagingSend>();
+/** Sends started during the running turn of a session; the turn ends after they settle. */
+const messagingTurnSends = new Map<string, Set<Promise<unknown>>>();
+const messagingChannelBySessionId = new Map<string, MessagingChannel>();
+const messagingLastKindBySessionId = new Map<
+  string,
+  MessagingMessage["kind"]
+>();
+let messagingStateProvider: MessagingStateProvider | null = null;
+
+/**
+ * @internal Not exported from the package entry. The flow runtime registers a
+ * provider that returns the snapshot reported in `messaging_turn_done.flowState`
+ * (`null` or no provider: no state).
+ */
+export function setMessagingStateProvider(
+  provider: MessagingStateProvider | null,
+): void {
+  messagingStateProvider = provider;
+}
+
+function messagingSessionIds(): string[] {
+  const ids = new Set<string>();
+  for (const pending of pendingMessagingSends.values()) {
+    ids.add(pending.sessionId);
+  }
+  for (const id of messagingChannelBySessionId.keys()) ids.add(id);
+  for (const id of messagingLastKindBySessionId.keys()) ids.add(id);
+  return [...ids];
+}
+
+function clearMessagingForSession(sessionId: string): void {
+  for (const [requestId, pending] of pendingMessagingSends) {
+    if (pending.sessionId !== sessionId) continue;
+    clearTimeout(pending.timer);
+    pendingMessagingSends.delete(requestId);
+    pending.reject(new MessagingError("MSG_SESSION_ENDED"));
+  }
+  messagingChannelBySessionId.delete(sessionId);
+  messagingLastKindBySessionId.delete(sessionId);
+}
+
+function handleMessagingSendResult(message: MessagingSendResultMessage): void {
+  const pending = pendingMessagingSends.get(message.requestId);
+  if (!pending) return;
+  clearTimeout(pending.timer);
+  pendingMessagingSends.delete(message.requestId);
+  if (message.ok) {
+    pending.resolve({ messageId: message.messageId });
+  } else {
+    pending.reject(new MessagingError(message.code));
+  }
+}
+
+function messagingChannelOf(sessionId: string): MessagingChannel {
+  return messagingChannelBySessionId.get(sessionId) ?? "whatsapp";
+}
+
+async function drainMessagingTurnSends(sessionId: string): Promise<void> {
+  const set = messagingTurnSends.get(sessionId);
+  while (set && set.size > 0) {
+    await Promise.allSettled([...set]);
+  }
+  messagingTurnSends.delete(sessionId);
+}
+
+async function handleMessagingMessage(
+  message: MessagingMessage,
+  handlers: AgentHandlers,
+): Promise<void> {
+  const sessionId = message.sessionId;
+  messagingChannelBySessionId.set(sessionId, message.channel);
+  messagingLastKindBySessionId.set(sessionId, message.kind);
+
+  let error: string | undefined;
+  try {
+    await handlers.onMessage?.({
+      sessionId,
+      conversationId: message.conversationId,
+      channel: message.channel,
+      messageId: message.messageId,
+      type: message.kind,
+      ...(message.text !== undefined ? { text: message.text } : {}),
+      ...(message.transcript !== undefined
+        ? { transcript: message.transcript }
+        : {}),
+      ...(message.interactiveReplyId !== undefined
+        ? { interactiveReplyId: message.interactiveReplyId }
+        : {}),
+      ...(message.media !== undefined ? { media: message.media } : {}),
+      receivedAt: message.receivedAt,
+      user: message.user,
+    });
+  } catch (cause) {
+    const err = cause instanceof Error ? cause : new Error(String(cause));
+    error = err.message;
+    agentLog("error", `onMessage failed: ${err.message}`, sessionId);
+  }
+
+  await drainMessagingTurnSends(sessionId);
+
+  let flowState: unknown | null = null;
+  try {
+    flowState = (await messagingStateProvider?.(sessionId)) ?? null;
+  } catch (cause) {
+    const err = cause instanceof Error ? cause : new Error(String(cause));
+    error ??= err.message;
+  }
+
+  sendParentMessage({
+    type: "messaging_turn_done",
+    sessionId,
+    messageId: message.messageId,
+    flowState,
+    ...(error !== undefined ? { error } : {}),
+  });
+}
+
+function sendMessagingRequest(
+  sessionId: string,
+  kind: MessagingSendMessage["kind"],
+  payload: Record<string, unknown>,
+): Promise<MessagingSendResult> {
+  if (!isVoicethereAgentChild()) {
+    return Promise.resolve({ messageId: `local-${randomUUID()}` });
+  }
+  if (!allowOutboundForSession(sessionId)) {
+    return Promise.reject(new MessagingError("MSG_SESSION_ENDED"));
+  }
+  const requestId = randomUUID();
+  const promise = new Promise<MessagingSendResult>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pendingMessagingSends.delete(requestId);
+      reject(new MessagingError("MSG_SEND_TIMEOUT"));
+    }, MESSAGING_SEND_TIMEOUT_MS);
+    pendingMessagingSends.set(requestId, {
+      sessionId,
+      resolve,
+      reject,
+      timer,
+    });
+    sendParentMessage({
+      type: "messaging_send",
+      sessionId,
+      requestId,
+      kind,
+      payload,
+    });
+  });
+  let tracked = messagingTurnSends.get(sessionId);
+  if (!tracked) {
+    tracked = new Set();
+    messagingTurnSends.set(sessionId, tracked);
+  }
+  const settled = promise.then(
+    () => undefined,
+    () => undefined,
+  );
+  tracked.add(settled);
+  void settled.then(() => tracked.delete(settled));
+  return promise;
+}
+
+/** Send a text message to the conversation of `sessionId`. */
+export async function sendText(
+  sessionId: string,
+  text: string,
+): Promise<MessagingSendResult> {
+  validateText(text);
+  return sendMessagingRequest(sessionId, "text", { text });
+}
+
+/** Send `text` as a voice message (the runner synthesizes it). */
+export async function sendVoice(
+  sessionId: string,
+  text: string,
+  options: { voice?: string } = {},
+): Promise<MessagingSendResult> {
+  validateText(text);
+  return sendMessagingRequest(sessionId, "audio", {
+    text,
+    ...(options.voice !== undefined ? { voice: options.voice } : {}),
+  });
+}
+
+/** Send an approved template (WhatsApp only). */
+export async function sendTemplate(
+  sessionId: string,
+  template: {
+    name: string;
+    language: string;
+    parameters?: string[] | Record<string, string>;
+  },
+): Promise<MessagingSendResult> {
+  validateTemplate(messagingChannelOf(sessionId), template);
+  return sendMessagingRequest(sessionId, "template", {
+    name: template.name,
+    language: template.language,
+    parameters: template.parameters ?? [],
+  });
+}
+
+/** Send a message with up to 3 reply buttons. */
+export async function sendButtons(
+  sessionId: string,
+  options: { body: string; buttons: MessagingButton[] },
+): Promise<MessagingSendResult> {
+  validateButtons(messagingChannelOf(sessionId), options.body, options.buttons);
+  return sendMessagingRequest(sessionId, "interactive_buttons", {
+    body: options.body,
+    buttons: options.buttons,
+  });
+}
+
+/** Send a list message. */
+export async function sendList(
+  sessionId: string,
+  options: {
+    body: string;
+    buttonText: string;
+    sections: MessagingListSection[];
+  },
+): Promise<MessagingSendResult> {
+  validateList(messagingChannelOf(sessionId), options);
+  return sendMessagingRequest(sessionId, "interactive_list", {
+    body: options.body,
+    buttonText: options.buttonText,
+    sections: options.sections,
+  });
+}
+
+/** Send a media message by URL. */
+export async function sendMedia(
+  sessionId: string,
+  options: {
+    mediaType: "image" | "video" | "document" | "audio";
+    url: string;
+    caption?: string;
+    filename?: string;
+  },
+): Promise<MessagingSendResult> {
+  validateMedia(options);
+  return sendMessagingRequest(sessionId, "media", { ...options });
+}
+
+/**
+ * Reply to the user. `mode: "match"` (default) answers a voice message with a
+ * voice message and anything else with text.
+ */
+export async function reply(
+  sessionId: string,
+  text: string,
+  options: { mode?: MessagingReplyMode } = {},
+): Promise<MessagingSendResult> {
+  const mode = options.mode ?? "match";
+  const voice =
+    mode === "voice" ||
+    (mode === "match" &&
+      messagingLastKindBySessionId.get(sessionId) === "audio");
+  return voice ? sendVoice(sessionId, text) : sendText(sessionId, text);
+}
+
+/** The messaging runtime API as one object. */
+export const messaging = {
+  sendText,
+  sendVoice,
+  sendTemplate,
+  sendButtons,
+  sendList,
+  sendMedia,
+  reply,
+};
+
 async function handleWebhookMessage(
   message: WebhookMessage,
   handlers: AgentHandlers,
@@ -1878,6 +2209,9 @@ async function handleParentMessage(
         channel: "control",
       });
       break;
+    case "messaging_message":
+      await handleMessagingMessage(message, handlers);
+      break;
     case "data_channel_binary":
       await handlers.onDataChannelBinary?.({
         sessionId: message.sessionId,
@@ -2011,6 +2345,10 @@ export function defineAgent(handlers: AgentHandlers): void {
       handleSpeakerGateState(message);
       return;
     }
+    if (isMessagingSendResultMessage(message)) {
+      handleMessagingSendResult(message);
+      return;
+    }
     if (isWebhookMessage(message)) {
       void agentStartReady.then(() => handleWebhookMessage(message, handlers));
       return;
@@ -2031,6 +2369,7 @@ export function defineAgent(handlers: AgentHandlers): void {
         "session_ended",
       );
       clearPendingUserHistoryForSession(message.sessionId, "session_ended");
+      clearMessagingForSession(message.sessionId);
       inboundBySession.clear(message.sessionId);
     }
     // session_start must not chain onto a dying session_end generation — clear
@@ -2342,6 +2681,10 @@ export function resetAgentIpcStateForTests(): void {
   clearPendingSttAcks("reset");
   clearPendingVoiceLanguageAcks("reset");
   clearPendingSpeakerGateAcks("not_available");
+  for (const sessionId of messagingSessionIds()) {
+    clearMessagingForSession(sessionId);
+  }
+  messagingStateProvider = null;
 }
 
 export interface SpeakOptions {

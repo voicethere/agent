@@ -12,6 +12,7 @@ export const VERIFY_CALLBACK_KEYS = [
   "onDataChannelMessage",
   "onDataChannelBinary",
   "onWebhook",
+  "onMessage",
   "onSessionStart",
 ] as const;
 export type VerifyCallbackKey = (typeof VERIFY_CALLBACK_KEYS)[number];

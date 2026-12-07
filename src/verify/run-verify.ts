@@ -178,7 +178,7 @@ export async function runAgentVerify(
     return failCheck(
       checks,
       "Bundle callbacks",
-      "Expected at least one handler: onSpeechEvent, onUserSpeechFinal, onDataChannelMessage, onDataChannelBinary, onWebhook, or onSessionStart",
+      "Expected at least one handler: onSpeechEvent, onUserSpeechFinal, onDataChannelMessage, onDataChannelBinary, onWebhook, onMessage, or onSessionStart",
     );
   }
   checks.push({

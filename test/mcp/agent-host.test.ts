@@ -95,7 +95,7 @@ function leftoverPids(): string {
   return roots
     .map((r) => {
       try {
-        return execFileSync("pgrep", ["-f", `${r}/.voicethere/build/agent.js`])
+        return execFileSync("pgrep", ["-f", `${r}/.voicethere/build/agent-`])
           .toString()
           .trim();
       } catch {
@@ -317,9 +317,10 @@ defineAgent({
     ]);
   });
 
-  it("returns START_TIMEOUT and registers start_timeout when the ack is late", async () => {
-    useFixture("echo-chat");
-    await connect(root, { startAckTimeoutMs: 1 });
+  it("returns START_TIMEOUT and registers start_timeout when the ack never comes", async () => {
+    // The runtime acks only after onSessionStart resolves; this one never does.
+    useFixture("hold-ack");
+    await connect(root, { startAckTimeoutMs: 200 });
     const r = await call("chat_start");
     expect(r.isError).toBe(true);
     expect(r.out.code).toBe("START_TIMEOUT");
@@ -332,6 +333,7 @@ defineAgent({
   });
 
   it("returns BUILD_TIMEOUT when the build is too slow", async () => {
+    // Cannot race: esbuild answers over a child pipe, in a later poll phase than a 1 ms timer.
     useFixture("echo-chat");
     await connect(root, { buildTimeoutMs: 1 });
     const r = await call("chat_start");
@@ -358,6 +360,22 @@ defineAgent({
     const sent = await call("chat_send", { text: "hi", waitMs: 20_000 });
     expect(sent.out.events.map((e: any) => e.text)).toContain("echo:hi");
     await other.close();
+  });
+
+  it("a new owner does not see the previous chat's events", async () => {
+    useFixture("echo-chat");
+    await connect(root, { pairingId: "pair-a" });
+    await call("chat_start");
+    await call("chat_send", { text: "hi", waitMs: 20_000 });
+    await call("chat_stop");
+    const lastA = (await call("chat_events")).out.lastSeq;
+    const b = await connectClient(root, { pairingId: "pair-b" });
+    await call("chat_start", {}, b);
+    const seen = await call("chat_events", {}, b);
+    expect(seen.isError).toBe(false);
+    expect(seen.out.events.some((e: any) => e.text === "echo:hi")).toBe(false);
+    for (const e of seen.out.events) expect(e.seq).toBeGreaterThan(lastA);
+    await b.close();
   });
 
   it("stops an idle chat with reason idle", async () => {

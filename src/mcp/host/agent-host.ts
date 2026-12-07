@@ -18,7 +18,7 @@ import {
 } from "../settings/project-settings.js";
 import { detect } from "../tools/project.js";
 import { flowSecretNames } from "../tools/settings.js";
-import { buildProject } from "./build.js";
+import { buildProject, removeBuiltBundle } from "./build.js";
 import {
   CHILD_HANDLERS,
   MAX_EVENT_TEXT,
@@ -198,6 +198,7 @@ export function createAgentHost(
     endReason ??= "agent_crash";
     ended = true;
     child = null;
+    removeBuiltBundle(ctx.root);
     pending = [];
     for (const f of onEnded.splice(0)) f();
     for (const f of onReady.splice(0)) f();
@@ -246,6 +247,8 @@ export function createAgentHost(
       startTimedOut = false;
       owner = token;
       ownerId = who;
+      // The next owner never sees the previous chat. seq keeps increasing.
+      ring = [];
       try {
         const { bundlePath } = await buildProject(ctx, entryPath);
         if (aborted) {

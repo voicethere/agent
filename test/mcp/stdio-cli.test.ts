@@ -121,10 +121,7 @@ describe("mcp over stdio", () => {
     };
     const pgrep = (): string => {
       try {
-        return execFileSync("pgrep", [
-          "-f",
-          `${dir}/.voicethere/build/agent.js`,
-        ])
+        return execFileSync("pgrep", ["-f", `${dir}/.voicethere/build/agent-`])
           .toString()
           .trim();
       } catch {

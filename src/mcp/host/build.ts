@@ -1,5 +1,6 @@
 import { join } from "node:path";
-import { existsSync, statSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { existsSync, rmSync, statSync } from "node:fs";
 import { buildAgentBundle } from "../../build-bundle.js";
 import type { McpContext } from "../context.js";
 import { McpToolError } from "../errors.js";
@@ -7,7 +8,7 @@ import { statInputs, type ToolNamesInput } from "../load-tool-names.js";
 
 /** Bound of one project build (esbuild). One timer, one phase. */
 export const BUILD_TIMEOUT_MS = 60_000;
-export const BUNDLE_REL = ".voicethere/build/agent.js";
+export const BUILD_DIR_REL = ".voicethere/build";
 
 export interface BuildIssue {
   file: string;
@@ -80,7 +81,9 @@ export async function buildProject(
   ) {
     return { bundlePath: hit.bundlePath, cached: true };
   }
-  const bundlePath = join(ctx.root, BUNDLE_REL);
+  // One outfile per build: a timed-out esbuild still running cannot overwrite the next bundle.
+  const bundleRel = `${BUILD_DIR_REL}/agent-${randomBytes(6).toString("hex")}.js`;
+  const bundlePath = join(ctx.root, bundleRel);
   const start = Date.now();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
@@ -95,7 +98,7 @@ export async function buildProject(
     const done = await Promise.race([
       buildAgentBundle({
         entry: entryPath,
-        outfile: BUNDLE_REL,
+        outfile: bundleRel,
         cwd: ctx.root,
         metafile: true,
       }),
@@ -103,6 +106,7 @@ export async function buildProject(
     ]);
     metaKeys = Object.keys(done.metafile?.inputs ?? {});
   } catch (err) {
+    rmSync(bundlePath, { force: true });
     ctx.log(`[mcp] build failed waitedMs=${Date.now() - start}`);
     if (err instanceof McpToolError) throw err;
     const issues = issuesOf(err);
@@ -118,10 +122,21 @@ export async function buildProject(
   ctx.log(`[mcp] build ok waitedMs=${Date.now() - start}`);
   // An input changed after the build started may not be what was bundled: do not cache.
   const inputs = statInputs(ctx.root, metaKeys, "");
+  const previous = cache.get(ctx.root);
+  if (previous && previous.bundlePath !== bundlePath) {
+    rmSync(previous.bundlePath, { force: true });
+  }
   if (inputs !== null && !inputs.some((i) => i.mtimeMs >= start - 1000)) {
     cache.set(ctx.root, { revision, entryPath, bundlePath, inputs });
   } else {
     cache.delete(ctx.root);
   }
   return { bundlePath, cached: false };
+}
+
+/** Removes the current bundle of a project (the session that used it has ended). */
+export function removeBuiltBundle(root: string): void {
+  const hit = cache.get(root);
+  if (hit) rmSync(hit.bundlePath, { force: true });
+  cache.delete(root);
 }

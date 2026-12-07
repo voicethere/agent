@@ -13,6 +13,7 @@ import { DEFAULT_VERIFY_BUNDLE, DEFAULT_VERIFY_ENTRY } from "./verify/lib.js";
 import { formatVerifyFailure, runAgentVerify } from "./verify/run-verify.js";
 import { runAgentVerifyStart } from "./verify/run-verify-start.js";
 import { processFlowIo, runFlowCommand } from "./flow/cli-flow.js";
+import { runMcpCommand } from "./mcp/index.js";
 
 const DEFAULT_ENTRY = DEFAULT_VERIFY_ENTRY;
 const DEFAULT_OUTFILE = DEFAULT_VERIFY_BUNDLE;
@@ -26,12 +27,14 @@ Usage:
   npx @voicethere/agent verify [options]
   npx @voicethere/agent verify-start [options]
   npx @voicethere/agent flow <validate|migrate|mock generate|test|run> [options]
+  npx @voicethere/agent mcp [dir] [options]
 
 Commands:
   build    Bundle agent source to a single ESM file
   verify   Build (optional) and run static bundle checks
   verify-start  Start bundle in sandbox with restricted Node flags and verify startup
   flow     Validate, migrate, mock, test and run a voicethere.flow.json (see \`flow --help\`)
+  mcp      Run a local MCP server for a project (see \`mcp --help\`)
 
 Build options:
   --entry, -e <path>     Agent entry file (default: ${DEFAULT_ENTRY})
@@ -225,6 +228,14 @@ async function main(): Promise<void> {
     await new Promise<void>((r) => process.stdout.write("", () => r()));
     await new Promise<void>((r) => process.stderr.write("", () => r()));
     process.exit(code);
+  }
+
+  if (args[0] === "mcp") {
+    const code = await runMcpCommand(args.slice(1), {
+      stderr: (text) => void process.stderr.write(text),
+    });
+    if (code !== 0) process.exit(code);
+    return;
   }
 
   if (args[0]?.startsWith("-")) {

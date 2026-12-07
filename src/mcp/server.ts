@@ -3,6 +3,7 @@ import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { McpToolError } from "./errors.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { McpContext } from "./context.js";
+import { registerAgentChatTools } from "./tools/agent-chat.js";
 import { registerFlowTools } from "./tools/flow.js";
 import { findPlaceholder, redactDeep } from "./settings/redact.js";
 import { createSecretsStore } from "./settings/secrets-store.js";
@@ -40,6 +41,7 @@ export function createVoiceThereMcpServer(base: McpContext): McpServer {
   registerProjectTools(server, ctx);
   registerFlowTools(server, ctx);
   registerSettingsTools(server, ctx, store);
+  registerAgentChatTools(server, ctx, store);
   return server;
 }
 

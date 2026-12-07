@@ -38,10 +38,15 @@ afterEach(async () => {
 });
 
 describe("project tools", () => {
-  it("lists exactly the seven project tools", async () => {
+  it("lists exactly the seven project_ tools", async () => {
     await connect(root);
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(
+    expect(
+      tools
+        .map((t) => t.name)
+        .filter((n) => n.startsWith("project_"))
+        .sort(),
+    ).toEqual(
       [
         "project_apply_workspace",
         "project_delete_file",

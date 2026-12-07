@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { McpContext } from "./context.js";
+import { registerFlowTools } from "./tools/flow.js";
 import { registerProjectTools } from "./tools/project.js";
 
 export function packageVersion(): string {
@@ -22,5 +23,6 @@ export function createVoiceThereMcpServer(ctx: McpContext): McpServer {
     version: packageVersion(),
   });
   registerProjectTools(server, ctx);
+  registerFlowTools(server, ctx);
   return server;
 }

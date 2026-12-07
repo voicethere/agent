@@ -84,10 +84,14 @@ describe("flow agent on a messaging channel", () => {
 
   /** When set, sendText waits on this gate. */
   let sendGate: Promise<void> | undefined;
+  const flowLogs: { message: string; fields: Record<string, unknown> }[] = [];
   const effectsFactory = (): FlowEffects => {
     if (failEffects) throw new Error("effects failed");
     return {
       ...makeHarness().effects,
+      log: (_level, message, fields) => {
+        flowLogs.push({ message, fields });
+      },
       sendText: async (text: string) => {
         sentTexts.push(text);
         if (sendGate) await sendGate;
@@ -123,6 +127,7 @@ describe("flow agent on a messaging channel", () => {
     process.env.__CHILD_BUNDLE_PATH__ = "/tmp/agent.js";
     capture = installProcessMessageCapture();
     sentTexts.length = 0;
+    flowLogs.length = 0;
     failEffects = false;
     sendGate = undefined;
   });
@@ -176,6 +181,105 @@ describe("flow agent on a messaging channel", () => {
     });
     const done = await turnDone(1);
     expect(done.error).toBeUndefined();
+  });
+
+  it("a button tap without text answers msg_buttons and routes by its id", async () => {
+    boot({
+      version: 2,
+      start: "hello",
+      models: { default: model },
+      nodes: [
+        { id: "hello", type: "speak", text: "Hi on the phone", next: "bye" },
+        { id: "wa", type: "channel_entry", channel: "whatsapp", next: "first" },
+        { id: "first", type: "msg_listen", next: "ask" },
+        {
+          id: "ask",
+          type: "msg_buttons",
+          body: "Order?",
+          buttons: [
+            { id: "yes", title: "Yes", next: "yes" },
+            { id: "no", title: "No", next: "no" },
+          ],
+          onOther: "other",
+          onError: "bye",
+        },
+        { id: "yes", type: "end", reason: "yes", text: "Ordered" },
+        { id: "no", type: "end", reason: "no", text: "Cancelled" },
+        { id: "other", type: "end", reason: "other", text: "Other" },
+        { id: "bye", type: "end", reason: "done" },
+      ],
+    });
+    capture.emit(inbound({ text: "hi" }));
+    await vi.waitFor(() => expect(sentOf("messaging_send")).toHaveLength(1));
+    const req = sentOf("messaging_send")[0]!;
+    expect(req).toMatchObject({
+      kind: "interactive_buttons",
+      payload: {
+        body: "Order?",
+        buttons: [
+          { id: "yes", title: "Yes" },
+          { id: "no", title: "No" },
+        ],
+      },
+    });
+    capture.emit({
+      type: "messaging_send_result",
+      sessionId: "s1",
+      requestId: req.requestId,
+      ok: true,
+      messageId: "w-1",
+      status: "sent",
+    });
+    const first = await turnDone(1);
+    expect(first.flowState).toMatchObject({ v: 1, nodeId: "ask" });
+
+    capture.emit(
+      inbound({
+        messageId: "m2",
+        kind: "interactive",
+        text: undefined,
+        interactiveReplyId: "no",
+      }),
+    );
+    await turnDone(2);
+    expect(sentTexts).toEqual(["Cancelled"]);
+  });
+
+  it("a button tap without text at msg_listen is ignored and the listen keeps waiting", async () => {
+    boot(waFlow());
+    capture.emit(inbound({ text: "pizza" }));
+    const first = await turnDone(1);
+    const textsBefore = [...sentTexts];
+    capture.emit(
+      inbound({
+        messageId: "m2",
+        kind: "interactive",
+        text: undefined,
+        interactiveReplyId: "yes",
+      }),
+    );
+    const second = await turnDone(2);
+    expect(second.error).toBeUndefined();
+    expect(sentTexts).toEqual(textsBefore);
+    expect(sentOf("messaging_send")).toHaveLength(0);
+    expect(second.flowState).toEqual(first.flowState);
+    const vars = (second.flowState as any).vars;
+    expect(vars.answer).toBe("pizza");
+    expect(vars["last.buttonId"]).toBe("");
+    expect(
+      (second.flowState as any).history.filter((h: any) => h.text === ""),
+    ).toEqual([]);
+    expect(flowLogs.filter((l) => l.message === "flow_tap_ignored")).toEqual([
+      {
+        message: "flow_tap_ignored",
+        fields: { nodeId: "waAsk", buttonId: "yes" },
+      },
+    ]);
+
+    capture.emit(inbound({ messageId: "m3", text: "tea" }));
+    const third = await turnDone(3);
+    expect((third.flowState as any).vars.answer).toBe("tea");
+    expect(sentTexts.at(-1)).toBe("You said tea");
   });
 
   it("runs the WhatsApp entry, waits at msg_listen and returns the snapshot", async () => {

@@ -10,6 +10,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ### Added
 
+- Flow nodes for messaging channels (WhatsApp and Telegram; every node takes `onError` with the send's `MessagingError` code in `lastError.code`, or `FLOW_NODE_UNSUPPORTED_ON_CHANNEL` on a channel that does not run it):
+  - `msg_send_voice { text, voice?, next }` sends a voice message.
+  - `msg_reply { text, mode, next }` answers with `match` (voice for voice), `text` or `voice`; `mode` can be a variable such as `{{preferred_reply}}`. Text mode also runs on chat; voice mode does not.
+  - `msg_buttons { body, buttons: [{ id, title, next }], onOther, timeout?, onNoInput? }` and `msg_list { body, buttonText, sections: [{ title?, rows: [{ id, title, description?, next }] }], onOther, timeout?, onNoInput? }` send the message and wait. The button or row whose id the reply carries routes to its `next`; any other message goes to `onOther`. Lists run on WhatsApp only. The validator checks counts and lengths per channel, and a restored conversation resumes inside the waiting node.
+  - `msg_media { url, mediaType: "image" | "document", caption?, next }` and `wa_template { name, language, parameters?, next }` (WhatsApp only).
+  - The built-in variables `last.messageType`, `last.buttonId` and `last.wasVoice`, set from every inbound messaging message.
+  - `FlowEffects` gains the optional `sendVoice`, `reply`, `sendButtons`, `sendList`, `sendMedia` and `sendTemplate`; `createFlowAgent` fills them from `messaging.*`.
 - `ctx.via` (code agents) and the flow variable `session.via` are filled for calls started from the Telegram Mini App (`telegram_miniapp`).
 
 ## [0.47.0] - 2026-12-08

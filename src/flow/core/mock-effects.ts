@@ -15,6 +15,12 @@ export type MockBaseEffects = Pick<
       | "voiceLanguageSwitchAvailable"
       | "sendText"
       | "sendCallButton"
+      | "sendVoice"
+      | "reply"
+      | "sendButtons"
+      | "sendList"
+      | "sendMedia"
+      | "sendTemplate"
     >
   >;
 
@@ -61,6 +67,57 @@ export function createMockEffects(
       ? {
           sendCallButton: (t: string, l: string, o: { turnId: string }) =>
             base.sendCallButton!(t, l, o),
+        }
+      : {}),
+    ...(base.sendVoice
+      ? {
+          sendVoice: (
+            t: string,
+            v: string | undefined,
+            o: { turnId: string },
+          ) => base.sendVoice!(t, v, o),
+        }
+      : {}),
+    ...(base.reply
+      ? {
+          reply: (
+            t: string,
+            m: "match" | "text" | "voice",
+            o: { turnId: string },
+          ) => base.reply!(t, m, o),
+        }
+      : {}),
+    ...(base.sendButtons
+      ? {
+          sendButtons: (
+            b: string,
+            btns: { id: string; title: string }[],
+            o: { turnId: string },
+          ) => base.sendButtons!(b, btns, o),
+        }
+      : {}),
+    ...(base.sendList
+      ? {
+          sendList: (
+            l: Parameters<NonNullable<FlowEffects["sendList"]>>[0],
+            o: { turnId: string },
+          ) => base.sendList!(l, o),
+        }
+      : {}),
+    ...(base.sendMedia
+      ? {
+          sendMedia: (
+            m: Parameters<NonNullable<FlowEffects["sendMedia"]>>[0],
+            o: { turnId: string },
+          ) => base.sendMedia!(m, o),
+        }
+      : {}),
+    ...(base.sendTemplate
+      ? {
+          sendTemplate: (
+            t: Parameters<NonNullable<FlowEffects["sendTemplate"]>>[0],
+            o: { turnId: string },
+          ) => base.sendTemplate!(t, o),
         }
       : {}),
     end: (reason) => base.end(reason),

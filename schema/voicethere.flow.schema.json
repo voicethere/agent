@@ -333,6 +333,274 @@
                 "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
               },
               "type": {
+                "const": "msg_send_voice"
+              },
+              "label": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "voice": {
+                "type": "string"
+              },
+              "next": {
+                "type": "string"
+              },
+              "onError": {
+                "type": "string"
+              }
+            },
+            "required": ["id", "type", "text", "next"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+              },
+              "type": {
+                "const": "msg_reply"
+              },
+              "label": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "mode": {
+                "type": "string"
+              },
+              "next": {
+                "type": "string"
+              },
+              "onError": {
+                "type": "string"
+              }
+            },
+            "required": ["id", "type", "text", "mode", "next"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+              },
+              "type": {
+                "const": "msg_buttons"
+              },
+              "label": {
+                "type": "string"
+              },
+              "body": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "buttons": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "next": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "title", "next"],
+                  "additionalProperties": false
+                }
+              },
+              "onOther": {
+                "type": "string"
+              },
+              "timeout": {
+                "type": "string"
+              },
+              "onNoInput": {
+                "type": "string"
+              },
+              "onError": {
+                "type": "string"
+              }
+            },
+            "required": ["id", "type", "body", "buttons", "onOther"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+              },
+              "type": {
+                "const": "msg_list"
+              },
+              "label": {
+                "type": "string"
+              },
+              "body": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "buttonText": {
+                "type": "string"
+              },
+              "sections": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string"
+                    },
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "next": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["id", "title", "next"],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": ["rows"],
+                  "additionalProperties": false
+                }
+              },
+              "onOther": {
+                "type": "string"
+              },
+              "timeout": {
+                "type": "string"
+              },
+              "onNoInput": {
+                "type": "string"
+              },
+              "onError": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "body",
+              "buttonText",
+              "sections",
+              "onOther"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+              },
+              "type": {
+                "const": "msg_media"
+              },
+              "label": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              },
+              "mediaType": {
+                "enum": ["image", "document"]
+              },
+              "caption": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "next": {
+                "type": "string"
+              },
+              "onError": {
+                "type": "string"
+              }
+            },
+            "required": ["id", "type", "url", "mediaType", "next"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+              },
+              "type": {
+                "const": "wa_template"
+              },
+              "label": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "language": {
+                "type": "string"
+              },
+              "parameters": {
+                "oneOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  }
+                ]
+              },
+              "next": {
+                "type": "string"
+              },
+              "onError": {
+                "type": "string"
+              }
+            },
+            "required": ["id", "type", "name", "language", "next"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+              },
+              "type": {
                 "const": "speak"
               },
               "label": {
@@ -1157,6 +1425,274 @@
                     }
                   },
                   "required": ["id", "type", "next"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                    },
+                    "type": {
+                      "const": "msg_send_voice"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string",
+                      "maxLength": 4000
+                    },
+                    "voice": {
+                      "type": "string"
+                    },
+                    "next": {
+                      "type": "string"
+                    },
+                    "onError": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "type", "text", "next"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                    },
+                    "type": {
+                      "const": "msg_reply"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string",
+                      "maxLength": 4000
+                    },
+                    "mode": {
+                      "type": "string"
+                    },
+                    "next": {
+                      "type": "string"
+                    },
+                    "onError": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "type", "text", "mode", "next"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                    },
+                    "type": {
+                      "const": "msg_buttons"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "body": {
+                      "type": "string",
+                      "maxLength": 4000
+                    },
+                    "buttons": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "next": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["id", "title", "next"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "onOther": {
+                      "type": "string"
+                    },
+                    "timeout": {
+                      "type": "string"
+                    },
+                    "onNoInput": {
+                      "type": "string"
+                    },
+                    "onError": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "type", "body", "buttons", "onOther"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                    },
+                    "type": {
+                      "const": "msg_list"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "body": {
+                      "type": "string",
+                      "maxLength": 4000
+                    },
+                    "buttonText": {
+                      "type": "string"
+                    },
+                    "sections": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "title": {
+                            "type": "string"
+                          },
+                          "rows": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "title": {
+                                  "type": "string"
+                                },
+                                "description": {
+                                  "type": "string"
+                                },
+                                "next": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["id", "title", "next"],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": ["rows"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "onOther": {
+                      "type": "string"
+                    },
+                    "timeout": {
+                      "type": "string"
+                    },
+                    "onNoInput": {
+                      "type": "string"
+                    },
+                    "onError": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "type",
+                    "body",
+                    "buttonText",
+                    "sections",
+                    "onOther"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                    },
+                    "type": {
+                      "const": "msg_media"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "mediaType": {
+                      "enum": ["image", "document"]
+                    },
+                    "caption": {
+                      "type": "string",
+                      "maxLength": 4000
+                    },
+                    "next": {
+                      "type": "string"
+                    },
+                    "onError": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "type", "url", "mediaType", "next"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                    },
+                    "type": {
+                      "const": "wa_template"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "language": {
+                      "type": "string"
+                    },
+                    "parameters": {
+                      "oneOf": [
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "string"
+                          }
+                        }
+                      ]
+                    },
+                    "next": {
+                      "type": "string"
+                    },
+                    "onError": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "type", "name", "language", "next"],
                   "additionalProperties": false
                 },
                 {

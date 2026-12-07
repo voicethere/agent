@@ -234,6 +234,69 @@ type CompiledNodeBody =
       onError: number | undefined;
     }
   | {
+      type: "msg_send_voice";
+      id: string;
+      text: TemplatePart[];
+      voice: TemplatePart[] | undefined;
+      next: number;
+      onError: number | undefined;
+    }
+  | {
+      type: "msg_reply";
+      id: string;
+      text: TemplatePart[];
+      mode: TemplatePart[];
+      next: number;
+      onError: number | undefined;
+    }
+  | {
+      type: "msg_buttons";
+      id: string;
+      body: TemplatePart[];
+      buttons: { id: string; title: TemplatePart[]; next: number }[];
+      onOther: number;
+      timeoutMs: number | undefined;
+      onNoInput: number | undefined;
+      onError: number | undefined;
+    }
+  | {
+      type: "msg_list";
+      id: string;
+      body: TemplatePart[];
+      buttonText: TemplatePart[];
+      sections: {
+        title: TemplatePart[] | undefined;
+        rows: {
+          id: string;
+          title: TemplatePart[];
+          description: TemplatePart[] | undefined;
+          next: number;
+        }[];
+      }[];
+      onOther: number;
+      timeoutMs: number | undefined;
+      onNoInput: number | undefined;
+      onError: number | undefined;
+    }
+  | {
+      type: "msg_media";
+      id: string;
+      url: TemplatePart[];
+      mediaType: "image" | "document";
+      caption: TemplatePart[] | undefined;
+      next: number;
+      onError: number | undefined;
+    }
+  | {
+      type: "wa_template";
+      id: string;
+      name: TemplatePart[];
+      language: TemplatePart[];
+      parameters: TemplatePart[][] | Record<string, TemplatePart[]> | undefined;
+      next: number;
+      onError: number | undefined;
+    }
+  | {
       type: "msg_listen";
       id: string;
       saveAs: string | undefined;
@@ -535,6 +598,97 @@ export function compileFlow(flow: FlowDocument): CompiledFlow {
           id: n.id,
           text: parseTemplate(n.text),
           buttonLabel: parseTemplate(n.buttonLabel),
+          next: ix(n.next),
+          onError: errTarget(n.onError),
+        };
+      case "msg_send_voice":
+        return {
+          type: "msg_send_voice",
+          id: n.id,
+          text: parseTemplate(n.text),
+          voice: n.voice === undefined ? undefined : parseTemplate(n.voice),
+          next: ix(n.next),
+          onError: errTarget(n.onError),
+        };
+      case "msg_reply":
+        return {
+          type: "msg_reply",
+          id: n.id,
+          text: parseTemplate(n.text),
+          mode: parseTemplate(n.mode),
+          next: ix(n.next),
+          onError: errTarget(n.onError),
+        };
+      case "msg_buttons":
+        return {
+          type: "msg_buttons",
+          id: n.id,
+          body: parseTemplate(n.body),
+          buttons: n.buttons.map((b) => ({
+            id: b.id,
+            title: parseTemplate(b.title),
+            next: ix(b.next),
+          })),
+          onOther: ix(n.onOther),
+          timeoutMs:
+            (n.timeout === undefined ? null : isoDurationMs(n.timeout)) ??
+            undefined,
+          onNoInput: n.onNoInput === undefined ? undefined : ix(n.onNoInput),
+          onError: errTarget(n.onError),
+        };
+      case "msg_list":
+        return {
+          type: "msg_list",
+          id: n.id,
+          body: parseTemplate(n.body),
+          buttonText: parseTemplate(n.buttonText),
+          sections: n.sections.map((sec) => ({
+            title:
+              sec.title === undefined ? undefined : parseTemplate(sec.title),
+            rows: sec.rows.map((r) => ({
+              id: r.id,
+              title: parseTemplate(r.title),
+              description:
+                r.description === undefined
+                  ? undefined
+                  : parseTemplate(r.description),
+              next: ix(r.next),
+            })),
+          })),
+          onOther: ix(n.onOther),
+          timeoutMs:
+            (n.timeout === undefined ? null : isoDurationMs(n.timeout)) ??
+            undefined,
+          onNoInput: n.onNoInput === undefined ? undefined : ix(n.onNoInput),
+          onError: errTarget(n.onError),
+        };
+      case "msg_media":
+        return {
+          type: "msg_media",
+          id: n.id,
+          url: parseTemplate(n.url),
+          mediaType: n.mediaType,
+          caption:
+            n.caption === undefined ? undefined : parseTemplate(n.caption),
+          next: ix(n.next),
+          onError: errTarget(n.onError),
+        };
+      case "wa_template":
+        return {
+          type: "wa_template",
+          id: n.id,
+          name: parseTemplate(n.name),
+          language: parseTemplate(n.language),
+          parameters: Array.isArray(n.parameters)
+            ? n.parameters.map((p) => parseTemplate(p))
+            : n.parameters === undefined
+              ? undefined
+              : Object.fromEntries(
+                  Object.entries(n.parameters).map(([k, v]) => [
+                    k,
+                    parseTemplate(v),
+                  ]),
+                ),
           next: ix(n.next),
           onError: errTarget(n.onError),
         };

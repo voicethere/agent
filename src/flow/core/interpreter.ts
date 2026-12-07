@@ -1,4 +1,7 @@
-import { isMessagingChannel } from "./channel-support.js";
+import {
+  flowNodeSupportsChannel,
+  isMessagingChannel,
+} from "./channel-support.js";
 import { renderValue } from "./compile.js";
 import { cancelReason } from "./abort.js";
 import type { CompiledFlow, CompiledNode } from "./compile.js";
@@ -13,7 +16,7 @@ import { matchRule } from "./route.js";
 import { renderTemplate, type TemplatePart } from "./template.js";
 import type { FlowTraceEvent } from "./trace.js";
 import { FLOW_LOOP_MAX } from "./types.js";
-import type { FlowChannel } from "./types.js";
+import type { FlowChannel, FlowNodeType } from "./types.js";
 
 /** Most recent history turns kept in a snapshot. */
 export const FLOW_SNAPSHOT_HISTORY_MAX = 50;
@@ -40,7 +43,7 @@ export interface FlowSnapshotV1 {
   vars: Record<string, unknown>;
   history: { role: "user" | "assistant"; text: string }[];
   frames?: FlowSnapshotFrameV1[];
-  /** Set while the session waits in a `msg_listen` with a timeout. */
+  /** Set while the session waits in a `msg_listen`, `msg_buttons` or `msg_list` with a timeout. */
   pendingListen?: { nodeId: string; deadline: number };
   /** The session ended; a restore starts over at the entry. */
   ended?: true;
@@ -91,6 +94,12 @@ export interface UserInputOptions {
   language?: string;
   /** Where the caller typed or spoke; replies follow it. Default: unchanged. */
   source?: FlowChannel;
+  /** Kind of the inbound messaging message (`text`, `audio`, `interactive`, `media`); sets `last.messageType`. */
+  messageType?: string;
+  /** Id of the tapped button or list row; sets `last.buttonId` and routes `msg_buttons` / `msg_list`. */
+  buttonId?: string;
+  /** True when the inbound message was a voice message; sets `last.wasVoice`. */
+  wasVoice?: boolean;
 }
 
 /** Backstop for a whole llm node (all rounds and tool calls). */
@@ -231,6 +240,18 @@ export class FlowSession {
   onUserText(text: string, o: UserInputOptions = {}): Promise<void> {
     if (this._ended || !this.started) return Promise.resolve();
     const w = this.waiting;
+    if (text === "" && o.buttonId !== undefined) {
+      // A tap without text answers only a node that offers buttons or rows;
+      // a stale tap must not answer a free-text listen or be buffered.
+      const wn = w ? this.compiled.nodes[w.index]! : undefined;
+      if (wn?.type !== "msg_buttons" && wn?.type !== "msg_list") {
+        this.fx.log?.("info", "flow_tap_ignored", {
+          nodeId: this.compiled.nodes[this.nodeIndex]!.id,
+          buttonId: o.buttonId,
+        });
+        return Promise.resolve();
+      }
+    }
     if (w) {
       this.resumeListen(w, "input", { text, ...o });
       return this.drive();
@@ -276,7 +297,11 @@ export class FlowSession {
         .slice(-FLOW_SNAPSHOT_HISTORY_MAX)
         .map((h) => ({ ...h })),
       ...(frames.length > 0 ? { frames } : {}),
-      ...(w && node.type === "msg_listen" && node.timeoutMs !== undefined
+      ...(w &&
+      (node.type === "msg_listen" ||
+        node.type === "msg_buttons" ||
+        node.type === "msg_list") &&
+      node.timeoutMs !== undefined
         ? {
             pendingListen: {
               nodeId: node.id,
@@ -415,7 +440,11 @@ export class FlowSession {
     this.frames = frames;
     this.history = snap.history.slice(-FLOW_SNAPSHOT_HISTORY_MAX);
     this.nodeIndex = ix!;
-    if (node.type === "msg_listen") {
+    if (
+      node.type === "msg_listen" ||
+      node.type === "msg_buttons" ||
+      node.type === "msg_list"
+    ) {
       const now = this.fx.clock.now();
       const deadline = snap.pendingListen?.deadline;
       if (
@@ -618,21 +647,30 @@ export class FlowSession {
     input?: UserInput,
   ): void {
     const node = this.compiled.nodes[w.index]!;
-    if (node.type !== "listen" && node.type !== "msg_listen") return;
-    if (node.type === "msg_listen" && how === "timeout" && !node.onNoInput)
+    if (
+      node.type !== "listen" &&
+      node.type !== "msg_listen" &&
+      node.type !== "msg_buttons" &&
+      node.type !== "msg_list"
+    )
       return;
+    if (node.type !== "listen" && how === "timeout" && !node.onNoInput) return;
     w.cancelTimer();
     this.waiting = undefined;
     const changed: string[] = [];
     let target: number;
     if (how === "input" && input) {
       this.cancelChatSpeech();
-      this.applyInput(input, changed);
-      if (node.type === "msg_listen" && node.saveAs !== undefined) {
-        this.scope[node.saveAs] = input.text;
-        changed.push(node.saveAs);
+      if (node.type === "msg_buttons" || node.type === "msg_list") {
+        target = this.answerTarget(node, input, changed);
+      } else {
+        this.applyInput(input, changed);
+        if (node.type === "msg_listen" && node.saveAs !== undefined) {
+          this.scope[node.saveAs] = input.text;
+          changed.push(node.saveAs);
+        }
+        target = node.next;
       }
-      target = node.next;
     } else {
       target = node.onNoInput!;
     }
@@ -644,6 +682,24 @@ export class FlowSession {
       varsChanged: changed,
     });
     this.nodeIndex = target;
+  }
+
+  /**
+   * Applies the answer to a `msg_buttons` / `msg_list` and returns the node it
+   * routes to: the button or row whose id the reply carries, else `onOther`.
+   */
+  private answerTarget(
+    node: Extract<CompiledNode, { type: "msg_buttons" | "msg_list" }>,
+    input: UserInput,
+    changed: string[],
+  ): number {
+    this.applyInput(input, changed);
+    if (input.buttonId === undefined) return node.onOther;
+    const options =
+      node.type === "msg_buttons"
+        ? node.buttons
+        : node.sections.flatMap((sec) => sec.rows);
+    return options.find((o) => o.id === input.buttonId)?.next ?? node.onOther;
   }
 
   private applyInput(input: UserInput, changed: string[]): void {
@@ -665,6 +721,12 @@ export class FlowSession {
     }
     this.vars["last.transcript"] = input.text;
     changed.push("last.transcript");
+    if (input.messageType !== undefined) {
+      this.vars["last.messageType"] = input.messageType;
+      this.vars["last.buttonId"] = input.buttonId ?? "";
+      this.vars["last.wasVoice"] = input.wasVoice === true;
+      changed.push("last.messageType", "last.buttonId", "last.wasVoice");
+    }
     if (input.utteranceId !== undefined) {
       this.vars["last.utteranceId"] = input.utteranceId;
       changed.push("last.utteranceId");
@@ -676,7 +738,40 @@ export class FlowSession {
       delete this.vars["last.language"];
       changed.push("last.language");
     }
-    this.history.push({ role: "user", text: input.text });
+    // A bare button tap has no text to keep in the conversation.
+    if (input.text !== "")
+      this.history.push({ role: "user", text: input.text });
+  }
+
+  /**
+   * Sends one messaging-channel message through the effect `send` starts. The
+   * node must run on the current channel and the host must provide the effect;
+   * otherwise `FLOW_NODE_UNSUPPORTED_ON_CHANNEL`. A rejected send reports the
+   * error's own `code` (a `MessagingError` code), else `MSG_SEND_FAILED`.
+   */
+  private async sendVia(
+    seq: number,
+    type: FlowNodeType,
+    send: () => Promise<void> | undefined,
+  ): Promise<{ k: "ok" } | { k: "err"; code: string } | { k: "stale" }> {
+    if (!flowNodeSupportsChannel({ type }, this.channel))
+      return { k: "err", code: "FLOW_NODE_UNSUPPORTED_ON_CHANNEL" };
+    let p: Promise<void> | undefined;
+    try {
+      p = send();
+    } catch (e) {
+      p = Promise.reject(e);
+    }
+    if (p === undefined)
+      return { k: "err", code: "FLOW_NODE_UNSUPPORTED_ON_CHANNEL" };
+    const r = await p.then(
+      () => ({ k: "ok" as const }),
+      (e: unknown) => ({
+        k: "err" as const,
+        code: errorCode(e, "MSG_SEND_FAILED"),
+      }),
+    );
+    return this.stale(seq) ? { k: "stale" } : r;
   }
 
   private setError(node: CompiledNode, code: string, changed: string[]): void {
@@ -1177,6 +1272,168 @@ export class FlowSession {
             );
           if (this.stale(seq)) return;
           if (!r.ok) {
+            fail(r.code);
+            break;
+          }
+          done(node.next);
+          break;
+        }
+        case "msg_send_voice": {
+          const text = this.render(node.text);
+          const voice =
+            node.voice === undefined
+              ? undefined
+              : this.render(node.voice).trim() || undefined;
+          const r = await this.sendVia(seq, node.type, () =>
+            this.fx.sendVoice?.(text, voice, { turnId: this.turnId }),
+          );
+          if (r.k === "stale") return;
+          if (r.k === "err") {
+            fail(r.code);
+            break;
+          }
+          this.history.push({ role: "assistant", text });
+          done(node.next);
+          break;
+        }
+        case "msg_reply": {
+          const text = this.render(node.text);
+          const mode = this.render(node.mode).trim().toLowerCase();
+          if (mode !== "match" && mode !== "text" && mode !== "voice") {
+            fail("MSG_INVALID_MESSAGE");
+            break;
+          }
+          if (this.channel === "chat" && mode !== "voice") {
+            // On chat every reply is text.
+            this.history.push({ role: "assistant", text });
+            this.pushChatSpeech(this.fx.chat?.(text, { turnId: this.turnId }));
+            done(node.next);
+            break;
+          }
+          const r =
+            this.channel === "chat"
+              ? ({
+                  k: "err",
+                  code: "FLOW_NODE_UNSUPPORTED_ON_CHANNEL",
+                } as const)
+              : await this.sendVia(seq, node.type, () =>
+                  this.fx.reply?.(text, mode, { turnId: this.turnId }),
+                );
+          if (r.k === "stale") return;
+          if (r.k === "err") {
+            fail(r.code);
+            break;
+          }
+          this.history.push({ role: "assistant", text });
+          done(node.next);
+          break;
+        }
+        case "msg_buttons":
+        case "msg_list": {
+          const body = this.render(node.body);
+          const r = await this.sendVia(seq, node.type, () => {
+            if (node.type === "msg_buttons") {
+              return this.fx.sendButtons?.(
+                body,
+                node.buttons.map((b) => ({
+                  id: b.id,
+                  title: this.render(b.title),
+                })),
+                { turnId: this.turnId },
+              );
+            }
+            return this.fx.sendList?.(
+              {
+                body,
+                buttonText: this.render(node.buttonText),
+                sections: node.sections.map((sec) => ({
+                  ...(sec.title !== undefined
+                    ? { title: this.render(sec.title) }
+                    : {}),
+                  rows: sec.rows.map((row) => ({
+                    id: row.id,
+                    title: this.render(row.title),
+                    ...(row.description !== undefined
+                      ? { description: this.render(row.description) }
+                      : {}),
+                  })),
+                })),
+              },
+              { turnId: this.turnId },
+            );
+          });
+          if (r.k === "stale") return;
+          if (r.k === "err") {
+            fail(r.code);
+            break;
+          }
+          this.history.push({ role: "assistant", text: body });
+          if (this.pendingFinal) {
+            const p = this.pendingFinal;
+            this.pendingFinal = undefined;
+            const changed: string[] = [];
+            const target = this.answerTarget(node, p, changed);
+            this.stepsThisTurn = 0;
+            this.turnStartSeq = this.stepSeq;
+            done(target, { varsChanged: changed });
+            break;
+          }
+          this.waitAt(
+            index,
+            seq,
+            t0,
+            node.timeoutMs,
+            node.onNoInput !== undefined,
+            enterSeq,
+          );
+          return;
+        }
+        case "msg_media": {
+          const url = this.render(node.url);
+          const caption =
+            node.caption === undefined ? undefined : this.render(node.caption);
+          const r = await this.sendVia(seq, node.type, () =>
+            this.fx.sendMedia?.(
+              {
+                mediaType: node.mediaType,
+                url,
+                ...(caption !== undefined ? { caption } : {}),
+              },
+              { turnId: this.turnId },
+            ),
+          );
+          if (r.k === "stale") return;
+          if (r.k === "err") {
+            fail(r.code);
+            break;
+          }
+          if (caption) this.history.push({ role: "assistant", text: caption });
+          done(node.next);
+          break;
+        }
+        case "wa_template": {
+          const name = this.render(node.name);
+          const language = this.render(node.language);
+          const params = node.parameters;
+          const parameters = Array.isArray(params)
+            ? params.map((x) => this.render(x))
+            : params === undefined
+              ? undefined
+              : Object.fromEntries(
+                  Object.entries(params).map(([k, v]) => [k, this.render(v)]),
+                );
+          const r = await this.sendVia(seq, node.type, () =>
+            this.fx.sendTemplate?.(
+              {
+                name,
+                language,
+                ...(parameters !== undefined ? { parameters } : {}),
+              },
+              { turnId: this.turnId },
+            ),
+          );
+          if (r.k === "stale") return;
+          if (r.k === "err") {
             fail(r.code);
             break;
           }

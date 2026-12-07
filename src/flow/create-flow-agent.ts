@@ -5,8 +5,14 @@ import {
   isVoiceLanguageSwitchAvailable,
   parseChatText,
   prepareVoiceLanguage,
+  reply as messagingReply,
+  sendButtons as messagingSendButtons,
   sendCallButton as messagingSendCallButton,
+  sendList as messagingSendList,
+  sendMedia as messagingSendMedia,
+  sendTemplate as messagingSendTemplate,
   sendText as messagingSendText,
+  sendVoice as messagingSendVoice,
   setMessagingStateProvider,
 } from "../runtime.js";
 import type { AgentHandlers, SessionContext } from "../runtime.js";
@@ -417,6 +423,46 @@ export function createFlowAgent(opts: CreateFlowAgentOptions): AgentHandlers {
           (async (text: string, label: string) => {
             await messagingSendCallButton(sessionId, { text, label });
           }),
+        sendVoice:
+          baseEffects.sendVoice ??
+          (async (text: string, voice: string | undefined) => {
+            await messagingSendVoice(
+              sessionId,
+              text,
+              voice !== undefined ? { voice } : {},
+            );
+          }),
+        reply:
+          baseEffects.reply ??
+          (async (text: string, mode: "match" | "text" | "voice") => {
+            await messagingReply(sessionId, text, { mode });
+          }),
+        sendButtons:
+          baseEffects.sendButtons ??
+          (async (body: string, buttons: { id: string; title: string }[]) => {
+            await messagingSendButtons(sessionId, { body, buttons });
+          }),
+        sendList:
+          baseEffects.sendList ??
+          (async (
+            list: Parameters<NonNullable<FlowEffects["sendList"]>>[0],
+          ) => {
+            await messagingSendList(sessionId, list);
+          }),
+        sendMedia:
+          baseEffects.sendMedia ??
+          (async (
+            media: Parameters<NonNullable<FlowEffects["sendMedia"]>>[0],
+          ) => {
+            await messagingSendMedia(sessionId, media);
+          }),
+        sendTemplate:
+          baseEffects.sendTemplate ??
+          (async (
+            template: Parameters<NonNullable<FlowEffects["sendTemplate"]>>[0],
+          ) => {
+            await messagingSendTemplate(sessionId, template);
+          }),
       };
       const effects = mocks ? createMockEffects(withSend, mocks) : withSend;
       const created = new FlowSession(compiled, effects, {
@@ -429,7 +475,18 @@ export function createFlowAgent(opts: CreateFlowAgentOptions): AgentHandlers {
       s = created;
     }
     const text = (ctx.text ?? ctx.transcript ?? "").trim();
-    if (text) await s.onUserText(text, { source: channel });
+    // A button or list reply may carry no text; it still answers the node
+    // that is waiting.
+    if (text || ctx.interactiveReplyId !== undefined) {
+      await s.onUserText(text, {
+        source: channel,
+        messageType: ctx.type,
+        wasVoice: ctx.type === "audio",
+        ...(ctx.interactiveReplyId !== undefined
+          ? { buttonId: ctx.interactiveReplyId }
+          : {}),
+      });
+    }
     lastSnapshot.set(sessionId, s.snapshot());
   }
 }

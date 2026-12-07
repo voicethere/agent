@@ -110,6 +110,8 @@ export interface RunChildOptions {
   printNodeWarnings?: boolean;
   /** Discard the child's stdout: it is customer output and nothing reads it. */
   ignoreStdout?: boolean;
+  /** Grant the child outbound network (default true). */
+  allowNet?: boolean;
   /** Test seam: replaces `child_process.fork`. */
   forkFn?: StartSandboxedChildOptions["forkFn"];
 }
@@ -135,6 +137,7 @@ export function runChild(
       onStderr: () => {},
       printNodeWarnings: opts.printNodeWarnings,
       ignoreStdout: opts.ignoreStdout,
+      allowNet: opts.allowNet,
       forkFn: opts.forkFn,
     });
     child.onError(() => {

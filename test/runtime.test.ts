@@ -1589,6 +1589,41 @@ describe("conversation history control", () => {
     capture.restore();
   });
 
+  it("a messaging channel wins over a transport on the same session_start", async () => {
+    const capture = installProcessMessageCapture();
+    const onSessionStart = vi.fn();
+    defineAgent({ onSessionStart });
+    capture.emit({
+      type: "session_start",
+      sessionId: "peer-mt",
+      env: {},
+      channel: "whatsapp",
+      transport: "sip",
+    });
+    await vi.waitFor(() => expect(onSessionStart).toHaveBeenCalled());
+    expect(isMessagingSession("peer-mt")).toBe(true);
+    const ctx = onSessionStart.mock.calls[0]![0];
+    expect(ctx.channel).toBe("whatsapp");
+    expect(ctx).not.toHaveProperty("call");
+    capture.restore();
+  });
+
+  it("transport webrtc with no channel is webrtc", async () => {
+    const capture = installProcessMessageCapture();
+    const onSessionStart = vi.fn();
+    defineAgent({ onSessionStart });
+    capture.emit({
+      type: "session_start",
+      sessionId: "peer-tw",
+      env: {},
+      transport: "webrtc",
+    });
+    await vi.waitFor(() => expect(onSessionStart).toHaveBeenCalled());
+    expect(onSessionStart.mock.calls[0]![0].channel).toBe("webrtc");
+    expect(isMessagingSession("peer-tw")).toBe(false);
+    capture.restore();
+  });
+
   it.each(["whatsapp", "telegram"] as const)(
     "a %s session_start is a messaging session and never sip",
     async (channel) => {

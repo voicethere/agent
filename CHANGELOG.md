@@ -6,6 +6,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+### Changed
+
+- `SessionChannel` was widened to include `whatsapp` and `telegram` in 0.50.1, so an exhaustive `switch` over the old type needs the new cases.
+
 ## [0.50.1] - 2026-12-08
 
 ### Added

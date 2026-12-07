@@ -37,14 +37,15 @@ describe("migrateFlow", () => {
     expect(v1.channels).toBeUndefined();
   });
 
-  it("loads the stored v1 flow-agent template through the migration", () => {
-    const raw = JSON.parse(
+  it("loads the flow-agent template downgraded to v1 through the migration", () => {
+    const current = JSON.parse(
       readFileSync(
         join(here, "../../templates/flow-agent/voicethere.flow.json"),
         "utf8",
       ),
     );
-    expect(raw.version).toBe(1);
+    const { channels: _channels, ...rest } = current;
+    const raw = { ...rest, version: 1 };
     const v = validateFlow(raw);
     expect(v.errors).toEqual([]);
     expect(v.flow?.version).toBe(2);

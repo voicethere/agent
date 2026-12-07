@@ -11,7 +11,7 @@ name: Publish multi-arch image
 # Pattern: Docker docs, "Multi-platform image with GitHub Actions" › "Distribute build
 # across multiple runners" (push by digest, then `docker buildx imagetools create`).
 #
-# push: false builds both architectures without pushing (pull request and dry run).
+# push: false builds both architectures without pushing (pull request and manual dry run).
 # The caller grants `packages: write` when push is true.
 
 on:
@@ -35,6 +35,8 @@ on:
         type: boolean
         required: false
         default: false
+  # Manual runs are dry runs only: no push or version input, so inputs.push is unset (false)
+  # and a manual run can never push or overwrite :latest.
   workflow_dispatch:
     inputs:
       context:
@@ -45,16 +47,6 @@ on:
         description: Image name without tag, e.g. ghcr.io/voicethere/docs-rag-mcp
         type: string
         required: true
-      version:
-        description: Version tag (only used with push)
-        type: string
-        required: false
-        default: ""
-      push:
-        description: Push the image (leave off for a dry run)
-        type: boolean
-        required: false
-        default: false
 
 jobs:
   build:
@@ -71,10 +63,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Artifacts belong to the caller's run, and release.yml calls this workflow once per
+      # image in the same run, so digest artifact names carry the image name.
       - name: Prepare
+        env:
+          IMAGE: ${{ inputs.image }}
         run: |
           platform="${{ matrix.platform }}"
           echo "PLATFORM_PAIR=${platform//\//-}" >> "$GITHUB_ENV"
+          echo "IMAGE_SLUG=${IMAGE##*/}" >> "$GITHUB_ENV"
 
       - uses: docker/setup-buildx-action@v3
 
@@ -105,7 +102,7 @@ jobs:
         if: inputs.push
         uses: actions/upload-artifact@v4
         with:
-          name: digests-${{ env.PLATFORM_PAIR }}
+          name: digests-${{ env.IMAGE_SLUG }}-${{ env.PLATFORM_PAIR }}
           path: ${{ runner.temp }}/digests/*
           if-no-files-found: error
           retention-days: 1
@@ -116,6 +113,12 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
+      - name: Image slug
+        id: slug
+        env:
+          IMAGE: ${{ inputs.image }}
+        run: echo "slug=${IMAGE##*/}" >> "$GITHUB_OUTPUT"
+
       - name: Check version
         env:
           VERSION: ${{ inputs.version }}
@@ -129,7 +132,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           path: ${{ runner.temp }}/digests
-          pattern: digests-*
+          pattern: digests-${{ steps.slug.outputs.slug }}-linux-*
           merge-multiple: true
 
       - uses: docker/login-action@v3

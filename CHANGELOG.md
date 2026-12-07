@@ -6,6 +6,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+## [0.50.1] - 2026-12-08
+
 ### Added
 
 - `session_start.transport` (`"webrtc" | "sip"`): how a voice session is carried. Runners send it on voice sessions; `channel` carries the messaging channel (`whatsapp` or `telegram`) only. An agent reads `channel: "sip"` from a 0.50.0 runner as `sip` too. Exported type: `SessionTransport`.

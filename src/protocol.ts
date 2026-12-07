@@ -28,6 +28,9 @@ export type ParentToChildMessage =
   | SessionTimeLimitMessage
   | SessionTimeLimitControlAckMessage
   | RecordingControlAckMessage
+  | TelephonyControlAckMessage
+  | DtmfMessage
+  | ClientStateChangeMessage
   | ConversationHistoryControlAckMessage
   | UserIdentifiedMessage
   | UserHistoryResponseMessage
@@ -64,6 +67,7 @@ export type ChildToParentMessage =
   | SessionTimeLimitControlMessage
   | AgentStateMessage
   | RecordingControlMessage
+  | TelephonyControlMessage
   | ConversationHistoryControlMessage
   | UserHistoryRequestMessage
   | PlayMessage
@@ -141,6 +145,12 @@ export interface SessionStartMessage {
   call?: CallInfo;
   /** The joining participant. Absent on older runners. */
   client?: ClientInfo;
+  /**
+   * When `true`, the runner accepts {@link TelephonyControlMessage} (send DTMF, hold,
+   * resume) and sends {@link DtmfMessage} / {@link ClientStateChangeMessage} for
+   * this session. Absent on older runners — treat as `false`.
+   */
+  telephonyAvailable?: boolean;
   /**
    * When `true`, the runner can apply {@link VoiceLanguageControlMessage} for this
    * session (spoken-language switching via agent IPC). Absent on older runners —
@@ -432,6 +442,83 @@ export type RecordingControlResult = {
   reason?: string;
   requestId: string;
 };
+
+/** What a {@link TelephonyControlMessage} asks the runner to do. */
+export type TelephonyControlAction = "send_dtmf" | "hold" | "resume";
+
+/**
+ * Ask the runner to act on one phone participant. Use {@link sendDtmf},
+ * {@link holdClient} and {@link resumeClient} instead of raw `process.send`.
+ * Only sent when {@link SessionStartMessage.telephonyAvailable} is `true`.
+ */
+export interface TelephonyControlMessage {
+  type: "telephony_control";
+  sessionId: string;
+  action: TelephonyControlAction;
+  /** The phone participant the action applies to (resolved by the agent). */
+  clientId: string;
+  /** `send_dtmf` only: `0-9*#A-D` and `,` (500 ms pause), at most 32. */
+  digits?: string;
+  /** `send_dtmf` only: tone length per digit. */
+  durationMs?: number;
+  /** `send_dtmf` only: silence between digits. */
+  gapMs?: number;
+  /** Correlates with {@link TelephonyControlAckMessage.requestId}. */
+  requestId: string;
+}
+
+/** Runner acknowledgement for a {@link TelephonyControlMessage}. */
+export interface TelephonyControlAckMessage {
+  type: "telephony_control_ack";
+  sessionId: string;
+  action: TelephonyControlAction;
+  requestId: string;
+  /**
+   * `send_dtmf`: `sent | invalid_digits | invalid_client | not_phone | unsupported`.
+   * `hold` / `resume`: `ok | not_phone | invalid_client | unsupported`.
+   */
+  result: string;
+}
+
+/** Result of {@link sendDtmf}. */
+export type SendDtmfResult =
+  | "sent"
+  | "invalid_digits"
+  | "invalid_client"
+  | "not_phone"
+  | "unsupported"
+  | "session_ended"
+  | "timeout";
+
+/** Result of {@link holdClient} and {@link resumeClient}. */
+export type HoldClientResult =
+  | "ok"
+  | "not_phone"
+  | "invalid_client"
+  | "unsupported"
+  | "session_ended"
+  | "timeout";
+
+/** A DTMF digit the runner received from a phone participant. */
+export interface DtmfMessage {
+  type: "dtmf";
+  sessionId: string;
+  clientId: string;
+  /** One of `0-9*#A-D`. */
+  digit: string;
+}
+
+/** State of a phone participant's call leg. */
+export type ClientCallState =
+  "ringing" | "answered" | "busy" | "no_answer" | "failed" | "ended";
+
+/** A phone participant's call leg changed state. */
+export interface ClientStateChangeMessage {
+  type: "client_state_change";
+  sessionId: string;
+  clientId: string;
+  state: ClientCallState;
+}
 
 /**
  * Ask the parent to enable or disable conversation history storage for a session.
@@ -1363,6 +1450,8 @@ export interface SessionTimeLimitDoneMessage {
 export interface DisconnectClientMessage {
   type: "disconnect_client";
   sessionId: string;
+  /** One participant to disconnect. Absent: today's behaviour (the session's peer). */
+  clientId?: string;
   reason?: string;
 }
 

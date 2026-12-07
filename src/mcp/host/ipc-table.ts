@@ -131,6 +131,14 @@ export const CHILD_HANDLERS = {
       ok: false,
       reason: "unsupported",
     }),
+  telephony_control: (m, h) =>
+    h.reply({
+      type: "telephony_control_ack",
+      sessionId: m.sessionId,
+      action: m.action,
+      requestId: m.requestId,
+      result: "unsupported",
+    }),
   conversation_history_control: (m, h) =>
     h.reply({
       type: "conversation_history_control_ack",

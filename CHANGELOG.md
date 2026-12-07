@@ -9,6 +9,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 ### Added
 
 - `ctx.channel` (`"webrtc" | "sip"`) and `ctx.call` (`callId`, `direction`, `from`, `to`, `diversion`, `assertedIdentity`, `headers`) on the session context for phone calls. `onClientJoin` and `onClientLeave` also receive `client` (`clientId`, `kind: "browser" | "phone"`, `call`). Exported types: `CallInfo`, `CallParty`, `ClientInfo`, `SessionChannel`. All additive; older runners send none of them and `channel` is then `"webrtc"`.
+- Phone functions: `sendDtmf`, `holdClient`, `resumeClient`, and the handlers `onDtmf` and `onClientStateChange`. `disconnectClient` takes an optional `clientId`. They need a runner that sets `telephonyAvailable` on `session_start`; otherwise they return `"unsupported"` without sending anything. New IPC messages: `telephony_control` / `telephony_control_ack`, `dtmf`, `client_state_change`.
 
 ## [0.49.1] - 2026-12-08
 

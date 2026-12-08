@@ -6,7 +6,7 @@ A Telegram-only conversation flow. It greets the user, offers a voice call, asks
 
 ## How it works
 
-1. `greet` sends a text. `offer_call` sends "Talk to us live" with a Call button that opens a voice call. If that message cannot be sent, the flow goes on to the question.
+1. `greet` sends a text. `offer_call` sends "Talk to us live" with a Call button. Tapping it opens a call page inside Telegram, where the user talks to the agent by voice. If that message cannot be sent, the flow goes on to the question.
 2. `ask_format` shows two buttons: Voice and Text. A tap stores `voice` or `text` in the variable `preferred_reply`. A free-text message or no answer within 30 minutes falls back to `text`. A free-text message is answered right away.
 3. The loop `listen` → `answer` → `reply` → `listen` runs until the session ends. `answer` is an `llm` node with `speak` off, and `reply` sends its result with `mode` set to `{{preferred_reply}}`.
 4. If a voice reply could not be made or uploaded, the same answer is sent as text. A send that timed out is not repeated, because it may already have been delivered.
@@ -15,6 +15,7 @@ A Telegram-only conversation flow. It greets the user, offers a voice call, asks
 
 - Set the secret `AGENT_OPENROUTER_API_KEY` for the project, or change the `models` block in `voicethere.flow.json` to another provider.
 - Connect a Telegram bot to the project. The flow serves only the `telegram` channel, and the `tg_call_button` node does not run on any other channel.
+- The flow works in private chats with the bot only. Messages in groups and channels are ignored, and Telegram shows the Call button only in private chats.
 
 ## Change it
 

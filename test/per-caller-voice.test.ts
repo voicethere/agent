@@ -326,6 +326,32 @@ describe("per-caller voice", () => {
       expect(getVoiceLanguage(SESSION)).toBe("en");
     });
 
+    it("with two clients a user_language from one leaves the session value alone", async () => {
+      await start(capture, { clientVoiceAvailable: true });
+      capture.emit({
+        type: "client_join",
+        sessionId: SESSION,
+        client: { clientId: "c2", kind: "phone" },
+      });
+      await new Promise((r) => setTimeout(r, 10));
+      capture.emit({
+        type: "speech_event",
+        sessionId: SESSION,
+        event: { type: "user_language", language: "en" },
+      });
+      await vi.waitFor(() => expect(getVoiceLanguage(SESSION)).toBe("en"));
+      capture.emit({
+        type: "speech_event",
+        sessionId: SESSION,
+        clientId: "c2",
+        event: { type: "user_language", language: "ru" },
+      });
+      await vi.waitFor(() =>
+        expect(getVoiceLanguage(SESSION, "c2")).toBe("ru"),
+      );
+      expect(getVoiceLanguage(SESSION)).toBe("en");
+    });
+
     it("with a single client the session value still updates", async () => {
       await start(capture, { clientVoiceAvailable: true });
       changeTo("c1", "ru");

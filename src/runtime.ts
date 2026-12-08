@@ -2503,9 +2503,13 @@ async function handleParentMessage(
       if ((message.event.type as string) === "user_language") {
         const language = resolveUserLanguageCode(message.event);
         if (language) {
-          lastVoiceLanguageBySessionId.set(message.sessionId, language);
           if (message.clientId)
             setClientLanguage(message.sessionId, message.clientId, language);
+          updateSessionLanguage(
+            message.sessionId,
+            message.clientId || undefined,
+            language,
+          );
           await handlers.onUserLanguage?.({
             sessionId: message.sessionId,
             ...speechClientId,

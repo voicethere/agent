@@ -6,9 +6,14 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+### Added
+
+- Template `whatsapp-voice-or-text`: a WhatsApp-only flow that asks whether replies should be voice messages or text, stores the choice in `preferred_reply`, and answers questions with an LLM in that format. A voice reply that could not be made or uploaded is sent as text.
+
 ### Changed
 
 - `SessionChannel` was widened to include `whatsapp` and `telegram` in 0.50.1, so an exhaustive `switch` over the old type needs the new cases.
+- The messaging codes `MSG_VOICE_RATE_LIMITED`, `MSG_VOICE_KEY_INVALID`, `MSG_VOICE_TIMEOUT`, `MSG_VOICE_NOT_AVAILABLE` and `MSG_MEDIA_UPLOAD_FAILED` are reported as they are in flow error telemetry instead of `EXTERNAL`.
 
 ## [0.50.1] - 2026-12-08
 

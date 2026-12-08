@@ -1,0 +1,108 @@
+{
+  "version": 2,
+  "start": "greet",
+  "channels": ["whatsapp"],
+  "onError": "listen",
+  "models": {
+    "default": {
+      "provider": "openrouter",
+      "model": "anthropic/claude-haiku-5.5",
+      "apiKeySecret": "AGENT_OPENROUTER_API_KEY"
+    }
+  },
+  "variables": {
+    "preferred_reply": { "type": "string", "default": "text" }
+  },
+  "nodes": [
+    {
+      "id": "greet",
+      "type": "msg_send_text",
+      "text": "Hi! I can answer your questions here.",
+      "next": "ask_format"
+    },
+    {
+      "id": "ask_format",
+      "type": "msg_buttons",
+      "body": "Would you like replies as voice messages or text?",
+      "buttons": [
+        { "id": "voice", "title": "Voice", "next": "set_voice" },
+        { "id": "text", "title": "Text", "next": "set_text" }
+      ],
+      "timeout": "PT30M",
+      "onNoInput": "set_default_idle",
+      "onOther": "set_default_other"
+    },
+    {
+      "id": "set_voice",
+      "type": "set",
+      "assign": { "preferred_reply": "voice" },
+      "next": "confirm_voice"
+    },
+    {
+      "id": "set_text",
+      "type": "set",
+      "assign": { "preferred_reply": "text" },
+      "next": "confirm_text"
+    },
+    {
+      "id": "set_default_idle",
+      "type": "set",
+      "assign": { "preferred_reply": "text" },
+      "next": "listen"
+    },
+    {
+      "id": "set_default_other",
+      "type": "set",
+      "assign": { "preferred_reply": "text" },
+      "next": "answer"
+    },
+    {
+      "id": "confirm_voice",
+      "type": "msg_send_text",
+      "text": "Got it, I will reply with voice messages. Ask me anything.",
+      "next": "listen"
+    },
+    {
+      "id": "confirm_text",
+      "type": "msg_send_text",
+      "text": "Got it, I will reply with text. Ask me anything.",
+      "next": "listen"
+    },
+    {
+      "id": "listen",
+      "type": "msg_listen",
+      "next": "answer"
+    },
+    {
+      "id": "answer",
+      "type": "llm",
+      "instructions": "You answer questions in a WhatsApp chat. Keep each answer to a few short sentences in plain text, with no markdown, so it reads well as a message and sounds natural when spoken.",
+      "send": "conversation",
+      "historyTurns": 10,
+      "speak": false,
+      "saveAs": "answer",
+      "next": "reply",
+      "onError": "answer_failed"
+    },
+    {
+      "id": "reply",
+      "type": "msg_reply",
+      "text": "{{answer}}",
+      "mode": "{{preferred_reply}}",
+      "next": "listen",
+      "onError": "reply_as_text"
+    },
+    {
+      "id": "reply_as_text",
+      "type": "msg_send_text",
+      "text": "{{answer}}",
+      "next": "listen"
+    },
+    {
+      "id": "answer_failed",
+      "type": "msg_send_text",
+      "text": "Sorry, I could not answer that. Please try again.",
+      "next": "listen"
+    }
+  ]
+}

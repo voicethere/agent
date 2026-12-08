@@ -6,6 +6,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+## [0.51.0] - 2026-12-08
+
 ### Added
 
 - Template `whatsapp-voice-or-text`: a WhatsApp-only flow that asks whether replies should be voice messages or text, stores the choice in `preferred_reply`, and answers questions with an LLM in that format. A voice reply that could not be made or uploaded is sent as text.

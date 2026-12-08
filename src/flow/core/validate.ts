@@ -24,6 +24,7 @@ import {
   isoDurationMs,
   type FlowChannelLimits,
 } from "./channel-support.js";
+import { DIAL_NUMBER_RE } from "./dial.js";
 import { isValidDtmfDigits } from "./dtmf.js";
 import { isIsoLanguage } from "./language.js";
 import { parseTemplate, templateVars } from "./template.js";
@@ -180,6 +181,12 @@ function targetsOf(n: FlowNode, b: string): { path: string; target: string }[] {
       add("next", n.next);
       add("onFailed", n.onFailed);
       break;
+    case "dial":
+      add("next", n.next);
+      add("onBusy", n.onBusy);
+      add("onNoAnswer", n.onNoAnswer);
+      add("onFailed", n.onFailed);
+      break;
     case "listen":
     case "msg_listen":
       add("next", n.next);
@@ -261,6 +268,7 @@ function templatesOf(
       cb(`${b}/text`, n.text);
       for (const [k, v] of Object.entries(n.translations ?? {}))
         cb(`${b}/translations/${esc(k)}`, v);
+      if (n.client !== undefined) cb(`${b}/client`, n.client);
       break;
     case "msg_send_text":
       cb(`${b}/text`, n.text);
@@ -305,6 +313,9 @@ function templatesOf(
       break;
     case "route":
       cb(`${b}/input`, n.input ?? "{{last.transcript}}");
+      break;
+    case "dial":
+      cb(`${b}/to`, n.to);
       break;
     case "send_dtmf":
       cb(`${b}/digits`, n.digits);
@@ -1128,6 +1139,18 @@ export function validateFlow(
         "FLOW_DTMF_DIGITS_INVALID",
         `Digits must be 1 to ${FLOW_DTMF_MAX_DIGITS} characters from 0-9, *, #, A-D and "," (500 ms pause)`,
         `${base}/nodes/${i}/digits`,
+        qid(n.id),
+      );
+    });
+
+    // dial: a literal target is checked at save time; a templated one at run time
+    nodes.forEach((n, i) => {
+      if (n.type !== "dial" || typeof n.to !== "string") return;
+      if (n.to.includes("{{") || DIAL_NUMBER_RE.test(n.to)) return;
+      err(
+        "FLOW_DIAL_TO_INVALID",
+        "The number to dial must be in +E.164 form, such as +15550123; a sip: target is not supported",
+        `${base}/nodes/${i}/to`,
         qid(n.id),
       );
     });

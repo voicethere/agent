@@ -63,7 +63,15 @@ export interface FlowSpeakHandle {
 export interface FlowEffects {
   speak(
     text: string,
-    o: { interruptible: boolean; turnId: string; filler?: boolean },
+    o: {
+      interruptible: boolean;
+      turnId: string;
+      filler?: boolean;
+      /** Participant whose voice settings speak the text. */
+      clientId?: string;
+      /** `target`: only `clientId` hears it. Default `all`. */
+      audience?: "all" | "target";
+    },
   ): FlowSpeakHandle;
   /** A chat-channel reply. `turnId` is the turn's id; the runner stores it on each agent row it writes for this reply. */
   chat?(text: string, o?: { turnId?: string }): FlowSpeakHandle | void;
@@ -162,8 +170,24 @@ export interface FlowEffects {
    * `onFailed`. Absent = unsupported (failed branch).
    */
   sendDtmf?(req: { digits: string; clientId?: string }): Promise<string>;
+  /**
+   * Calls a phone number and adds the callee as a phone client. Resolves to the
+   * outcome of `dialClient`; `"answered"` takes the `dial` node's `next`,
+   * `"busy"` its `onBusy`, `"no_answer"` its `onNoAnswer`, anything else its
+   * `onFailed`. Absent = unsupported (failed branch).
+   */
+  dialClient?(req: {
+    to: string;
+    timeoutMs?: number;
+  }): Promise<{ result: string; clientId?: string; reason?: string }>;
   /** The session's current voice language (it can drift through LID auto-switch). */
   getLanguage?(): string | undefined;
+  /**
+   * Speaking language (ISO 639-1) of one participant, when it differs per
+   * participant. `speak` translations follow it; absent or `undefined` falls back
+   * to the flow language.
+   */
+  clientLanguage?(clientId: string): string | undefined;
   /** True when the runner can switch STT/TTS language for this session. */
   voiceLanguageSwitchAvailable?: boolean;
   /**
@@ -174,6 +198,8 @@ export interface FlowEffects {
   setLanguage?(
     language: string,
     signal: AbortSignal,
+    // Internal: no flow node passes it yet.
+    o?: { client?: string },
   ): Promise<{ ok: true; switched: boolean } | { ok: false; message: string }>;
   /**
    * One call per error event, when the interpreter handles or escalates it

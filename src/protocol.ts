@@ -203,6 +203,13 @@ export interface SessionStartMessage {
    * closes the session at the limit. Absent on older runners — treat as `false`.
    */
   sessionTimeLimitAvailable?: boolean;
+  /**
+   * When `true`, every participant has its own STT and TTS settings, and the
+   * runner accepts `clientId` and `audience` on {@link SpeakMessage} and `clientId`
+   * on {@link VoiceLanguageControlMessage}. Absent on older runners — treat as
+   * `false`.
+   */
+  clientVoiceAvailable?: boolean;
 }
 
 /**
@@ -333,6 +340,17 @@ export interface SpeakMessage {
   kind?: "filler";
   /** Which filler situation this is. Only with `kind: "filler"`. Old runners ignore it. */
   fillerKind?: "thinking" | "toolCall" | "toolWait";
+  /**
+   * The participant whose voice settings (vendor, voice, language) synthesize the
+   * text. Only sent to runners that set `clientVoiceAvailable`. Without it the
+   * runner picks the participant the reply answers.
+   */
+  clientId?: string;
+  /**
+   * Who hears the speech: `"all"` (default) or only `clientId` (`"target"`). Only
+   * sent to runners that set `clientVoiceAvailable`.
+   */
+  audience?: "all" | "target";
 }
 
 /** Final state of one {@link SpeakMessage}. */
@@ -350,6 +368,10 @@ export interface SpeakResultMessage {
   playedMs: number;
   /** Milliseconds of audio synthesized for this utterance. */
   synthesizedMs?: number;
+  /**
+   * Why a speak failed. Per-participant speech adds `invalid_client` (unknown
+   * `clientId`), `client_left` (the target left) and `invalid_options` (bad `audience`).
+   */
   errorCode?: string;
 }
 
@@ -463,7 +485,7 @@ export type RecordingControlResult = {
 };
 
 /** What a {@link TelephonyControlMessage} asks the runner to do. */
-export type TelephonyControlAction = "send_dtmf" | "hold" | "resume";
+export type TelephonyControlAction = "send_dtmf" | "hold" | "resume" | "dial";
 
 /**
  * Ask the runner to act on one phone participant. Use {@link sendDtmf},
@@ -474,14 +496,18 @@ export interface TelephonyControlMessage {
   type: "telephony_control";
   sessionId: string;
   action: TelephonyControlAction;
-  /** The phone participant the action applies to (resolved by the agent). */
-  clientId: string;
+  /** The phone participant the action applies to (resolved by the agent). Absent for `dial`, which creates a new participant. */
+  clientId?: string;
   /** `send_dtmf` only: `0-9*#A-D` and `,` (500 ms pause), at most 32. */
   digits?: string;
   /** `send_dtmf` only: tone length per digit. */
   durationMs?: number;
   /** `send_dtmf` only: silence between digits. */
   gapMs?: number;
+  /** `dial` only: the callee as a `+E.164` number. */
+  to?: string;
+  /** `dial` only: how long the callee may ring, 5000 to 60000 ms. */
+  timeoutMs?: number;
   /** Correlates with {@link TelephonyControlAckMessage.requestId}. */
   requestId: string;
 }
@@ -495,8 +521,13 @@ export interface TelephonyControlAckMessage {
   /**
    * `send_dtmf`: `sent | invalid_digits | invalid_client | not_phone | unsupported`.
    * `hold` / `resume`: `ok | not_phone | invalid_client | unsupported`.
+   * `dial`: `answered | busy | no_answer | rejected | not_allowed | failed | unsupported | session_ended | timeout`.
    */
   result: string;
+  /** `dial` only: the id of the new phone client, set when the call was answered. */
+  clientId?: string;
+  /** `dial` only: why the call failed (`result` is `failed`). */
+  reason?: string;
 }
 
 /** Result of {@link sendDtmf}. */
@@ -510,6 +541,28 @@ export type SendDtmfResult =
   | "session_ended"
   | "client_left"
   | "timeout";
+
+/** Result of {@link dialClient}. */
+export type DialClientResult =
+  | "answered"
+  | "busy"
+  | "no_answer"
+  | "rejected"
+  | "not_allowed"
+  | "failed"
+  | "unsupported"
+  | "invalid_options"
+  | "session_ended"
+  | "timeout";
+
+/** What {@link dialClient} resolves with. */
+export interface DialClientOutcome {
+  result: DialClientResult;
+  /** The new phone client, when `result` is `answered`. */
+  clientId?: string;
+  /** Why the call failed, when `result` is `failed`. */
+  reason?: string;
+}
 
 /** Result of {@link holdClient} and {@link resumeClient}. */
 export type HoldClientResult =
@@ -621,7 +674,7 @@ export interface CallParty {
  */
 export interface CallInfo {
   callId: string;
-  direction: "inbound";
+  direction: "inbound" | "outbound";
   from: CallParty;
   to: CallParty;
   diversion?: string;
@@ -639,12 +692,36 @@ export type SessionTransport = "webrtc" | "sip";
  */
 export type SessionChannel = SessionTransport | "whatsapp" | "telegram";
 
+/**
+ * One side (listening or speaking) of a participant's voice. `provider` is the
+ * public vendor id (`voicethere`, `openai`, `deepgram`, ...).
+ */
+export interface VoiceSide {
+  provider: string;
+  model?: string;
+  /** Voice id. Speaking side only. */
+  voice?: string;
+  /** ISO 639-1 code this side works in. */
+  language?: string;
+}
+
+/** The listening (`stt`) and speaking (`tts`) settings of one participant. */
+export interface ClientVoice {
+  stt: VoiceSide;
+  tts: VoiceSide;
+}
+
 /** The participant that started or left a session. `kind` is set by the platform. */
 export interface ClientInfo {
   clientId: string;
   kind: "browser" | "phone";
   /** Present for a phone leg. */
   call?: CallInfo;
+  /**
+   * This participant's current STT and TTS settings. Sent by runners that set
+   * {@link SessionStartMessage.clientVoiceAvailable}; absent on older runners.
+   */
+  voice?: ClientVoice;
 }
 
 /** Runner tells the child that a session now has a verified end user (login mid-call). */
@@ -1035,6 +1112,12 @@ export interface VoiceLanguageControlMessage {
   stt?: string;
   sttVendor?: VoiceVendorSelection;
   ttsVendor?: VoiceVendorSelection;
+  /**
+   * Apply the change to this participant only. Without it, every current
+   * participant changes and the values become the session default that later
+   * joiners inherit. Only sent to runners that set `clientVoiceAvailable`.
+   */
+  clientId?: string;
 }
 
 /** Runner acknowledgement for a {@link VoiceLanguageControlMessage}. */
@@ -1054,6 +1137,8 @@ export interface VoiceLanguageControlAckMessage {
   sttProvider?: string;
   /** Public vendor id that the speaking voice uses after this call. */
   ttsProvider?: string;
+  /** The participant the change applied to, when the request carried a `clientId`. */
+  clientId?: string;
 }
 
 /**
@@ -1504,6 +1589,13 @@ export interface DisconnectClientMessage {
   /** One participant to disconnect. Absent: today's behaviour (the session's peer). */
   clientId?: string;
   reason?: string;
+  /**
+   * `"session"`: end the whole session for every participant, with `reason` as the
+   * end reason. Sent without `clientId`, and only when more than one participant is
+   * connected. A runner that predates it ignores the field and rejects the message
+   * for the missing `clientId`.
+   */
+  scope?: "session";
 }
 
 /**

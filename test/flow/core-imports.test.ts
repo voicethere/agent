@@ -58,6 +58,7 @@ describe("src/flow/core stays portable", () => {
       "channel-support.ts",
       "compile.ts",
       "conditions.ts",
+      "dial.ts",
       "dtmf.ts",
       "effects.ts",
       "error-codes.ts",

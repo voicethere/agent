@@ -101,10 +101,15 @@ export interface UserInputOptions {
   buttonId?: string;
   /** True when the inbound message was a voice message; sets `last.wasVoice`. */
   wasVoice?: boolean;
+  /** Participant whose input this is. A `speak` node answers that participant unless it names another. */
+  clientId?: string;
 }
 
 /** Backstop for one `recording` or `send_dtmf` call (the runtime has its own ack bounds). */
 export const CALL_CONTROL_TIMEOUT_MS = 30_000;
+
+/** Backstop for one `dial` call: the longest ring (60 s) plus the agent's 30 s setup margin, with headroom. */
+export const DIAL_NODE_TIMEOUT_MS = 100_000;
 
 /** Backstop for a whole llm node (all rounds and tool calls). */
 export const LLM_NODE_TIMEOUT_MS = 120_000;
@@ -173,6 +178,8 @@ export class FlowSession {
   private nodeIndex: number;
   private channel: FlowChannel;
   private pendingFinal: UserInput | undefined;
+  /** Participant of the latest input the flow applied; the default target of `speak`. */
+  private turnClientId: string | undefined;
   private stepSeq = 0;
   private traceSeq = 0;
   private stepsThisTurn = 0;
@@ -771,6 +778,7 @@ export class FlowSession {
   }
 
   private applyInput(input: UserInput, changed: string[]): void {
+    if (input.clientId !== undefined) this.turnClientId = input.clientId;
     if (input.source !== undefined && input.source !== this.channel) {
       this.channel = input.source;
       this.vars["session.channel"] = input.source;
@@ -1215,8 +1223,16 @@ export class FlowSession {
 
       switch (node.type) {
         case "speak": {
+          const target =
+            node.client === undefined
+              ? this.turnClientId
+              : this.render(node.client).trim() || this.turnClientId;
+          const lang =
+            (target !== undefined
+              ? this.fx.clientLanguage?.(target)
+              : undefined) ?? this.language;
           const text = this.render(
-            pickPart(node.text, node.translations, this.language),
+            pickPart(node.text, node.translations, lang),
           );
           this.history.push({ role: "assistant", text });
           if (this.channel === "chat") {
@@ -1225,6 +1241,10 @@ export class FlowSession {
             const h = this.fx.speak(text, {
               interruptible: node.interruptible,
               turnId: this.turnId,
+              ...(target !== undefined ? { clientId: target } : {}),
+              ...(node.audience !== undefined
+                ? { audience: node.audience }
+                : {}),
             });
             this.cancelCurrent = h.cancel;
             await h.done;
@@ -1573,6 +1593,31 @@ export class FlowSession {
           done(ok ? node.next : node.onFailed, {
             edge: ok ? "sent" : "failed",
           });
+          break;
+        }
+        case "dial": {
+          if (!flowNodeSupportsChannel({ type: node.type }, this.channel)) {
+            done(node.onFailed, { edge: "failed" });
+            break;
+          }
+          const to = this.render(node.to).trim();
+          const out = await this.bounded(DIAL_NODE_TIMEOUT_MS, async () =>
+            this.fx.dialClient
+              ? this.fx.dialClient({
+                  to,
+                  ...(node.timeoutMs !== undefined
+                    ? { timeoutMs: node.timeoutMs }
+                    : {}),
+                })
+              : { result: "unsupported" },
+          );
+          if (this.stale(seq)) return;
+          const result = out.k === "ok" ? out.v.result : "failed";
+          if (result === "answered") done(node.next, { edge: "answered" });
+          else if (result === "busy") done(node.onBusy, { edge: "busy" });
+          else if (result === "no_answer")
+            done(node.onNoAnswer, { edge: "no_answer" });
+          else done(node.onFailed, { edge: "failed" });
           break;
         }
         case "wait": {

@@ -6,6 +6,21 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+### Added
+
+- `dialClient(sessionId, { to, timeoutMs? })` calls a `+E.164` number and adds the callee to the session as a phone client. It resolves with `{ result, clientId?, reason? }`. Runners that cannot dial out answer `unsupported`, so it is safe to call against older runners.
+- Flow node `dial` with `to`, `timeoutMs` and the branches `next`, `onBusy`, `onNoAnswer` and `onFailed`.
+- `CallInfo.direction` can now be `"outbound"` for the call leg created by `dialClient`.
+- `TelephonyControlMessage` gains `to` and `timeoutMs`, and `TelephonyControlAckMessage` gains `clientId` and `reason`, for the `dial` action. `TelephonyControlMessage.clientId` is optional because a dial has no client yet.
+- Per-participant voice. `ClientInfo.voice` (`{ stt, tts }`, each `{ provider, model?, voice?, language? }`) comes from runners that set the new `clientVoiceAvailable` capability. `speak`, `announce` and `speakAndChat` take `clientId` and `audience` (`"all"` or `"target"`), `setVoiceLanguage` takes `clientId`, and `VoiceLanguageChangedContext` gains `clientId`, `stt` and `tts`. New helpers `getClientVoice`, `isClientVoiceAvailable` and `getVoiceLanguage(sessionId, clientId?)`, new types `VoiceSide` and `ClientVoice`, and the speak error codes `invalid_client`, `client_left`, `client_voice_unavailable` and `invalid_options`.
+- Flow node `speak` gains `client` and `audience`. It speaks to the participant whose input the flow handles unless `client` names another, and `translations` follow that participant's language.
+- Older runners stay safe: `clientId` on `speak` is dropped with one warning, a `"target"` speak is never sent (`unsupported`, `client_voice_unavailable`), and `setVoiceLanguage` with a `clientId` resolves `unsupported` without sending.
+
+### Changed
+
+- `disconnectClient(sessionId)` without a `clientId` throws (`invalid_client`) while more than one participant is connected. Pass the `clientId` to remove, or use the new `endSession(sessionId, { reason? })` to end the whole call. With several participants it sends one `disconnect_client` with `scope: "session"` (new optional field on `DisconnectClientMessage`), which requires a runner that supports session-scoped disconnect; an older runner rejects it and the call stays up. The flow `end` node and the LLM agent's fail-close use it.
+- `getVoiceLanguage(sessionId)` follows a participant's language change only while that participant is the only one connected. Otherwise read `getVoiceLanguage(sessionId, clientId)`.
+
 ## [0.52.0] - 2026-12-08
 
 ### Added

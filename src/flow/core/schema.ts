@@ -245,6 +245,8 @@ export const FLOW_NODE_SCHEMAS: Record<string, JsonSchema> = {
     text: TEXT,
     translations: TRANSLATIONS,
     interruptible: { type: "boolean" },
+    client: STR,
+    audience: { enum: ["all", "target"] },
     next: TARGET,
   }),
   listen: node("listen", ["next", "onNoInput"], {
@@ -403,6 +405,14 @@ export const FLOW_NODE_SCHEMAS: Record<string, JsonSchema> = {
     digits: STR,
     client: STR,
     next: TARGET,
+    onFailed: TARGET,
+  }),
+  dial: node("dial", ["to", "next", "onFailed"], {
+    to: STR,
+    timeoutMs: { type: "integer", minimum: 5000, maximum: 60000 },
+    next: TARGET,
+    onBusy: TARGET,
+    onNoAnswer: TARGET,
     onFailed: TARGET,
   }),
   subflow: node("subflow", ["flow", "next"], {

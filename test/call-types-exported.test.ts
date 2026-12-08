@@ -18,7 +18,9 @@ describe("call types", () => {
       number: string;
       displayName?: string;
     }>();
-    expectTypeOf<CallInfo["direction"]>().toEqualTypeOf<"inbound">();
+    expectTypeOf<CallInfo["direction"]>().toEqualTypeOf<
+      "inbound" | "outbound"
+    >();
     expectTypeOf<CallInfo["headers"]>().toEqualTypeOf<Record<string, string>>();
     expectTypeOf<ClientInfo["kind"]>().toEqualTypeOf<"browser" | "phone">();
     expectTypeOf<ClientInfo["call"]>().toEqualTypeOf<CallInfo | undefined>();

@@ -42,6 +42,14 @@ export interface FlowSpeakNode extends FlowNodeBase {
   /** Per-language text (ISO 639-1 key); used instead of `text` when the session language matches. */
   translations?: Record<string, string>;
   interruptible?: boolean;
+  /**
+   * Participant whose voice settings speak the text; template allowed. Default: the
+   * participant whose input the flow is handling. `translations` follow that
+   * participant's language.
+   */
+  client?: string;
+  /** `all` (default): everyone hears it. `target`: only `client` does. */
+  audience?: "all" | "target";
   next: string;
 }
 
@@ -194,6 +202,23 @@ export interface FlowSendDtmfNode extends FlowNodeBase {
   /** Taken when the digits were sent. */
   next: string;
   /** Taken for any other result (invalid digits, not a phone client, unsupported, timeout). */
+  onFailed: string;
+}
+
+/** Calls a phone number and adds the callee to the session as a phone client. */
+export interface FlowDialNode extends FlowNodeBase {
+  type: "dial";
+  /** `+E.164` number after rendering; templates allowed. A `sip:` target takes `onFailed`. */
+  to: string;
+  /** How long the callee may ring, 5000 to 60000 ms. Default 30000. */
+  timeoutMs?: number;
+  /** Taken when the callee answered. */
+  next: string;
+  /** Taken when the callee was busy. Default: `onFailed`. */
+  onBusy?: string;
+  /** Taken when nobody answered in time. Default: `onFailed`. */
+  onNoAnswer?: string;
+  /** Taken for any other result (rejected, not allowed, unsupported, timeout, failure). */
   onFailed: string;
 }
 
@@ -436,6 +461,7 @@ export type FlowNode =
   | FlowLlmNode
   | FlowRecordingNode
   | FlowSendDtmfNode
+  | FlowDialNode
   | FlowEndNode;
 
 export type FlowNodeType = FlowNode["type"];

@@ -83,6 +83,8 @@ type CompiledNodeBody =
       text: TemplatePart[];
       translations: Record<string, TemplatePart[]> | undefined;
       interruptible: boolean;
+      client: TemplatePart[] | undefined;
+      audience: "all" | "target" | undefined;
       next: number;
     }
   | {
@@ -104,6 +106,16 @@ type CompiledNodeBody =
       id: string;
       action: "start" | "pause" | "resume" | "stop";
       next: number;
+      onFailed: number;
+    }
+  | {
+      type: "dial";
+      id: string;
+      to: TemplatePart[];
+      timeoutMs: number | undefined;
+      next: number;
+      onBusy: number;
+      onNoAnswer: number;
       onFailed: number;
     }
   | {
@@ -441,6 +453,8 @@ export function compileFlow(flow: FlowDocument): CompiledFlow {
           text: parseTemplate(n.text),
           translations: compileTranslations(n.translations),
           interruptible: n.interruptible ?? true,
+          client: n.client === undefined ? undefined : parseTemplate(n.client),
+          audience: n.audience,
           next: ix(n.next),
         };
       case "listen":
@@ -474,6 +488,17 @@ export function compileFlow(flow: FlowDocument): CompiledFlow {
           digits: parseTemplate(n.digits),
           client: n.client === undefined ? undefined : parseTemplate(n.client),
           next: ix(n.next),
+          onFailed: ix(n.onFailed),
+        };
+      case "dial":
+        return {
+          type: "dial",
+          id: n.id,
+          to: parseTemplate(n.to),
+          timeoutMs: n.timeoutMs,
+          next: ix(n.next),
+          onBusy: ix(n.onBusy ?? n.onFailed),
+          onNoAnswer: ix(n.onNoAnswer ?? n.onFailed),
           onFailed: ix(n.onFailed),
         };
       case "wait":

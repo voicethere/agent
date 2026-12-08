@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   defineAgent,
+  dialClient,
   disconnectClient,
   holdClient,
   resetAgentIpcStateForTests,
@@ -256,6 +257,178 @@ describe("telephony agent functions", () => {
       await expect(sendDtmf("s1", { digits: "1" })).resolves.toBe(
         "session_ended",
       );
+      expect(telephonySends(capture)).toHaveLength(0);
+    });
+  });
+
+  describe("dialClient", () => {
+    const ack = (
+      sent: Record<string, unknown>,
+      extra: Record<string, unknown>,
+    ) =>
+      capture.emit({
+        type: "telephony_control_ack",
+        sessionId: "s1",
+        action: "dial",
+        requestId: sent.requestId,
+        ...extra,
+      });
+
+    it("sends dial with to and the default ring bound, and resolves answered with the clientId", async () => {
+      await start(capture, [PHONE]);
+      const p = dialClient("s1", { to: "+15550123" });
+      await vi.waitFor(() => expect(telephonySends(capture)).toHaveLength(1));
+      const sent = telephonySends(capture)[0]!;
+      expect(sent).toEqual({
+        type: "telephony_control",
+        sessionId: "s1",
+        action: "dial",
+        to: "+15550123",
+        timeoutMs: 30000,
+        requestId: expect.any(String),
+      });
+      expect(sent).not.toHaveProperty("clientId");
+      ack(sent, { result: "answered", clientId: "phone-dial-1" });
+      await expect(p).resolves.toEqual({
+        result: "answered",
+        clientId: "phone-dial-1",
+      });
+    });
+
+    it("passes an explicit timeoutMs and carries the reason of a failed call", async () => {
+      await start(capture, [PHONE]);
+      const p = dialClient("s1", { to: "+15550123", timeoutMs: 8000 });
+      await vi.waitFor(() => expect(telephonySends(capture)).toHaveLength(1));
+      const sent = telephonySends(capture)[0]!;
+      expect(sent).toMatchObject({ timeoutMs: 8000 });
+      ack(sent, { result: "failed", reason: "carrier_5xx", clientId: "x" });
+      await expect(p).resolves.toEqual({
+        result: "failed",
+        reason: "carrier_5xx",
+      });
+    });
+
+    it.each(["busy", "no_answer", "rejected", "not_allowed", "unsupported"])(
+      "resolves %s from the ack",
+      async (result) => {
+        await start(capture, [PHONE]);
+        const p = dialClient("s1", { to: "+15550123" });
+        await vi.waitFor(() => expect(telephonySends(capture)).toHaveLength(1));
+        ack(telephonySends(capture)[0]!, { result });
+        await expect(p).resolves.toEqual({ result });
+      },
+    );
+
+    it("a runner's invalid_options ack is passed through, not read as unsupported", async () => {
+      await start(capture, [PHONE]);
+      const p = dialClient("s1", { to: "+15550123" });
+      await vi.waitFor(() => expect(telephonySends(capture)).toHaveLength(1));
+      ack(telephonySends(capture)[0]!, { result: "invalid_options" });
+      await expect(p).resolves.toEqual({ result: "invalid_options" });
+    });
+
+    it("an old runner's ack for an unknown action reads as unsupported", async () => {
+      await start(capture, [PHONE]);
+      const p = dialClient("s1", { to: "+15550123" });
+      await vi.waitFor(() => expect(telephonySends(capture)).toHaveLength(1));
+      ack(telephonySends(capture)[0]!, { result: "banana" });
+      await expect(p).resolves.toEqual({ result: "unsupported" });
+    });
+
+    it("resolves unsupported without IPC when telephony is not available", async () => {
+      await start(capture, [PHONE], false);
+      await expect(dialClient("s1", { to: "+15550123" })).resolves.toEqual({
+        result: "unsupported",
+      });
+      expect(telephonySends(capture)).toHaveLength(0);
+    });
+
+    it("resolves unsupported without IPC when the runner never advertised telephony", async () => {
+      await start(capture, [PHONE], null);
+      await expect(dialClient("s1", { to: "+15550123" })).resolves.toEqual({
+        result: "unsupported",
+      });
+      expect(telephonySends(capture)).toHaveLength(0);
+    });
+
+    it("resolves unsupported for a sip: target without IPC", async () => {
+      await start(capture, [PHONE]);
+      await expect(
+        dialClient("s1", { to: "sip:alice@example.com" }),
+      ).resolves.toEqual({ result: "unsupported" });
+      expect(telephonySends(capture)).toHaveLength(0);
+    });
+
+    it.each([
+      "15550123",
+      "+0555",
+      "+1",
+      "+1234567",
+      "+1555 0123",
+      "+15550123456789012",
+      "",
+    ])("rejects the non-E.164 number %j without IPC", async (to) => {
+      await start(capture, [PHONE]);
+      await expect(dialClient("s1", { to })).resolves.toEqual({
+        result: "invalid_options",
+      });
+      expect(telephonySends(capture)).toHaveLength(0);
+    });
+
+    it.each([4999, 60001, 5000.5, Number.NaN])(
+      "rejects timeoutMs %s without IPC",
+      async (timeoutMs) => {
+        await start(capture, [PHONE]);
+        await expect(
+          dialClient("s1", { to: "+15550123", timeoutMs }),
+        ).resolves.toEqual({ result: "invalid_options" });
+        expect(telephonySends(capture)).toHaveLength(0);
+      },
+    );
+
+    it("accepts the shortest allowed number +12345678", async () => {
+      await start(capture, [PHONE]);
+      void dialClient("s1", { to: "+12345678" });
+      await vi.waitFor(() => expect(telephonySends(capture)).toHaveLength(1));
+    });
+
+    it.each([5000, 60000])(
+      "accepts the boundary timeoutMs %s",
+      async (timeoutMs) => {
+        await start(capture, [PHONE]);
+        void dialClient("s1", { to: "+15550123", timeoutMs });
+        await vi.waitFor(() => expect(telephonySends(capture)).toHaveLength(1));
+      },
+    );
+
+    it("the ack bound is timeoutMs plus 30 s", async () => {
+      await start(capture, [PHONE]);
+      vi.useFakeTimers();
+      let settled: string | undefined;
+      void dialClient("s1", { to: "+15550123", timeoutMs: 10000 }).then((r) => {
+        settled = r.result;
+      });
+      await vi.advanceTimersByTimeAsync(10000 + 30000 - 1);
+      expect(settled).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(settled).toBe("timeout");
+    });
+
+    it("resolves session_ended when the session ends while ringing", async () => {
+      await start(capture, [PHONE]);
+      const p = dialClient("s1", { to: "+15550123" });
+      await vi.waitFor(() => expect(telephonySends(capture)).toHaveLength(1));
+      capture.emit({ type: "session_end", sessionId: "s1", client: PHONE });
+      await expect(p).resolves.toEqual({ result: "session_ended" });
+    });
+
+    it("returns session_ended without IPC after the session ended", async () => {
+      await start(capture, [PHONE]);
+      capture.emit({ type: "session_end", sessionId: "s1", client: PHONE });
+      await new Promise((r) => setTimeout(r, 20));
+      await expect(dialClient("s1", { to: "+15550123" })).resolves.toEqual({
+        result: "session_ended",
+      });
       expect(telephonySends(capture)).toHaveLength(0);
     });
   });

@@ -4,7 +4,7 @@ import {
   agentLog,
   announce,
   cancelSpeech,
-  disconnectClient,
+  endSession,
   getSessionUser,
   parseChatText,
   recordReply,
@@ -1212,7 +1212,7 @@ export function createLlmAgent(opts: CreateLlmAgentOptions): AgentHandlers {
       { closeAfter, waitedMs: now() - started },
       s.sessionId,
     );
-    disconnectClient(s.sessionId, { reason: FAIL_CLOSE_REASON });
+    endSession(s.sessionId, { reason: FAIL_CLOSE_REASON });
   }
 
   async function ensureService(t: TurnState): Promise<void> {

@@ -620,6 +620,12 @@
               "interruptible": {
                 "type": "boolean"
               },
+              "client": {
+                "type": "string"
+              },
+              "audience": {
+                "enum": ["all", "target"]
+              },
               "next": {
                 "type": "string"
               }
@@ -1169,6 +1175,43 @@
               }
             },
             "required": ["id", "type", "digits", "next", "onFailed"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+              },
+              "type": {
+                "const": "dial"
+              },
+              "label": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "timeoutMs": {
+                "type": "integer",
+                "minimum": 5000,
+                "maximum": 60000
+              },
+              "next": {
+                "type": "string"
+              },
+              "onBusy": {
+                "type": "string"
+              },
+              "onNoAnswer": {
+                "type": "string"
+              },
+              "onFailed": {
+                "type": "string"
+              }
+            },
+            "required": ["id", "type", "to", "next", "onFailed"],
             "additionalProperties": false
           },
           {
@@ -1796,6 +1839,12 @@
                     "interruptible": {
                       "type": "boolean"
                     },
+                    "client": {
+                      "type": "string"
+                    },
+                    "audience": {
+                      "enum": ["all", "target"]
+                    },
                     "next": {
                       "type": "string"
                     }
@@ -2345,6 +2394,43 @@
                     }
                   },
                   "required": ["id", "type", "digits", "next", "onFailed"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                    },
+                    "type": {
+                      "const": "dial"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "to": {
+                      "type": "string"
+                    },
+                    "timeoutMs": {
+                      "type": "integer",
+                      "minimum": 5000,
+                      "maximum": 60000
+                    },
+                    "next": {
+                      "type": "string"
+                    },
+                    "onBusy": {
+                      "type": "string"
+                    },
+                    "onNoAnswer": {
+                      "type": "string"
+                    },
+                    "onFailed": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "type", "to", "next", "onFailed"],
                   "additionalProperties": false
                 },
                 {

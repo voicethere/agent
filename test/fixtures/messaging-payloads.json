@@ -1,0 +1,204 @@
+{
+  "_source": "Payloads exactly as @voicethere/agent builds them: src/runtime.ts sendText (L1965), sendTemplate (L1991-1995), sendButtons (L2004-2007), sendList (L2020-2024), sendMedia (L2053) at agent 0.51.0 (492c560). call = the agent function and its arguments after sessionId; payload = what reaches the messaging service's send endpoint unchanged. sendVoice and sendCallButton are intentionally left out: voice is synthesised server-side, and call_button is Telegram-only. The agent keeps this file in test/fixtures/messaging-payloads.json and builds each payload through the real functions; the service's contract test pins the same file and maps each payload to the provider body. Change both copies together.",
+  "cases": {
+    "text": {
+      "call": {
+        "fn": "sendText",
+        "args": ["Hello from the agent"]
+      },
+      "kind": "text",
+      "payload": {
+        "text": "Hello from the agent"
+      }
+    },
+    "interactive_buttons": {
+      "call": {
+        "fn": "sendButtons",
+        "args": [
+          {
+            "body": "Pick one",
+            "buttons": [
+              {
+                "id": "yes",
+                "title": "Yes"
+              },
+              {
+                "id": "no",
+                "title": "No"
+              }
+            ]
+          }
+        ]
+      },
+      "kind": "interactive_buttons",
+      "payload": {
+        "body": "Pick one",
+        "buttons": [
+          {
+            "id": "yes",
+            "title": "Yes"
+          },
+          {
+            "id": "no",
+            "title": "No"
+          }
+        ]
+      }
+    },
+    "interactive_list": {
+      "call": {
+        "fn": "sendList",
+        "args": [
+          {
+            "body": "Choose a slot",
+            "buttonText": "Slots",
+            "sections": [
+              {
+                "title": "Morning",
+                "rows": [
+                  {
+                    "id": "slot-9",
+                    "title": "09:00",
+                    "description": "Front desk"
+                  }
+                ]
+              },
+              {
+                "title": "Afternoon",
+                "rows": [
+                  {
+                    "id": "slot-14",
+                    "title": "14:00"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "kind": "interactive_list",
+      "payload": {
+        "body": "Choose a slot",
+        "buttonText": "Slots",
+        "sections": [
+          {
+            "title": "Morning",
+            "rows": [
+              {
+                "id": "slot-9",
+                "title": "09:00",
+                "description": "Front desk"
+              }
+            ]
+          },
+          {
+            "title": "Afternoon",
+            "rows": [
+              {
+                "id": "slot-14",
+                "title": "14:00"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "media_image": {
+      "call": {
+        "fn": "sendMedia",
+        "args": [
+          {
+            "mediaType": "image",
+            "url": "https://example.com/a.png",
+            "caption": "A picture"
+          }
+        ]
+      },
+      "kind": "media",
+      "payload": {
+        "mediaType": "image",
+        "url": "https://example.com/a.png",
+        "caption": "A picture"
+      }
+    },
+    "media_document": {
+      "call": {
+        "fn": "sendMedia",
+        "args": [
+          {
+            "mediaType": "document",
+            "url": "https://example.com/receipt.pdf",
+            "caption": "Your receipt",
+            "filename": "receipt.pdf"
+          }
+        ]
+      },
+      "kind": "media",
+      "payload": {
+        "mediaType": "document",
+        "url": "https://example.com/receipt.pdf",
+        "caption": "Your receipt",
+        "filename": "receipt.pdf"
+      }
+    },
+    "template_positional": {
+      "call": {
+        "fn": "sendTemplate",
+        "args": [
+          {
+            "name": "order_update",
+            "language": "en_US",
+            "parameters": ["Ada", "#42"]
+          }
+        ]
+      },
+      "kind": "template",
+      "payload": {
+        "name": "order_update",
+        "language": "en_US",
+        "parameters": ["Ada", "#42"]
+      }
+    },
+    "template_named": {
+      "call": {
+        "fn": "sendTemplate",
+        "args": [
+          {
+            "name": "order_update",
+            "language": "de",
+            "parameters": {
+              "order_id": "#42",
+              "customer_name": "Ada"
+            }
+          }
+        ]
+      },
+      "kind": "template",
+      "payload": {
+        "name": "order_update",
+        "language": "de",
+        "parameters": {
+          "order_id": "#42",
+          "customer_name": "Ada"
+        }
+      }
+    },
+    "template_no_params": {
+      "call": {
+        "fn": "sendTemplate",
+        "args": [
+          {
+            "name": "hello_world",
+            "language": "en_US"
+          }
+        ]
+      },
+      "kind": "template",
+      "payload": {
+        "name": "hello_world",
+        "language": "en_US",
+        "parameters": []
+      }
+    }
+  }
+}

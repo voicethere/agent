@@ -1,10 +1,15 @@
 {
-  "_source": "Payloads exactly as @voicethere/agent builds them: src/runtime.ts sendText (L1965), sendTemplate (L1991-1995), sendButtons (L2004-2007), sendList (L2020-2024), sendMedia (L2053) at agent 0.51.0 (492c560). call = the agent function and its arguments after sessionId; payload = what reaches POST /internal/send unchanged through the runner. The agent repo keeps a copy in test/fixtures/messaging-payloads.json and builds each payload through the real functions; change both together. Pinned by TestAgentPayloadFixturePinned.",
+  "_source": "Payloads exactly as @voicethere/agent builds them: src/runtime.ts sendText (L1965), sendTemplate (L1991-1995), sendButtons (L2004-2007), sendList (L2020-2024), sendMedia (L2053) at agent 0.51.0 (492c560). call = the agent function and its arguments after sessionId; payload = what reaches the messaging service's send endpoint unchanged. sendVoice and sendCallButton are intentionally left out: voice is synthesised server-side, and call_button is Telegram-only. The agent keeps this file in test/fixtures/messaging-payloads.json and builds each payload through the real functions; the service's contract test pins the same file and maps each payload to the provider body. Change both copies together.",
   "cases": {
     "text": {
-      "call": { "fn": "sendText", "args": ["Hello from the agent"] },
+      "call": {
+        "fn": "sendText",
+        "args": ["Hello from the agent"]
+      },
       "kind": "text",
-      "payload": { "text": "Hello from the agent" }
+      "payload": {
+        "text": "Hello from the agent"
+      }
     },
     "interactive_buttons": {
       "call": {
@@ -13,8 +18,14 @@
           {
             "body": "Pick one",
             "buttons": [
-              { "id": "yes", "title": "Yes" },
-              { "id": "no", "title": "No" }
+              {
+                "id": "yes",
+                "title": "Yes"
+              },
+              {
+                "id": "no",
+                "title": "No"
+              }
             ]
           }
         ]
@@ -23,8 +34,14 @@
       "payload": {
         "body": "Pick one",
         "buttons": [
-          { "id": "yes", "title": "Yes" },
-          { "id": "no", "title": "No" }
+          {
+            "id": "yes",
+            "title": "Yes"
+          },
+          {
+            "id": "no",
+            "title": "No"
+          }
         ]
       }
     },
@@ -46,7 +63,15 @@
                   }
                 ]
               },
-              { "rows": [{ "id": "slot-14", "title": "14:00" }] }
+              {
+                "title": "Afternoon",
+                "rows": [
+                  {
+                    "id": "slot-14",
+                    "title": "14:00"
+                  }
+                ]
+              }
             ]
           }
         ]
@@ -59,10 +84,22 @@
           {
             "title": "Morning",
             "rows": [
-              { "id": "slot-9", "title": "09:00", "description": "Front desk" }
+              {
+                "id": "slot-9",
+                "title": "09:00",
+                "description": "Front desk"
+              }
             ]
           },
-          { "rows": [{ "id": "slot-14", "title": "14:00" }] }
+          {
+            "title": "Afternoon",
+            "rows": [
+              {
+                "id": "slot-14",
+                "title": "14:00"
+              }
+            ]
+          }
         ]
       }
     },
@@ -129,7 +166,10 @@
           {
             "name": "order_update",
             "language": "de",
-            "parameters": { "order_id": "#42", "customer_name": "Ada" }
+            "parameters": {
+              "order_id": "#42",
+              "customer_name": "Ada"
+            }
           }
         ]
       },
@@ -137,13 +177,21 @@
       "payload": {
         "name": "order_update",
         "language": "de",
-        "parameters": { "order_id": "#42", "customer_name": "Ada" }
+        "parameters": {
+          "order_id": "#42",
+          "customer_name": "Ada"
+        }
       }
     },
     "template_no_params": {
       "call": {
         "fn": "sendTemplate",
-        "args": [{ "name": "hello_world", "language": "en_US" }]
+        "args": [
+          {
+            "name": "hello_world",
+            "language": "en_US"
+          }
+        ]
       },
       "kind": "template",
       "payload": {

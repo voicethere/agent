@@ -94,6 +94,7 @@ import {
   MIX_REQUIRES_VOICE_PLUS_DATA,
   TTS_POSE_REQUIRES_VOICE,
 } from "./protocol.js";
+import { DIAL_NUMBER_RE } from "./flow/core/dial.js";
 import { SessionSerialQueue } from "./session-serial-queue.js";
 import {
   MessagingError,
@@ -832,7 +833,6 @@ const DIAL_SETUP_MARGIN_MS = 30_000;
 const DIAL_MIN_TIMEOUT_MS = 5_000;
 const DIAL_MAX_TIMEOUT_MS = 60_000;
 const DIAL_DEFAULT_TIMEOUT_MS = 30_000;
-const E164_RE = /^\+[1-9][0-9]{1,14}$/;
 const CONVERSATION_HISTORY_CONTROL_ACK_TIMEOUT_MS = 5000;
 const USER_HISTORY_TIMEOUT_MS = 5000;
 const PLAY_CONTROL_ACK_TIMEOUT_MS = 5000;
@@ -4905,7 +4905,7 @@ export async function dialClient(
   if (typeof to === "string" && /^sips?:/i.test(to)) {
     return { result: "unsupported" };
   }
-  if (typeof to !== "string" || !E164_RE.test(to)) {
+  if (typeof to !== "string" || !DIAL_NUMBER_RE.test(to)) {
     return { result: "invalid_options" };
   }
   if (

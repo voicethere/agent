@@ -426,22 +426,30 @@ describe("dial node", () => {
     ).toBe(true);
   });
 
-  it.each(["+15550123", "+442071838750", "{{number}}", "+1{{number}}"])(
-    "accepts the dial target %s at save time",
-    (to) => {
-      expect(
-        validateFlow(dialDoc({ to, onBusy: "busy", onNoAnswer: "away" })).ok,
-      ).toBe(true);
-    },
-  );
+  it.each([
+    "+15550123",
+    "+12345678",
+    "+442071838750",
+    "{{number}}",
+    "+1{{number}}",
+  ])("accepts the dial target %s at save time", (to) => {
+    expect(
+      validateFlow(dialDoc({ to, onBusy: "busy", onNoAnswer: "away" })).ok,
+    ).toBe(true);
+  });
 
-  it.each(["15550123", "+0555", "+1", "+1 555 0123", "sip:a@example.com", ""])(
-    "rejects the literal dial target %j with FLOW_DIAL_TO_INVALID",
-    (to) => {
-      const r = validateFlow(dialDoc({ to }));
-      expect(r.errors.map((e) => e.code)).toContain("FLOW_DIAL_TO_INVALID");
-    },
-  );
+  it.each([
+    "15550123",
+    "+0555",
+    "+1",
+    "+1234567",
+    "+1 555 0123",
+    "sip:a@example.com",
+    "",
+  ])("rejects the literal dial target %j with FLOW_DIAL_TO_INVALID", (to) => {
+    const r = validateFlow(dialDoc({ to }));
+    expect(r.errors.map((e) => e.code)).toContain("FLOW_DIAL_TO_INVALID");
+  });
 
   it("rejects a dangling onBusy target and an out-of-range timeoutMs", () => {
     expect(validateFlow(dialDoc({ onBusy: "nope" })).ok).toBe(false);

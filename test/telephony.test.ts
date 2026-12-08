@@ -363,6 +363,7 @@ describe("telephony agent functions", () => {
       "15550123",
       "+0555",
       "+1",
+      "+1234567",
       "+1555 0123",
       "+15550123456789012",
       "",
@@ -384,6 +385,12 @@ describe("telephony agent functions", () => {
         expect(telephonySends(capture)).toHaveLength(0);
       },
     );
+
+    it("accepts the shortest allowed number +12345678", async () => {
+      await start(capture, [PHONE]);
+      void dialClient("s1", { to: "+12345678" });
+      await vi.waitFor(() => expect(telephonySends(capture)).toHaveLength(1));
+    });
 
     it.each([5000, 60000])(
       "accepts the boundary timeoutMs %s",

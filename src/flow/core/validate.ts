@@ -24,6 +24,7 @@ import {
   isoDurationMs,
   type FlowChannelLimits,
 } from "./channel-support.js";
+import { DIAL_NUMBER_RE } from "./dial.js";
 import { isValidDtmfDigits } from "./dtmf.js";
 import { isIsoLanguage } from "./language.js";
 import { parseTemplate, templateVars } from "./template.js";
@@ -1144,7 +1145,7 @@ export function validateFlow(
     // dial: a literal target is checked at save time; a templated one at run time
     nodes.forEach((n, i) => {
       if (n.type !== "dial" || typeof n.to !== "string") return;
-      if (n.to.includes("{{") || /^\+[1-9][0-9]{1,14}$/.test(n.to)) return;
+      if (n.to.includes("{{") || DIAL_NUMBER_RE.test(n.to)) return;
       err(
         "FLOW_DIAL_TO_INVALID",
         "The number to dial must be in +E.164 form, such as +15550123; a sip: target is not supported",

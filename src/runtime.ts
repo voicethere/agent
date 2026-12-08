@@ -4881,6 +4881,7 @@ const DIAL_CLIENT_RESULTS: ReadonlySet<string> = new Set([
   "not_allowed",
   "failed",
   "unsupported",
+  "invalid_options",
   "session_ended",
   "timeout",
 ]);

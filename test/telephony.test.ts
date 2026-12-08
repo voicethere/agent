@@ -319,6 +319,14 @@ describe("telephony agent functions", () => {
       },
     );
 
+    it("a runner's invalid_options ack is passed through, not read as unsupported", async () => {
+      await start(capture, [PHONE]);
+      const p = dialClient("s1", { to: "+15550123" });
+      await vi.waitFor(() => expect(telephonySends(capture)).toHaveLength(1));
+      ack(telephonySends(capture)[0]!, { result: "invalid_options" });
+      await expect(p).resolves.toEqual({ result: "invalid_options" });
+    });
+
     it("an old runner's ack for an unknown action reads as unsupported", async () => {
       await start(capture, [PHONE]);
       const p = dialClient("s1", { to: "+15550123" });

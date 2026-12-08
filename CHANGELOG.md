@@ -6,6 +6,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+### Added
+
+- Template `telegram-voice-or-text`: a Telegram-only flow that offers a voice call with a `tg_call_button` ("Talk to us live" / "Call"), asks whether replies should be voice messages or text, stores the choice in `preferred_reply`, and answers questions with an LLM in that format.
+
 ## [0.51.0] - 2026-12-08
 
 ### Added

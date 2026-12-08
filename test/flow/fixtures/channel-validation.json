@@ -1485,6 +1485,244 @@
           "path": "/nodes/2/buttons/0/id"
         }
       ]
+    },
+    {
+      "name": "tg_call_button on a voice-only start",
+      "flow": {
+        "version": 2,
+        "start": "hello",
+        "models": {
+          "default": {
+            "provider": "openrouter",
+            "model": "m",
+            "apiKeySecret": "AGENT_K"
+          }
+        },
+        "nodes": [
+          {
+            "id": "hello",
+            "type": "speak",
+            "text": "Hi",
+            "next": "call"
+          },
+          {
+            "id": "call",
+            "type": "tg_call_button",
+            "text": "Talk",
+            "buttonLabel": "Call",
+            "next": "bye",
+            "onError": "bye"
+          },
+          {
+            "id": "bye",
+            "type": "end",
+            "reason": "done"
+          }
+        ],
+        "channels": ["voice", "telegram"]
+      },
+      "severity": "error",
+      "expected": [
+        {
+          "code": "FLOW_NODE_UNSUPPORTED_ON_CHANNEL",
+          "nodeId": "call",
+          "path": "/nodes/1"
+        }
+      ]
+    },
+    {
+      "name": "tg_call_button on a whatsapp entry",
+      "flow": {
+        "version": 2,
+        "start": "hello",
+        "models": {
+          "default": {
+            "provider": "openrouter",
+            "model": "m",
+            "apiKeySecret": "AGENT_K"
+          }
+        },
+        "nodes": [
+          {
+            "id": "hello",
+            "type": "speak",
+            "text": "Hi",
+            "next": "bye"
+          },
+          {
+            "id": "entry",
+            "type": "channel_entry",
+            "channel": "whatsapp",
+            "next": "call"
+          },
+          {
+            "id": "call",
+            "type": "tg_call_button",
+            "text": "Talk",
+            "buttonLabel": "Call",
+            "next": "bye",
+            "onError": "bye"
+          },
+          {
+            "id": "bye",
+            "type": "end",
+            "reason": "done"
+          }
+        ],
+        "channels": ["voice"]
+      },
+      "severity": "error",
+      "expected": [
+        {
+          "code": "FLOW_NODE_UNSUPPORTED_ON_CHANNEL",
+          "nodeId": "call",
+          "path": "/nodes/2"
+        }
+      ]
+    },
+    {
+      "name": "tg_call_button on a chat entry",
+      "flow": {
+        "version": 2,
+        "start": "hello",
+        "models": {
+          "default": {
+            "provider": "openrouter",
+            "model": "m",
+            "apiKeySecret": "AGENT_K"
+          }
+        },
+        "nodes": [
+          {
+            "id": "hello",
+            "type": "speak",
+            "text": "Hi",
+            "next": "bye"
+          },
+          {
+            "id": "entry",
+            "type": "channel_entry",
+            "channel": "chat",
+            "next": "call"
+          },
+          {
+            "id": "call",
+            "type": "tg_call_button",
+            "text": "Talk",
+            "buttonLabel": "Call",
+            "next": "bye",
+            "onError": "bye"
+          },
+          {
+            "id": "bye",
+            "type": "end",
+            "reason": "done"
+          }
+        ],
+        "channels": ["voice"]
+      },
+      "severity": "error",
+      "expected": [
+        {
+          "code": "FLOW_NODE_UNSUPPORTED_ON_CHANNEL",
+          "nodeId": "call",
+          "path": "/nodes/2"
+        }
+      ]
+    },
+    {
+      "name": "msg_list on a telegram start",
+      "flow": {
+        "version": 2,
+        "start": "n",
+        "models": {
+          "default": {
+            "provider": "openrouter",
+            "model": "m",
+            "apiKeySecret": "AGENT_K"
+          }
+        },
+        "nodes": [
+          {
+            "id": "n",
+            "type": "msg_list",
+            "body": "Pick",
+            "buttonText": "Open",
+            "sections": [
+              {
+                "rows": [
+                  {
+                    "id": "r0",
+                    "title": "T",
+                    "next": "bye"
+                  }
+                ]
+              }
+            ],
+            "onOther": "bye",
+            "onError": "bye"
+          },
+          {
+            "id": "bye",
+            "type": "end",
+            "reason": "done"
+          }
+        ],
+        "channels": ["telegram"]
+      },
+      "severity": "error",
+      "expected": [
+        {
+          "code": "FLOW_NODE_UNSUPPORTED_ON_CHANNEL",
+          "nodeId": "n",
+          "path": "/nodes/0"
+        }
+      ]
+    },
+    {
+      "name": "tg_call_button on a telegram entry is accepted",
+      "flow": {
+        "version": 2,
+        "start": "hello",
+        "models": {
+          "default": {
+            "provider": "openrouter",
+            "model": "m",
+            "apiKeySecret": "AGENT_K"
+          }
+        },
+        "nodes": [
+          {
+            "id": "hello",
+            "type": "speak",
+            "text": "Hi",
+            "next": "bye"
+          },
+          {
+            "id": "entry",
+            "type": "channel_entry",
+            "channel": "telegram",
+            "next": "call"
+          },
+          {
+            "id": "call",
+            "type": "tg_call_button",
+            "text": "Talk",
+            "buttonLabel": "Call",
+            "next": "bye",
+            "onError": "bye"
+          },
+          {
+            "id": "bye",
+            "type": "end",
+            "reason": "done"
+          }
+        ],
+        "channels": ["voice"]
+      },
+      "severity": "error",
+      "expected": [],
+      "absent": ["FLOW_NODE_UNSUPPORTED_ON_CHANNEL"]
     }
   ]
 }

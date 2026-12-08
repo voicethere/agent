@@ -572,6 +572,7 @@ describe("channel support matrix and validator parity", () => {
       flow: unknown;
       severity: "error" | "warning";
       expected: { code: string; nodeId?: string; path: string }[];
+      absent?: string[];
     }[];
   };
   it.each(parity.cases.map((c) => [c.name, c] as const))(
@@ -585,6 +586,12 @@ describe("channel support matrix and validator parity", () => {
             x.code === e.code && x.path === e.path && x.nodeId === e.nodeId,
         );
         expect(hit, JSON.stringify(e)).toBeDefined();
+      }
+      for (const code of c.absent ?? []) {
+        expect(
+          list.filter((x) => x.code === code),
+          code,
+        ).toEqual([]);
       }
     },
   );

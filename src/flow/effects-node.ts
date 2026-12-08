@@ -11,6 +11,7 @@ import {
   reportFlowError,
   sendToClient,
   getVoiceLanguage,
+  getClientVoice,
   setVoiceLanguage,
   speak,
 } from "../runtime.js";
@@ -137,7 +138,8 @@ export function createNodeEffects(o: NodeEffectsOptions): FlowEffects {
 
   return {
     speak(text, so) {
-      const shown = so.filler ? "" : text.trim();
+      // A caption goes to every participant, so a targeted speak shows none.
+      const shown = so.filler || so.audience === "target" ? "" : text.trim();
       let c: SpokenCaption | undefined;
       if (shown) {
         if (!caption || caption.turnId !== so.turnId) captionsOfTurn = 0;
@@ -168,6 +170,8 @@ export function createNodeEffects(o: NodeEffectsOptions): FlowEffects {
         interruptible: so.interruptible,
         turnId: so.turnId,
         ...(so.filler ? { kind: "filler" as const } : {}),
+        ...(so.clientId !== undefined ? { clientId: so.clientId } : {}),
+        ...(so.audience !== undefined ? { audience: so.audience } : {}),
       });
       const done = h.done.then((r) => ({ status: r.status }));
       if (c) {
@@ -291,10 +295,14 @@ export function createNodeEffects(o: NodeEffectsOptions): FlowEffects {
       return createClassifier(o.providerFor(req.model))(req, signal);
     },
     getLanguage: () => getVoiceLanguage(sid),
+    clientLanguage: (clientId) => {
+      const tts = getClientVoice(sid, clientId)?.tts?.language;
+      return tts ?? getVoiceLanguage(sid, clientId);
+    },
     ...(o.voiceLanguageSwitchAvailable !== undefined
       ? { voiceLanguageSwitchAvailable: o.voiceLanguageSwitchAvailable }
       : {}),
-    async setLanguage(language) {
+    async setLanguage(language, _signal, lo) {
       if (o.voiceLanguageSwitchAvailable !== true) {
         log("info", "language_switch_skipped", { language }, sid);
         return { ok: true, switched: false };
@@ -302,6 +310,7 @@ export function createNodeEffects(o: NodeEffectsOptions): FlowEffects {
       const r = await (o.setVoiceLanguageImpl ?? setVoiceLanguage)(sid, {
         language,
         scope: "both",
+        ...(lo?.client !== undefined ? { clientId: lo.client } : {}),
       });
       if (!r.ok)
         return { ok: false, message: r.message ?? r.reason ?? "switch failed" };
@@ -334,7 +343,12 @@ export function createNodeEffects(o: NodeEffectsOptions): FlowEffects {
     },
     end(reason) {
       log("info", "flow_end", { reason }, sid);
-      disconnectClient(sid, { reason });
+      try {
+        disconnectClient(sid, { reason });
+      } catch (e) {
+        // More than one participant: the flow has no one to name.
+        log("warn", "flow_end_needs_client", { message: String(e) }, sid);
+      }
     },
     log(level, message, fields) {
       log(level, message, fields, sid);

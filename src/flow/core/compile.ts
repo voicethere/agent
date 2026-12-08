@@ -83,6 +83,8 @@ type CompiledNodeBody =
       text: TemplatePart[];
       translations: Record<string, TemplatePart[]> | undefined;
       interruptible: boolean;
+      client: TemplatePart[] | undefined;
+      audience: "all" | "target" | undefined;
       next: number;
     }
   | {
@@ -451,6 +453,8 @@ export function compileFlow(flow: FlowDocument): CompiledFlow {
           text: parseTemplate(n.text),
           translations: compileTranslations(n.translations),
           interruptible: n.interruptible ?? true,
+          client: n.client === undefined ? undefined : parseTemplate(n.client),
+          audience: n.audience,
           next: ix(n.next),
         };
       case "listen":

@@ -268,6 +268,7 @@ function templatesOf(
       cb(`${b}/text`, n.text);
       for (const [k, v] of Object.entries(n.translations ?? {}))
         cb(`${b}/translations/${esc(k)}`, v);
+      if (n.client !== undefined) cb(`${b}/client`, n.client);
       break;
     case "msg_send_text":
       cb(`${b}/text`, n.text);

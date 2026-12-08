@@ -1212,7 +1212,17 @@ export function createLlmAgent(opts: CreateLlmAgentOptions): AgentHandlers {
       { closeAfter, waitedMs: now() - started },
       s.sessionId,
     );
-    disconnectClient(s.sessionId, { reason: FAIL_CLOSE_REASON });
+    try {
+      disconnectClient(s.sessionId, { reason: FAIL_CLOSE_REASON });
+    } catch (e) {
+      // More than one participant: there is no single caller to close.
+      agentLog(
+        "warn",
+        "fail-close needs a clientId",
+        { message: String(e) },
+        s.sessionId,
+      );
+    }
   }
 
   async function ensureService(t: TurnState): Promise<void> {

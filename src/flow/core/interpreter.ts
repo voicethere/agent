@@ -101,6 +101,8 @@ export interface UserInputOptions {
   buttonId?: string;
   /** True when the inbound message was a voice message; sets `last.wasVoice`. */
   wasVoice?: boolean;
+  /** Participant whose input this is. A `speak` node answers that participant unless it names another. */
+  clientId?: string;
 }
 
 /** Backstop for one `recording` or `send_dtmf` call (the runtime has its own ack bounds). */
@@ -176,6 +178,8 @@ export class FlowSession {
   private nodeIndex: number;
   private channel: FlowChannel;
   private pendingFinal: UserInput | undefined;
+  /** Participant of the latest input the flow applied; the default target of `speak`. */
+  private turnClientId: string | undefined;
   private stepSeq = 0;
   private traceSeq = 0;
   private stepsThisTurn = 0;
@@ -774,6 +778,7 @@ export class FlowSession {
   }
 
   private applyInput(input: UserInput, changed: string[]): void {
+    if (input.clientId !== undefined) this.turnClientId = input.clientId;
     if (input.source !== undefined && input.source !== this.channel) {
       this.channel = input.source;
       this.vars["session.channel"] = input.source;
@@ -1218,8 +1223,16 @@ export class FlowSession {
 
       switch (node.type) {
         case "speak": {
+          const target =
+            node.client === undefined
+              ? this.turnClientId
+              : this.render(node.client).trim() || this.turnClientId;
+          const lang =
+            (target !== undefined
+              ? this.fx.clientLanguage?.(target)
+              : undefined) ?? this.language;
           const text = this.render(
-            pickPart(node.text, node.translations, this.language),
+            pickPart(node.text, node.translations, lang),
           );
           this.history.push({ role: "assistant", text });
           if (this.channel === "chat") {
@@ -1228,6 +1241,10 @@ export class FlowSession {
             const h = this.fx.speak(text, {
               interruptible: node.interruptible,
               turnId: this.turnId,
+              ...(target !== undefined ? { clientId: target } : {}),
+              ...(node.audience !== undefined
+                ? { audience: node.audience }
+                : {}),
             });
             this.cancelCurrent = h.cancel;
             await h.done;

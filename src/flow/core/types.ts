@@ -42,6 +42,14 @@ export interface FlowSpeakNode extends FlowNodeBase {
   /** Per-language text (ISO 639-1 key); used instead of `text` when the session language matches. */
   translations?: Record<string, string>;
   interruptible?: boolean;
+  /**
+   * Participant whose voice settings speak the text; template allowed. Default: the
+   * participant whose input the flow is handling. `translations` follow that
+   * participant's language.
+   */
+  client?: string;
+  /** `all` (default): everyone hears it. `target`: only `client` does. */
+  audience?: "all" | "target";
   next: string;
 }
 

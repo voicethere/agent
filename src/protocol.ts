@@ -203,6 +203,13 @@ export interface SessionStartMessage {
    * closes the session at the limit. Absent on older runners — treat as `false`.
    */
   sessionTimeLimitAvailable?: boolean;
+  /**
+   * When `true`, every participant has its own STT and TTS settings, and the
+   * runner accepts `clientId` and `audience` on {@link SpeakMessage} and `clientId`
+   * on {@link VoiceLanguageControlMessage}. Absent on older runners — treat as
+   * `false`.
+   */
+  clientVoiceAvailable?: boolean;
 }
 
 /**
@@ -333,6 +340,17 @@ export interface SpeakMessage {
   kind?: "filler";
   /** Which filler situation this is. Only with `kind: "filler"`. Old runners ignore it. */
   fillerKind?: "thinking" | "toolCall" | "toolWait";
+  /**
+   * The participant whose voice settings (vendor, voice, language) synthesize the
+   * text. Only sent to runners that set `clientVoiceAvailable`. Without it the
+   * runner picks the participant the reply answers.
+   */
+  clientId?: string;
+  /**
+   * Who hears the speech: `"all"` (default) or only `clientId` (`"target"`). Only
+   * sent to runners that set `clientVoiceAvailable`.
+   */
+  audience?: "all" | "target";
 }
 
 /** Final state of one {@link SpeakMessage}. */
@@ -350,6 +368,10 @@ export interface SpeakResultMessage {
   playedMs: number;
   /** Milliseconds of audio synthesized for this utterance. */
   synthesizedMs?: number;
+  /**
+   * Why a speak failed. Per-participant speech adds `invalid_client` (unknown
+   * `clientId`), `client_left` (the target left) and `invalid_options` (bad `audience`).
+   */
   errorCode?: string;
 }
 
@@ -670,12 +692,36 @@ export type SessionTransport = "webrtc" | "sip";
  */
 export type SessionChannel = SessionTransport | "whatsapp" | "telegram";
 
+/**
+ * One side (listening or speaking) of a participant's voice. `provider` is the
+ * public vendor id (`voicethere`, `openai`, `deepgram`, ...).
+ */
+export interface VoiceSide {
+  provider: string;
+  model?: string;
+  /** Voice id. Speaking side only. */
+  voice?: string;
+  /** ISO 639-1 code this side works in. */
+  language?: string;
+}
+
+/** The listening (`stt`) and speaking (`tts`) settings of one participant. */
+export interface ClientVoice {
+  stt: VoiceSide;
+  tts: VoiceSide;
+}
+
 /** The participant that started or left a session. `kind` is set by the platform. */
 export interface ClientInfo {
   clientId: string;
   kind: "browser" | "phone";
   /** Present for a phone leg. */
   call?: CallInfo;
+  /**
+   * This participant's current STT and TTS settings. Sent by runners that set
+   * {@link SessionStartMessage.clientVoiceAvailable}; absent on older runners.
+   */
+  voice?: ClientVoice;
 }
 
 /** Runner tells the child that a session now has a verified end user (login mid-call). */
@@ -1066,6 +1112,12 @@ export interface VoiceLanguageControlMessage {
   stt?: string;
   sttVendor?: VoiceVendorSelection;
   ttsVendor?: VoiceVendorSelection;
+  /**
+   * Apply the change to this participant only. Without it, every current
+   * participant changes and the values become the session default that later
+   * joiners inherit. Only sent to runners that set `clientVoiceAvailable`.
+   */
+  clientId?: string;
 }
 
 /** Runner acknowledgement for a {@link VoiceLanguageControlMessage}. */
@@ -1085,6 +1137,8 @@ export interface VoiceLanguageControlAckMessage {
   sttProvider?: string;
   /** Public vendor id that the speaking voice uses after this call. */
   ttsProvider?: string;
+  /** The participant the change applied to, when the request carried a `clientId`. */
+  clientId?: string;
 }
 
 /**

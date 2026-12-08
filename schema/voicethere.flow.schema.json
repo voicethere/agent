@@ -620,6 +620,12 @@
               "interruptible": {
                 "type": "boolean"
               },
+              "client": {
+                "type": "string"
+              },
+              "audience": {
+                "enum": ["all", "target"]
+              },
               "next": {
                 "type": "string"
               }
@@ -1832,6 +1838,12 @@
                     },
                     "interruptible": {
                       "type": "boolean"
+                    },
+                    "client": {
+                      "type": "string"
+                    },
+                    "audience": {
+                      "enum": ["all", "target"]
                     },
                     "next": {
                       "type": "string"

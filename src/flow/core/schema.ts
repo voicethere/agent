@@ -245,6 +245,8 @@ export const FLOW_NODE_SCHEMAS: Record<string, JsonSchema> = {
     text: TEXT,
     translations: TRANSLATIONS,
     interruptible: { type: "boolean" },
+    client: STR,
+    audience: { enum: ["all", "target"] },
     next: TARGET,
   }),
   listen: node("listen", ["next", "onNoInput"], {

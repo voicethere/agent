@@ -52,6 +52,7 @@ import type {
   CallInfo,
   CallParty,
   ClientInfo,
+  ClientVoice,
   SessionChannel,
   SessionTransport,
   UserHistoryConversation,
@@ -67,6 +68,7 @@ import type {
   VoiceLanguageSwitchSettings,
   VoiceReplayLastResultMessage,
   VoiceReplayResult,
+  VoiceSide,
   VoiceVendorSelection,
   WebhookMessage,
   MessagingMessage,
@@ -222,8 +224,14 @@ export interface UserLanguageContext {
 /** Runner committed a voice language switch (`speech.type` is `voice_language_changed`). */
 export interface VoiceLanguageChangedContext {
   sessionId: string;
+  /** Participant whose voice changed, when the runner sends it. */
+  clientId?: string;
   /** ISO 639-1 code after the runner applied STT/TTS (agent or auto-switch). */
   language: string;
+  /** Listening settings of that participant after the change, when the runner sends them. */
+  stt?: VoiceSide;
+  /** Speaking settings of that participant after the change, when the runner sends them. */
+  tts?: VoiceSide;
 }
 
 /** Interruption report ({@link AgentInterruptedMessage} without `type`). */
@@ -775,6 +783,34 @@ const mixAvailableBySessionId = new Map<string, boolean>();
 const voiceLanguageSwitchAvailableBySessionId = new Map<string, boolean>();
 /** Last known ISO 639-1 per session (setVoiceLanguage ack or speech events). */
 const lastVoiceLanguageBySessionId = new Map<string, string>();
+/** Last known language per participant, from `user_language`, `voice_language_changed` and acks that name a `clientId`. */
+const lastVoiceLanguageByClient = new Map<string, Map<string, string>>();
+const clientVoiceAvailableBySessionId = new Map<string, boolean>();
+/** Sessions that have seen a second client join. `disconnectClient` then needs a `clientId`. */
+const multiClientSessionIds = new Set<string>();
+const clientVoiceWarnedSessionIds = new Set<string>();
+
+function setClientLanguage(
+  sessionId: string,
+  clientId: string,
+  language: string,
+): void {
+  let m = lastVoiceLanguageByClient.get(sessionId);
+  if (!m) {
+    m = new Map();
+    lastVoiceLanguageByClient.set(sessionId, m);
+  }
+  m.set(clientId, language);
+}
+
+function isVoiceSide(value: unknown): value is VoiceSide {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as { provider?: unknown }).provider === "string" &&
+    (value as { provider: string }).provider !== ""
+  );
+}
 /** Cached from `session_start.speakerGate`, updated by a successful switch, until `session_end`. */
 const speakerGateBySessionId = new Map<string, SpeakerGateInfo>();
 /** The runner answers within a model load at most; an older one never answers. */
@@ -1059,6 +1095,8 @@ const pendingSttAcks = new Map<string, PendingSttAck>();
 const VOICE_LANGUAGE_CONTROL_ACK_TIMEOUT_MS = 660_000;
 
 type PendingVoiceLanguageAck = {
+  sessionId?: string;
+  clientId?: string;
   resolve: (result: VoiceLanguageResult) => void;
   timer: ReturnType<typeof setTimeout>;
 };
@@ -1295,6 +1333,10 @@ function handleVoiceLanguageControlAck(
   clearTimeout(pending.timer);
   pendingVoiceLanguageAcks.delete(message.requestId);
   if (message.ok && message.language?.trim()) {
+    const clientId = pending.clientId ?? message.clientId;
+    if (clientId) {
+      setClientLanguage(message.sessionId, clientId, message.language.trim());
+    }
     lastVoiceLanguageBySessionId.set(
       message.sessionId,
       message.language.trim(),
@@ -2268,6 +2310,11 @@ async function handleParentMessage(
         message.sessionId,
         message.voiceLanguageSwitchAvailable ?? false,
       );
+      clientVoiceAvailableBySessionId.set(
+        message.sessionId,
+        message.clientVoiceAvailable === true,
+      );
+      multiClientSessionIds.delete(message.sessionId);
       ttsPoseAvailableBySessionId.set(
         message.sessionId,
         message.ttsPoseAvailable ?? false,
@@ -2446,6 +2493,8 @@ async function handleParentMessage(
         const language = resolveUserLanguageCode(message.event);
         if (language) {
           lastVoiceLanguageBySessionId.set(message.sessionId, language);
+          if (message.clientId)
+            setClientLanguage(message.sessionId, message.clientId, language);
           await handlers.onUserLanguage?.({
             sessionId: message.sessionId,
             ...speechClientId,
@@ -2456,10 +2505,44 @@ async function handleParentMessage(
       if ((message.event.type as string) === "voice_language_changed") {
         const language = resolveUserLanguageCode(message.event);
         if (language) {
+          const changedClientId =
+            typeof message.clientId === "string" && message.clientId
+              ? message.clientId
+              : undefined;
+          const rawEvent = message.event as { stt?: unknown; tts?: unknown };
+          const stt = isVoiceSide(rawEvent.stt) ? rawEvent.stt : undefined;
+          const tts = isVoiceSide(rawEvent.tts) ? rawEvent.tts : undefined;
+          if (changedClientId) {
+            setClientLanguage(message.sessionId, changedClientId, language);
+            const record = clientsBySessionId
+              .get(message.sessionId)
+              ?.get(changedClientId);
+            if (record && (stt || tts)) {
+              const next: ClientInfo = {
+                ...record,
+                voice: {
+                  stt: stt ?? record.voice?.stt ?? { provider: "voicethere" },
+                  tts: tts ?? record.voice?.tts ?? { provider: "voicethere" },
+                },
+              };
+              clientsBySessionId
+                .get(message.sessionId)
+                ?.set(changedClientId, next);
+              if (
+                clientBySessionId.get(message.sessionId)?.clientId ===
+                changedClientId
+              ) {
+                clientBySessionId.set(message.sessionId, next);
+              }
+            }
+          }
           lastVoiceLanguageBySessionId.set(message.sessionId, language);
           await handlers.onVoiceLanguageChanged?.({
             sessionId: message.sessionId,
+            ...(changedClientId ? { clientId: changedClientId } : {}),
             language,
+            ...(stt ? { stt } : {}),
+            ...(tts ? { tts } : {}),
           });
         }
       }
@@ -2506,6 +2589,10 @@ async function handleParentMessage(
       endUserBySessionId.delete(message.sessionId);
       mixAvailableBySessionId.delete(message.sessionId);
       voiceLanguageSwitchAvailableBySessionId.delete(message.sessionId);
+      clientVoiceAvailableBySessionId.delete(message.sessionId);
+      multiClientSessionIds.delete(message.sessionId);
+      clientVoiceWarnedSessionIds.delete(message.sessionId);
+      lastVoiceLanguageByClient.delete(message.sessionId);
       speakerGateBySessionId.delete(message.sessionId);
       pendingSpeakerGateStateBySessionId.delete(message.sessionId);
       clearPendingSpeakerRequestsForSession(message.sessionId, "session_ended");
@@ -2551,6 +2638,9 @@ async function handleParentMessage(
       }
       const alreadyKnown = known.has(joined.clientId);
       known.set(joined.clientId, joined);
+      if (!alreadyKnown && known.size > 1) {
+        multiClientSessionIds.add(message.sessionId);
+      }
       if (
         clientBySessionId.get(message.sessionId)?.clientId === joined.clientId
       ) {
@@ -2597,6 +2687,9 @@ async function handleParentMessage(
       // Pending acks of this client were resolved on arrival (see defineAgent).
       if (!left) break;
       known?.delete(message.clientId);
+      lastVoiceLanguageByClient
+        .get(message.sessionId)
+        ?.delete(message.clientId);
       if (
         clientBySessionId.get(message.sessionId)?.clientId === message.clientId
       ) {
@@ -3060,6 +3153,10 @@ export function resetAgentIpcStateForTests(): void {
   pendingSpeakerGateStateBySessionId.clear();
   voiceLanguageSwitchSettingsBySessionId.clear();
   lastVoiceLanguageBySessionId.clear();
+  lastVoiceLanguageByClient.clear();
+  clientVoiceAvailableBySessionId.clear();
+  multiClientSessionIds.clear();
+  clientVoiceWarnedSessionIds.clear();
   ttsPoseAvailableBySessionId.clear();
   speakControlAvailableBySessionId.clear();
   chatReplyRecordAvailableBySessionId.clear();
@@ -3122,6 +3219,21 @@ export interface SpeakOptions {
   kind?: "filler";
   /** Which filler situation this is. Only with `kind: "filler"`. */
   fillerKind?: "thinking" | "toolCall" | "toolWait";
+  /**
+   * Participant whose voice settings (vendor, voice, language) synthesize the
+   * text. Without it the runner picks the participant the reply answers
+   * (`inReplyTo`), else the one whose last final reached the agent, else the
+   * current speaker. A single-client session is unchanged. Runners that predate
+   * per-participant voice ignore it (the SDK drops it and logs once).
+   */
+  clientId?: string;
+  /**
+   * `"all"` (default): everyone hears the speech, in `clientId`'s voice. `"target"`:
+   * only `clientId` hears it. On a runner that predates per-participant voice a
+   * `"target"` speak is not sent and resolves `unsupported` with `errorCode:
+   * "client_voice_unavailable"`, so private text never reaches the others.
+   */
+  audience?: "all" | "target";
 }
 
 export type SpeakResultStatus = SpeakStatus | "unsupported";
@@ -3155,6 +3267,69 @@ function speakKindFields(
 
 function speakControlAvailableFor(sessionId: string): boolean {
   return speakControlAvailableBySessionId.get(sessionId) ?? false;
+}
+
+function clientVoiceAvailableFor(sessionId: string): boolean {
+  return clientVoiceAvailableBySessionId.get(sessionId) ?? false;
+}
+
+/** True when the runner of the session gives each participant its own STT and TTS settings. */
+export function isClientVoiceAvailable(sessionId: string): boolean {
+  return clientVoiceAvailableFor(sessionId);
+}
+
+function warnClientVoiceUnavailable(sessionId: string): void {
+  if (clientVoiceWarnedSessionIds.has(sessionId)) return;
+  clientVoiceWarnedSessionIds.add(sessionId);
+  agentLog(
+    "warn",
+    "per-client voice not available on this runner; clientId on speak is ignored",
+    sessionId,
+  );
+}
+
+type SpeakClientFields =
+  | { ok: true; fields: { clientId?: string; audience?: "all" | "target" } }
+  | { ok: false; status: "failed" | "unsupported"; errorCode: string };
+
+/**
+ * Decide which per-participant fields of a speak go on the wire. Fails closed:
+ * a `"target"` speak never goes to a runner that cannot route it.
+ */
+function resolveSpeakClientFields(
+  sessionId: string,
+  options: SpeakOptions | undefined,
+): SpeakClientFields {
+  const clientId = options?.clientId;
+  const audience = options?.audience;
+  if (
+    (clientId !== undefined &&
+      (typeof clientId !== "string" || clientId.trim() === "")) ||
+    (audience !== undefined && audience !== "all" && audience !== "target")
+  ) {
+    return { ok: false, status: "failed", errorCode: "invalid_options" };
+  }
+  if (!clientVoiceAvailableFor(sessionId)) {
+    if (audience === "target") {
+      warnClientVoiceUnavailable(sessionId);
+      return {
+        ok: false,
+        status: "unsupported",
+        errorCode: "client_voice_unavailable",
+      };
+    }
+    if (clientId !== undefined || audience !== undefined) {
+      warnClientVoiceUnavailable(sessionId);
+    }
+    return { ok: true, fields: {} };
+  }
+  return {
+    ok: true,
+    fields: {
+      ...(clientId !== undefined ? { clientId: clientId.trim() } : {}),
+      ...(audience !== undefined ? { audience } : {}),
+    },
+  };
 }
 
 /** True when {@link SessionStartMessage.speakControlAvailable} was set for the session. */
@@ -3206,6 +3381,15 @@ export function speak(
       errorCode: "session_ended",
     });
   }
+  const clientFields = resolveSpeakClientFields(sessionId, options);
+  if (!clientFields.ok) {
+    return handle({
+      requestId,
+      status: clientFields.status,
+      playedMs: 0,
+      errorCode: clientFields.errorCode,
+    });
+  }
   if (!speakControlAvailableFor(sessionId)) {
     sendParentMessage({
       type: "speak",
@@ -3213,6 +3397,7 @@ export function speak(
       text,
       ...(options?.interruptible === false ? { interruptible: false } : {}),
       ...speakKindFields(options),
+      ...clientFields.fields,
     });
     warnSpeakControlUnavailable(sessionId);
     return handle({ requestId, status: "unsupported", playedMs: 0 });
@@ -3247,6 +3432,7 @@ export function speak(
     ...(turnId ? { turnId } : {}),
     ...(inReplyTo ? { inReplyTo } : {}),
     ...speakKindFields(options),
+    ...clientFields.fields,
   });
   return {
     requestId,
@@ -3474,6 +3660,13 @@ export interface SpeakAndChatOptions {
   /** When true, include `stream` and `utteranceId` on the chat_reply for client typewriters. */
   stream?: boolean;
   utteranceId?: string;
+  /** Participant whose voice settings speak the text. See {@link SpeakOptions.clientId}. */
+  clientId?: string;
+  /**
+   * See {@link SpeakOptions.audience}. With `"target"` no `chat_reply` is sent:
+   * it would reach every participant, so only the spoken part is private.
+   */
+  audience?: "all" | "target";
 }
 
 /**
@@ -3490,6 +3683,13 @@ export function speakAndChat(
   if (!trimmed) {
     return undefined;
   }
+  const clientOptions: Pick<SpeakOptions, "clientId" | "audience"> = {
+    ...(options?.clientId !== undefined ? { clientId: options.clientId } : {}),
+    ...(options?.audience !== undefined ? { audience: options.audience } : {}),
+  };
+  if (options?.audience === "target") {
+    return speak(sessionId, trimmed, clientOptions);
+  }
   const payload: {
     type: "chat_reply";
     text: string;
@@ -3501,7 +3701,7 @@ export function speakAndChat(
     payload.utteranceId = options.utteranceId ?? randomUUID();
   }
   sendToClient(sessionId, payload);
-  return speak(sessionId, trimmed);
+  return speak(sessionId, trimmed, clientOptions);
 }
 
 /** True when {@link SessionStartMessage.recordingAvailable} was set for the session. */
@@ -3528,8 +3728,30 @@ export function isVoiceLanguageSwitchAvailable(ctx: SessionContext): boolean {
  * Last known ISO 639-1 for the session: successful {@link setVoiceLanguage} ack,
  * then `user_language` / `voice_language_changed` speech events.
  */
-export function getVoiceLanguage(sessionId: string): string | undefined {
+export function getVoiceLanguage(
+  sessionId: string,
+  clientId?: string,
+): string | undefined {
+  if (clientId !== undefined) {
+    const own = lastVoiceLanguageByClient.get(sessionId)?.get(clientId);
+    if (own) return own;
+    const side = clientsBySessionId.get(sessionId)?.get(clientId)?.voice;
+    const fromVoice = side?.tts?.language ?? side?.stt?.language;
+    if (fromVoice) return fromVoice;
+  }
   return lastVoiceLanguageBySessionId.get(sessionId);
+}
+
+/**
+ * Current STT and TTS settings of one participant, as the runner last reported
+ * them (`client_join`, `session_start` and `voice_language_changed`). `undefined`
+ * for an unknown participant and on runners that predate per-participant voice.
+ */
+export function getClientVoice(
+  sessionId: string,
+  clientId: string,
+): ClientVoice | undefined {
+  return clientsBySessionId.get(sessionId)?.get(clientId)?.voice;
 }
 
 /** True when {@link SessionStartMessage.ttsPoseAvailable} was set for the session. */
@@ -3827,6 +4049,14 @@ export interface SetVoiceLanguageOptions {
    */
   ttsVendor?: VoiceVendorSelection;
   /**
+   * Change this participant only. Without it every current participant changes
+   * and the values become the session default that later joiners inherit. Pass
+   * `ctx.clientId` from `onUserLanguage`. On a runner that predates
+   * per-participant voice the call resolves `{ ok: false, reason: "unsupported" }`
+   * without sending, because that runner would change the wrong participant.
+   */
+  clientId?: string;
+  /**
    * Max wait for runner `voice_language_control_ack` (default 11 minutes for cold Sherpa pools).
    */
   timeoutMs?: number;
@@ -3872,8 +4102,31 @@ export function setVoiceLanguage(
   const scope = options.scope?.trim() as VoiceControlScope | undefined;
   const sttVendor = cleanVendor(options.sttVendor);
   const ttsVendor = cleanVendor(options.ttsVendor);
+  const rawClientId = (options as { clientId?: unknown }).clientId;
+  if (
+    rawClientId !== undefined &&
+    (typeof rawClientId !== "string" || rawClientId.trim() === "")
+  ) {
+    return Promise.resolve({
+      ok: false,
+      reason: "invalid_request",
+      message: "clientId must be a non-empty string.",
+      requestId,
+    });
+  }
+  const clientId = rawClientId?.trim();
   if (!isVoicethereAgentChild()) {
     return Promise.resolve({ ok: true, reason: "local_mock", requestId });
+  }
+  if (clientId !== undefined && !clientVoiceAvailableFor(sessionId)) {
+    warnClientVoiceUnavailable(sessionId);
+    return Promise.resolve({
+      ok: false,
+      reason: "unsupported",
+      message:
+        "This runner has one voice per session; clientId is not supported. Omit clientId to change the whole session.",
+      requestId,
+    });
   }
 
   const ackTimeoutMs =
@@ -3890,11 +4143,17 @@ export function setVoiceLanguage(
       });
     }, ackTimeoutMs);
 
-    pendingVoiceLanguageAcks.set(requestId, { resolve, timer });
+    pendingVoiceLanguageAcks.set(requestId, {
+      sessionId,
+      ...(clientId !== undefined ? { clientId } : {}),
+      resolve,
+      timer,
+    });
     sendParentMessage({
       type: "voice_language_control",
       requestId,
       sessionId,
+      ...(clientId !== undefined ? { clientId } : {}),
       ...(language ? { language } : {}),
       ...(scope ? { scope } : {}),
       ...(options.voice?.trim() ? { voice: options.voice.trim() } : {}),
@@ -4663,12 +4922,20 @@ export function agentLog(
 
 /**
  * Ask the runner to disconnect a participant (customer-initiated). Without
- * `clientId` it disconnects the session's peer, as before.
+ * `clientId` it disconnects the session's peer, as before. Once the session has
+ * had more than one participant (a second `onClientJoin`), a call without
+ * `clientId` throws: the runner could not tell whom to remove, so name the
+ * participant.
  */
 export function disconnectClient(
   sessionId: string,
   options?: { clientId?: string; reason?: string },
 ): void {
+  if (options?.clientId === undefined && multiClientSessionIds.has(sessionId)) {
+    throw new Error(
+      "disconnectClient needs a clientId: this session has more than one participant",
+    );
+  }
   sendParentMessage({
     type: "disconnect_client",
     sessionId,

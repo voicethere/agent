@@ -539,6 +539,16 @@ Runners that do not advertise speak control (`isSpeakControlAvailable(ctx)` is `
 
 `SessionSpeakController` implements the parent-side rules: speak results, cancellation, flushing queued speaks on barge-in, and the interruption report. It has no transport, so the VoiceThere runner and local tooling both drive it with the same code.
 
+## Per-participant voice
+
+In a session with several participants, each one can have its own listening (STT) and speaking (TTS) settings: vendor, model or voice, and language. The runner tells you which settings a participant has in `ctx.client.voice` (on `onSessionStart` and `onClientJoin`), shaped `{ stt, tts }` with `{ provider, model?, voice?, language? }` per side. Providers use the public ids (`voicethere`, `openai`, `deepgram`, ...). `getClientVoice(sessionId, clientId)` returns the latest settings, and `getVoiceLanguage(sessionId, clientId?)` the latest language.
+
+- `speak(sessionId, text, { clientId?, audience? })` speaks in the voice of `clientId`. Without it the runner uses the participant the reply answers (`inReplyTo`), then the one whose last final reached the agent. `audience` is `"all"` (default, everyone hears it) or `"target"` (only `clientId` hears it). `announce` takes the same options, and so does `speakAndChat`, where `"target"` skips the `chat_reply` because it would reach everyone. A bad `audience` or an empty `clientId` resolves `{ status: "failed", errorCode: "invalid_options" }` without sending. The runner can also answer `invalid_client` (unknown participant) or `client_left`.
+- `setVoiceLanguage(sessionId, { clientId, ... })` changes one participant. Without `clientId` it changes every current participant and becomes the default that later joiners inherit, so pass `ctx.clientId` from `onUserLanguage` when you only mean the speaker. `onVoiceLanguageChanged` reports `clientId` and the resulting `stt` and `tts` sides.
+- `disconnectClient(sessionId)` without a `clientId` throws once the session has had a second participant. Pass the `clientId` of the one to remove.
+
+Runners that do not set `clientVoiceAvailable` keep one voice per session. There `clientId` on `speak` is dropped (a warning is logged once per session), a `"target"` speak is not sent and resolves `unsupported` with `errorCode: "client_voice_unavailable"` so private text never reaches the others, and `setVoiceLanguage` with a `clientId` resolves `{ ok: false, reason: "unsupported" }` without sending. `isClientVoiceAvailable(sessionId)` tells you which case you are in.
+
 ## Session time limit
 
 A project can end sessions after `max_session_minutes`. The agent controls the limit for the current session and can say goodbye before the close.
@@ -855,6 +865,7 @@ On a phone session (`ctx.call` is set) a flow can read the call and work with th
 - `recording` with `action` `start`, `pause`, `resume` or `stop` calls the matching recording function. It goes to `next` when the runner applied it and to `onFailed` otherwise (recording disabled, not supported, timeout).
 - `send_dtmf` plays `digits` to the phone caller, for example to move through a remote menu. `digits` is a literal or a template such as `{{extension}}#`; after rendering it must be 1 to 32 characters from `0-9`, `*`, `#`, `A-D` and `,` (a 500 ms pause). A literal that breaks this is a validation error (`FLOW_DTMF_DIGITS_INVALID`); a rendered one that breaks it takes `onFailed` without sending anything. `client` optionally names the client id to send to (a template is allowed); by default it is the session's phone client. It goes to `next` when the digits were sent and to `onFailed` for any other result, including a session without a phone leg.
 - `dial` calls the number in `to` (a `+E.164` literal or a template) and adds the callee to the session. A literal `to` that is not `+E.164`, or is a `sip:` target, is a validation error (`FLOW_DIAL_TO_INVALID`); a rendered one that breaks this takes `onFailed`. `timeoutMs` (5000 to 60000, default 30000) is how long it may ring. It goes to `next` when the callee answers, to `onBusy` when the line is busy, to `onNoAnswer` when nobody picks up, and to `onFailed` for every other result, including a runner that cannot dial out. `onBusy` and `onNoAnswer` are optional and fall back to `onFailed`. Like `send_dtmf`, it works on voice sessions only.
+- `speak` accepts `client` (a client id, a template is allowed) and `audience` (`all` or `target`). By default it speaks to the participant whose input the flow is handling, and `translations` are picked by that participant's speaking language. A `target` speak shows no caption, since a caption reaches everyone.
 
 ```json
 {

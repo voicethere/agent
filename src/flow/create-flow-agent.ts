@@ -342,6 +342,7 @@ export function createFlowAgent(opts: CreateFlowAgentOptions): AgentHandlers {
         ctx.sessionId,
         s.onUserText(text, {
           source: "voice",
+          ...(ctx.clientId !== undefined ? { clientId: ctx.clientId } : {}),
           ...(ctx.utteranceId !== undefined
             ? { utteranceId: ctx.utteranceId }
             : {}),

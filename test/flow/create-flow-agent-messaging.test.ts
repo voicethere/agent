@@ -99,7 +99,7 @@ describe("flow agent on a messaging channel", () => {
     };
   };
 
-  function boot(flow: unknown) {
+  function boot(flow: unknown, startExtra: Record<string, unknown> = {}) {
     defineAgent(
       createFlowAgent({
         flow,
@@ -113,6 +113,7 @@ describe("flow agent on a messaging channel", () => {
       sessionId: "s1",
       env: { SESSION_ID: "s1" },
       channel: "whatsapp",
+      ...startExtra,
     });
   }
 
@@ -138,6 +139,32 @@ describe("flow agent on a messaging channel", () => {
     await new Promise((r) => setTimeout(r, 20));
     capture.restore();
     delete process.env.__CHILD_BUNDLE_PATH__;
+  });
+
+  it("session.transport is empty on a whatsapp session", async () => {
+    boot(
+      {
+        version: 2,
+        start: "hello",
+        models: { default: model },
+        nodes: [
+          { id: "hello", type: "speak", text: "Hi on the phone", next: "bye" },
+          { id: "wa", type: "channel_entry", channel: "whatsapp", next: "t" },
+          {
+            id: "t",
+            type: "msg_send_text",
+            text: "[{{session.transport}}]",
+            next: "bye",
+            onError: "bye",
+          },
+          { id: "bye", type: "end", reason: "done" },
+        ],
+      },
+      { transport: "sip" },
+    );
+    capture.emit(inbound());
+    await vi.waitFor(() => expect(sentTexts).toHaveLength(1));
+    expect(sentTexts[0]).toBe("[]");
   });
 
   it("a telegram flow's tg_call_button sends messaging_send kind call_button", async () => {

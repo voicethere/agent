@@ -90,7 +90,23 @@
       "text": "{{answer}}",
       "mode": "{{preferred_reply}}",
       "next": "listen",
-      "onError": "reply_as_text"
+      "onError": "reply_failed"
+    },
+    {
+      "id": "reply_failed",
+      "type": "condition",
+      "rules": {
+        "all": [
+          { "var": "preferred_reply", "op": "eq", "value": "voice" },
+          {
+            "var": "lastError.code",
+            "op": "matches",
+            "value": "^(MSG_VOICE_[A-Z_]+|MSG_MEDIA_UPLOAD_FAILED|MSG_INVALID_MESSAGE)$"
+          }
+        ]
+      },
+      "then": "reply_as_text",
+      "else": "listen"
     },
     {
       "id": "reply_as_text",

@@ -153,21 +153,65 @@ describe("whatsapp-voice-or-text template", () => {
     expect(sent.filter((x) => x.kind === "reply")).toHaveLength(1);
   });
 
-  it("a failed voice reply is sent as text and keeps the raw code in lastError", async () => {
-    const err = Object.assign(new Error("x"), {
-      code: "MSG_VOICE_NOT_AVAILABLE",
-    });
+  it.each([
+    "MSG_VOICE_NOT_AVAILABLE",
+    "MSG_VOICE_RATE_LIMITED",
+    "MSG_MEDIA_UPLOAD_FAILED",
+    "MSG_INVALID_MESSAGE",
+  ])(
+    "a voice reply that failed with %s is sent as text and keeps the raw code",
+    async (code) => {
+      const err = Object.assign(new Error("x"), { code });
+      const { sent, s } = make({
+        reply: async () => {
+          throw err;
+        },
+      });
+      await s.start();
+      await s.onUserText("", tap("voice"));
+      await s.onUserText("hi", text);
+      expect(s.variables["lastError.code"]).toBe(code);
+      expect(s.variables["lastError.node"]).toBe("reply");
+      expect(sent.at(-1)).toMatchObject({ kind: "text" });
+      expect(sent.at(-1)!.args[0]).toBe("Paris is the capital.");
+      expect(s.snapshot().nodeId).toBe("listen");
+    },
+  );
+
+  it("a timed-out voice reply is not resent as text", async () => {
+    let fail = true;
+    let replyCalls = 0;
     const { sent, s } = make({
       reply: async () => {
-        throw err;
+        replyCalls++;
+        if (fail)
+          throw Object.assign(new Error("x"), { code: "MSG_SEND_TIMEOUT" });
       },
     });
     await s.start();
     await s.onUserText("", tap("voice"));
+    const before = sent.length;
     await s.onUserText("hi", text);
-    expect(s.variables["lastError.code"]).toBe("MSG_VOICE_NOT_AVAILABLE");
-    expect(s.variables["lastError.node"]).toBe("reply");
-    expect(sent.at(-1)).toMatchObject({ kind: "text" });
-    expect(sent.at(-1)!.args[0]).toBe("Paris is the capital.");
+    expect(replyCalls).toBe(1);
+    expect(sent.slice(before).filter((x) => x.kind === "text")).toEqual([]);
+    expect(s.snapshot().nodeId).toBe("listen");
+    fail = false;
+    await s.onUserText("hi", text);
+    expect(replyCalls).toBe(2);
+    expect(sent.slice(before).filter((x) => x.kind === "text")).toEqual([]);
+  });
+
+  it("a failed text-mode reply is not resent", async () => {
+    const { sent, s } = make({
+      reply: async () => {
+        throw Object.assign(new Error("x"), { code: "MSG_WINDOW_CLOSED" });
+      },
+    });
+    await s.start();
+    await s.onUserText("", tap("text"));
+    const before = sent.length;
+    await s.onUserText("hi", text);
+    expect(sent.slice(before).filter((x) => x.kind === "text")).toEqual([]);
+    expect(s.snapshot().nodeId).toBe("listen");
   });
 });

@@ -9,7 +9,7 @@ A WhatsApp-only conversation flow. It greets the user, asks whether replies shou
 1. `greet` sends a text, then `ask_format` shows two buttons: Voice and Text.
 2. A tap stores `voice` or `text` in the variable `preferred_reply`. A free-text message or no answer within 30 minutes falls back to `text`. A free-text message is answered right away.
 3. The loop `listen` → `answer` → `reply` → `listen` runs until the session ends. `answer` is an `llm` node with `speak` off, and `reply` sends its result with `mode` set to `{{preferred_reply}}`.
-4. If a voice reply cannot be sent (for example no voice is available for the account), `reply_as_text` sends the same answer as text.
+4. If a voice reply could not be made or uploaded, the same answer is sent as text. A send that timed out is not repeated, because it may already have been delivered.
 
 ## Setup
 

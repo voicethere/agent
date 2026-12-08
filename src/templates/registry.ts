@@ -531,6 +531,29 @@ export const AGENT_TEMPLATES: readonly AgentTemplateDefinition[] = [
     },
   },
   {
+    id: "telegram-voice-or-text",
+    entry: "telegram-voice-or-text/agent.ts",
+    kind: "product",
+    seedOnCreate: true,
+    title: "Telegram voice or text",
+    summary:
+      "Telegram flow that offers a voice call, asks whether to reply with voice messages or text, then answers with an LLM.",
+    category: "voice-data",
+    description:
+      "A Telegram-only conversation flow. It greets the user, offers a Call button for a voice call, offers Voice and Text buttons, stores the choice in preferred_reply and answers questions with an LLM, sending each answer as a voice message or as text. If a voice reply cannot be sent it falls back to text.",
+    sourceFiles: [
+      "telegram-voice-or-text/agent.ts",
+      "telegram-voice-or-text/voicethere.flow.json",
+    ],
+    npmDependencies: {
+      openai: "^7.43.0",
+      "@anthropic-ai/sdk": "^1.3.0",
+      "@google/genai": "^2.31.0",
+      "@modelcontextprotocol/sdk": "^1.32.2",
+      ioredis: "^5.11.1",
+    },
+  },
+  {
     id: "llm-docs-rag",
     entry: "llm-docs-rag/agent.ts",
     kind: "product",

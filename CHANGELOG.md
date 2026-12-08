@@ -6,6 +6,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+## [0.53.0] - 2026-12-08
+
 ### Added
 
 - `dialClient(sessionId, { to, timeoutMs? })` calls a `+E.164` number and adds the callee to the session as a phone client. It resolves with `{ result, clientId?, reason? }`. Runners that cannot dial out answer `unsupported`, so it is safe to call against older runners.

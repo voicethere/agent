@@ -463,7 +463,7 @@ export type RecordingControlResult = {
 };
 
 /** What a {@link TelephonyControlMessage} asks the runner to do. */
-export type TelephonyControlAction = "send_dtmf" | "hold" | "resume";
+export type TelephonyControlAction = "send_dtmf" | "hold" | "resume" | "dial";
 
 /**
  * Ask the runner to act on one phone participant. Use {@link sendDtmf},
@@ -474,14 +474,18 @@ export interface TelephonyControlMessage {
   type: "telephony_control";
   sessionId: string;
   action: TelephonyControlAction;
-  /** The phone participant the action applies to (resolved by the agent). */
-  clientId: string;
+  /** The phone participant the action applies to (resolved by the agent). Absent for `dial`, which creates a new participant. */
+  clientId?: string;
   /** `send_dtmf` only: `0-9*#A-D` and `,` (500 ms pause), at most 32. */
   digits?: string;
   /** `send_dtmf` only: tone length per digit. */
   durationMs?: number;
   /** `send_dtmf` only: silence between digits. */
   gapMs?: number;
+  /** `dial` only: the callee as a `+E.164` number. */
+  to?: string;
+  /** `dial` only: how long the callee may ring, 5000 to 60000 ms. */
+  timeoutMs?: number;
   /** Correlates with {@link TelephonyControlAckMessage.requestId}. */
   requestId: string;
 }
@@ -495,8 +499,13 @@ export interface TelephonyControlAckMessage {
   /**
    * `send_dtmf`: `sent | invalid_digits | invalid_client | not_phone | unsupported`.
    * `hold` / `resume`: `ok | not_phone | invalid_client | unsupported`.
+   * `dial`: `answered | busy | no_answer | rejected | not_allowed | failed | unsupported | session_ended | timeout`.
    */
   result: string;
+  /** `dial` only: the id of the new phone client, set when the call was answered. */
+  clientId?: string;
+  /** `dial` only: why the call failed (`result` is `failed`). */
+  reason?: string;
 }
 
 /** Result of {@link sendDtmf}. */
@@ -510,6 +519,28 @@ export type SendDtmfResult =
   | "session_ended"
   | "client_left"
   | "timeout";
+
+/** Result of {@link dialClient}. */
+export type DialClientResult =
+  | "answered"
+  | "busy"
+  | "no_answer"
+  | "rejected"
+  | "not_allowed"
+  | "failed"
+  | "unsupported"
+  | "invalid_options"
+  | "session_ended"
+  | "timeout";
+
+/** What {@link dialClient} resolves with. */
+export interface DialClientOutcome {
+  result: DialClientResult;
+  /** The new phone client, when `result` is `answered`. */
+  clientId?: string;
+  /** Why the call failed, when `result` is `failed`. */
+  reason?: string;
+}
 
 /** Result of {@link holdClient} and {@link resumeClient}. */
 export type HoldClientResult =
@@ -621,7 +652,7 @@ export interface CallParty {
  */
 export interface CallInfo {
   callId: string;
-  direction: "inbound";
+  direction: "inbound" | "outbound";
   from: CallParty;
   to: CallParty;
   diversion?: string;

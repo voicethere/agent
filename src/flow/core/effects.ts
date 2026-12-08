@@ -162,6 +162,16 @@ export interface FlowEffects {
    * `onFailed`. Absent = unsupported (failed branch).
    */
   sendDtmf?(req: { digits: string; clientId?: string }): Promise<string>;
+  /**
+   * Calls a phone number and adds the callee as a phone client. Resolves to the
+   * outcome of `dialClient`; `"answered"` takes the `dial` node's `next`,
+   * `"busy"` its `onBusy`, `"no_answer"` its `onNoAnswer`, anything else its
+   * `onFailed`. Absent = unsupported (failed branch).
+   */
+  dialClient?(req: {
+    to: string;
+    timeoutMs?: number;
+  }): Promise<{ result: string; clientId?: string; reason?: string }>;
   /** The session's current voice language (it can drift through LID auto-switch). */
   getLanguage?(): string | undefined;
   /** True when the runner can switch STT/TTS language for this session. */

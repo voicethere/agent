@@ -197,6 +197,23 @@ export interface FlowSendDtmfNode extends FlowNodeBase {
   onFailed: string;
 }
 
+/** Calls a phone number and adds the callee to the session as a phone client. */
+export interface FlowDialNode extends FlowNodeBase {
+  type: "dial";
+  /** `+E.164` number after rendering; templates allowed. A `sip:` target takes `onFailed`. */
+  to: string;
+  /** How long the callee may ring, 5000 to 60000 ms. Default 30000. */
+  timeoutMs?: number;
+  /** Taken when the callee answered. */
+  next: string;
+  /** Taken when the callee was busy. Default: `onFailed`. */
+  onBusy?: string;
+  /** Taken when nobody answered in time. Default: `onFailed`. */
+  onNoAnswer?: string;
+  /** Taken for any other result (rejected, not allowed, unsupported, timeout, failure). */
+  onFailed: string;
+}
+
 export interface FlowEndNode extends FlowNodeBase {
   type: "end";
   reason: string;
@@ -436,6 +453,7 @@ export type FlowNode =
   | FlowLlmNode
   | FlowRecordingNode
   | FlowSendDtmfNode
+  | FlowDialNode
   | FlowEndNode;
 
 export type FlowNodeType = FlowNode["type"];

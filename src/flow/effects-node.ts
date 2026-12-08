@@ -5,6 +5,7 @@ import {
   recordReply,
   resumeRecording,
   sendDtmf,
+  dialClient,
   startRecording,
   stopRecording,
   reportFlowError,
@@ -323,6 +324,12 @@ export function createNodeEffects(o: NodeEffectsOptions): FlowEffects {
       return sendDtmf(sid, {
         digits: req.digits,
         ...(req.clientId !== undefined ? { clientId: req.clientId } : {}),
+      });
+    },
+    dialClient(req) {
+      return dialClient(sid, {
+        to: req.to,
+        ...(req.timeoutMs !== undefined ? { timeoutMs: req.timeoutMs } : {}),
       });
     },
     end(reason) {

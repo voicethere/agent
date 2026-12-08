@@ -37,6 +37,8 @@ import type {
   RecordingControlResult,
   TelephonyControlAckMessage,
   TelephonyControlAction,
+  DialClientResult,
+  DialClientOutcome,
   DtmfMessage,
   ClientStateChangeMessage,
   ClientJoinMessage,
@@ -404,6 +406,8 @@ export type {
   ClientCallState,
   HoldClientResult,
   SendDtmfResult,
+  DialClientResult,
+  DialClientOutcome,
   CallInfo,
   CallParty,
   ClientInfo,
@@ -823,6 +827,12 @@ const DTMF_DEFAULT_GAP_MS = 70;
 const DTMF_PAUSE_MS = 500;
 const DTMF_MAX_DIGITS = 32;
 const DTMF_DIGITS_RE = /^[0-9*#A-D,]+$/;
+/** Added to a dial's ring `timeoutMs` for the ack bound: first response, leg connect and the runner's own bound. */
+const DIAL_SETUP_MARGIN_MS = 30_000;
+const DIAL_MIN_TIMEOUT_MS = 5_000;
+const DIAL_MAX_TIMEOUT_MS = 60_000;
+const DIAL_DEFAULT_TIMEOUT_MS = 30_000;
+const E164_RE = /^\+[1-9][0-9]{1,14}$/;
 const CONVERSATION_HISTORY_CONTROL_ACK_TIMEOUT_MS = 5000;
 const USER_HISTORY_TIMEOUT_MS = 5000;
 const PLAY_CONTROL_ACK_TIMEOUT_MS = 5000;
@@ -957,8 +967,12 @@ const pendingRecordingAcks = new Map<string, PendingRecordingAck>();
 
 type PendingTelephonyAck = {
   sessionId: string;
-  clientId: string;
-  resolve: (result: string) => void;
+  /** Absent for a dial, which has no client yet. */
+  clientId?: string;
+  resolve: (
+    result: string,
+    extra?: { clientId?: string; reason?: string },
+  ) => void;
   timer: ReturnType<typeof setTimeout>;
 };
 
@@ -1093,7 +1107,12 @@ function handleTelephonyControlAck(message: TelephonyControlAckMessage): void {
   if (!pending) return;
   clearTimeout(pending.timer);
   pendingTelephonyAcks.delete(message.requestId);
-  pending.resolve(message.result);
+  pending.resolve(message.result, {
+    ...(typeof message.clientId === "string"
+      ? { clientId: message.clientId }
+      : {}),
+    ...(typeof message.reason === "string" ? { reason: message.reason } : {}),
+  });
 }
 
 function handleConversationHistoryControlAck(
@@ -4698,23 +4717,41 @@ function sendTelephonyControl(
   fields: {
     sessionId: string;
     action: TelephonyControlAction;
-    clientId: string;
+    clientId?: string;
     digits?: string;
     durationMs?: number;
     gapMs?: number;
+    to?: string;
+    timeoutMs?: number;
   },
   timeoutMs: number,
 ): Promise<string> {
+  return sendTelephonyControlRaw(fields, timeoutMs).then((r) => r.result);
+}
+
+function sendTelephonyControlRaw(
+  fields: {
+    sessionId: string;
+    action: TelephonyControlAction;
+    clientId?: string;
+    digits?: string;
+    durationMs?: number;
+    gapMs?: number;
+    to?: string;
+    timeoutMs?: number;
+  },
+  timeoutMs: number,
+): Promise<{ result: string; clientId?: string; reason?: string }> {
   const requestId = randomUUID();
-  return new Promise<string>((resolve) => {
+  return new Promise((resolve) => {
     const timer = setTimeout(() => {
       pendingTelephonyAcks.delete(requestId);
-      resolve("timeout");
+      resolve({ result: "timeout" });
     }, timeoutMs);
     pendingTelephonyAcks.set(requestId, {
       sessionId: fields.sessionId,
-      clientId: fields.clientId,
-      resolve,
+      ...(fields.clientId !== undefined ? { clientId: fields.clientId } : {}),
+      resolve: (result, extra) => resolve({ result, ...extra }),
       timer,
     });
     sendParentMessage({ type: "telephony_control", ...fields, requestId });
@@ -4834,6 +4871,63 @@ export function holdClient(
   options: { clientId: string },
 ): Promise<HoldClientResult> {
   return sendHoldControl(sessionId, "hold", options);
+}
+
+const DIAL_CLIENT_RESULTS: ReadonlySet<string> = new Set([
+  "answered",
+  "busy",
+  "no_answer",
+  "rejected",
+  "not_allowed",
+  "failed",
+  "unsupported",
+  "session_ended",
+  "timeout",
+]);
+
+/**
+ * Call a phone number and add the callee to the session as a phone client.
+ * `to` is a `+E.164` number; a `sip:` target resolves `unsupported`, as does a
+ * runner that does not advertise telephony (no IPC is sent). `timeoutMs` is how
+ * long the callee may ring (5000 to 60000, default 30000). Resolves with the
+ * outcome; `clientId` is set when answered, `reason` when the result is `failed`.
+ */
+export async function dialClient(
+  sessionId: string,
+  options: { to: string; timeoutMs?: number },
+): Promise<DialClientOutcome> {
+  if (!allowOutboundForSession(sessionId)) return { result: "session_ended" };
+  if (telephonyAvailableBySessionId.get(sessionId) !== true) {
+    return { result: "unsupported" };
+  }
+  const { to } = options;
+  if (typeof to === "string" && /^sips?:/i.test(to)) {
+    return { result: "unsupported" };
+  }
+  if (typeof to !== "string" || !E164_RE.test(to)) {
+    return { result: "invalid_options" };
+  }
+  if (
+    options.timeoutMs !== undefined &&
+    !isIntInRange(options.timeoutMs, DIAL_MIN_TIMEOUT_MS, DIAL_MAX_TIMEOUT_MS)
+  ) {
+    return { result: "invalid_options" };
+  }
+  const timeoutMs = options.timeoutMs ?? DIAL_DEFAULT_TIMEOUT_MS;
+  const ack = await sendTelephonyControlRaw(
+    { sessionId, action: "dial", to, timeoutMs },
+    timeoutMs + DIAL_SETUP_MARGIN_MS,
+  );
+  if (!DIAL_CLIENT_RESULTS.has(ack.result)) return { result: "unsupported" };
+  return {
+    result: ack.result as DialClientResult,
+    ...(ack.result === "answered" && ack.clientId !== undefined
+      ? { clientId: ack.clientId }
+      : {}),
+    ...(ack.result === "failed" && ack.reason !== undefined
+      ? { reason: ack.reason }
+      : {}),
+  };
 }
 
 /** Take a phone participant off hold. */

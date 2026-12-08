@@ -27,6 +27,8 @@ export type MockBaseEffects = Pick<
 export interface MockEffectsOptions {
   /** Receives every digit string the flow sends with a `send_dtmf` node (answered `sent`). */
   sentDtmf?: string[];
+  /** Receives every number the flow dials with a `dial` node (answered `answered`). */
+  dialed?: string[];
   /** Which case answers a node. Default: the first one. */
   pick?: (nodeId: string, cases: FlowMockCase[]) => FlowMockCase | undefined;
 }
@@ -146,6 +148,10 @@ export function createMockEffects(
     async sendDtmf(req) {
       opts.sentDtmf?.push(req.digits);
       return "sent";
+    },
+    async dialClient(req) {
+      opts.dialed?.push(req.to);
+      return { result: "answered", clientId: "mock-dial" };
     },
     async setLanguage() {
       const cases = Object.hasOwn(mocks.nodes, current)

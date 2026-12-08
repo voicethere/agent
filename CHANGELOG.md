@@ -6,6 +6,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+### Added
+
+- `dialClient(sessionId, { to, timeoutMs? })` calls a `+E.164` number and adds the callee to the session as a phone client. It resolves with `{ result, clientId?, reason? }`. Runners that cannot dial out answer `unsupported`, so it is safe to call against older runners.
+- Flow node `dial` with `to`, `timeoutMs` and the branches `next`, `onBusy`, `onNoAnswer` and `onFailed`.
+- `CallInfo.direction` can now be `"outbound"` for the call leg created by `dialClient`.
+- `TelephonyControlMessage` gains `to` and `timeoutMs`, and `TelephonyControlAckMessage` gains `clientId` and `reason`, for the `dial` action. `TelephonyControlMessage.clientId` is optional because a dial has no client yet.
+
 ## [0.52.0] - 2026-12-08
 
 ### Added

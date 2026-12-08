@@ -180,6 +180,12 @@ function targetsOf(n: FlowNode, b: string): { path: string; target: string }[] {
       add("next", n.next);
       add("onFailed", n.onFailed);
       break;
+    case "dial":
+      add("next", n.next);
+      add("onBusy", n.onBusy);
+      add("onNoAnswer", n.onNoAnswer);
+      add("onFailed", n.onFailed);
+      break;
     case "listen":
     case "msg_listen":
       add("next", n.next);
@@ -305,6 +311,9 @@ function templatesOf(
       break;
     case "route":
       cb(`${b}/input`, n.input ?? "{{last.transcript}}");
+      break;
+    case "dial":
+      cb(`${b}/to`, n.to);
       break;
     case "send_dtmf":
       cb(`${b}/digits`, n.digits);

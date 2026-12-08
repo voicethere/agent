@@ -107,6 +107,16 @@ type CompiledNodeBody =
       onFailed: number;
     }
   | {
+      type: "dial";
+      id: string;
+      to: TemplatePart[];
+      timeoutMs: number | undefined;
+      next: number;
+      onBusy: number;
+      onNoAnswer: number;
+      onFailed: number;
+    }
+  | {
       type: "send_dtmf";
       id: string;
       digits: TemplatePart[];
@@ -474,6 +484,17 @@ export function compileFlow(flow: FlowDocument): CompiledFlow {
           digits: parseTemplate(n.digits),
           client: n.client === undefined ? undefined : parseTemplate(n.client),
           next: ix(n.next),
+          onFailed: ix(n.onFailed),
+        };
+      case "dial":
+        return {
+          type: "dial",
+          id: n.id,
+          to: parseTemplate(n.to),
+          timeoutMs: n.timeoutMs,
+          next: ix(n.next),
+          onBusy: ix(n.onBusy ?? n.onFailed),
+          onNoAnswer: ix(n.onNoAnswer ?? n.onFailed),
           onFailed: ix(n.onFailed),
         };
       case "wait":

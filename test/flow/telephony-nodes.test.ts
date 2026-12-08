@@ -327,11 +327,130 @@ describe("send_dtmf node", () => {
   });
 });
 
+describe("dial node", () => {
+  function dialDoc(extra: Record<string, unknown> = {}): any {
+    return doc(
+      [
+        { id: "ext", type: "set", assign: { number: "+15550123" }, next: "d" },
+        {
+          id: "d",
+          type: "dial",
+          to: "{{number}}",
+          next: "yes",
+          onFailed: "no",
+          ...extra,
+        },
+        say("yes", "fin"),
+        say("no", "fin"),
+        say("busy", "fin"),
+        say("away", "fin"),
+        { id: "fin", type: "end", reason: "ok" },
+      ],
+      { variables: { number: { type: "string" } } },
+    );
+  }
+  const dialing = (
+    result: string,
+    reqs: unknown[] = [],
+  ): Partial<FlowEffects> => ({
+    async dialClient(req) {
+      reqs.push(req);
+      return { result };
+    },
+  });
+
+  it("renders the number, passes timeoutMs and takes next when answered", async () => {
+    const reqs: unknown[] = [];
+    const { h } = await start(
+      dialDoc({ timeoutMs: 20000 }),
+      dialing("answered", reqs),
+    );
+    expect(reqs).toEqual([{ to: "+15550123", timeoutMs: 20000 }]);
+    expect(spoken(h)).toEqual(["yes"]);
+  });
+
+  it("omits timeoutMs when the node has none", async () => {
+    const reqs: unknown[] = [];
+    await start(dialDoc(), dialing("answered", reqs));
+    expect(reqs).toEqual([{ to: "+15550123" }]);
+  });
+
+  it.each([
+    ["busy", "busy"],
+    ["no_answer", "away"],
+  ])("takes the dedicated branch on %s", async (result, branch) => {
+    const { h } = await start(
+      dialDoc({ onBusy: "busy", onNoAnswer: "away" }),
+      dialing(result),
+    );
+    expect(spoken(h)).toEqual([branch]);
+  });
+
+  it.each(["busy", "no_answer"])(
+    "%s falls back to onFailed without a dedicated branch",
+    async (result) => {
+      const { h } = await start(dialDoc(), dialing(result));
+      expect(spoken(h)).toEqual(["no"]);
+    },
+  );
+
+  it.each([
+    "rejected",
+    "not_allowed",
+    "failed",
+    "unsupported",
+    "timeout",
+    "session_ended",
+  ])("takes onFailed on %s", async (result) => {
+    const { h } = await start(
+      dialDoc({ onBusy: "busy", onNoAnswer: "away" }),
+      dialing(result),
+    );
+    expect(spoken(h)).toEqual(["no"]);
+  });
+
+  it("takes onFailed when the effect throws or is absent", async () => {
+    const a = await start(dialDoc(), {
+      async dialClient() {
+        throw new Error("boom");
+      },
+    });
+    expect(spoken(a.h)).toEqual(["no"]);
+    const b = await start(dialDoc());
+    expect(spoken(b.h)).toEqual(["no"]);
+  });
+
+  it("validates, with the dedicated branches as edges", () => {
+    expect(
+      validateFlow(dialDoc({ onBusy: "busy", onNoAnswer: "away" })).ok,
+    ).toBe(true);
+  });
+
+  it("rejects a dangling onBusy target and an out-of-range timeoutMs", () => {
+    expect(validateFlow(dialDoc({ onBusy: "nope" })).ok).toBe(false);
+    expect(validateFlow(dialDoc({ timeoutMs: 100 })).ok).toBe(false);
+    expect(validateFlow(dialDoc({ timeoutMs: 90000 })).ok).toBe(false);
+  });
+
+  it("the mock effects dial and record the number", async () => {
+    const dialed: string[] = [];
+    const fx = createMockEffects({} as any, { nodes: {} } as any, { dialed });
+    await expect(fx.dialClient!({ to: "+15550999" })).resolves.toMatchObject({
+      result: "answered",
+    });
+    expect(dialed).toEqual(["+15550999"]);
+  });
+});
+
 describe("call nodes on a messaging session", () => {
   it.each([
     [
       "send_dtmf",
       { id: "n", type: "send_dtmf", digits: "1", next: "yes", onFailed: "no" },
+    ],
+    [
+      "dial",
+      { id: "n", type: "dial", to: "+15550123", next: "yes", onFailed: "no" },
     ],
     [
       "recording",

@@ -111,7 +111,7 @@ describe("createNodeEffects per-caller voice", () => {
     expect(ds[0]).not.toHaveProperty("clientId");
   });
 
-  it("end with two connected clients closes both, the first last", async () => {
+  it("end with two connected clients sends one session-scoped disconnect", async () => {
     const fx = await start();
     capture.emit({
       type: "client_join",
@@ -121,7 +121,8 @@ describe("createNodeEffects per-caller voice", () => {
     await new Promise((r) => setTimeout(r, 10));
     fx.end("done");
     const ds = all().filter((m) => m.type === "disconnect_client");
-    expect(ds.map((m) => m.clientId)).toEqual(["c2", "c1"]);
-    for (const m of ds) expect(m).toMatchObject({ reason: "done" });
+    expect(ds).toHaveLength(1);
+    expect(ds[0]).toMatchObject({ scope: "session", reason: "done" });
+    expect(ds[0]).not.toHaveProperty("clientId");
   });
 });

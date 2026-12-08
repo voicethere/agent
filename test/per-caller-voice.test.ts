@@ -268,25 +268,26 @@ describe("per-caller voice", () => {
   });
 
   describe("endSession", () => {
-    it("closes further clients first, then the first", async () => {
+    it("with two clients sends one session-scoped disconnect_client", async () => {
       await start(capture);
-      for (const id of ["c2", "c3"])
-        capture.emit({
-          type: "client_join",
-          sessionId: SESSION,
-          client: { clientId: id, kind: "phone" },
-        });
+      capture.emit({
+        type: "client_join",
+        sessionId: SESSION,
+        client: { clientId: "c2", kind: "phone" },
+      });
       await new Promise((r) => setTimeout(r, 10));
       endSession(SESSION, { reason: "done" });
       const ds = sentOfType(capture, "disconnect_client");
-      expect(ds.map((m) => m.clientId)).toEqual(["c2", "c3", "c1"]);
-      for (const m of ds) expect(m).toMatchObject({ reason: "done" });
+      expect(ds).toHaveLength(1);
+      expect(ds[0]).toMatchObject({ scope: "session", reason: "done" });
+      expect(ds[0]).not.toHaveProperty("clientId");
     });
 
-    it("with one client sends one disconnect_client like disconnectClient", async () => {
+    it("with one client sends the plain disconnect_client", async () => {
       await start(capture);
       endSession(SESSION, { reason: "done" });
       const viaEnd = sentOfType(capture, "disconnect_client");
+      expect(viaEnd[0]).not.toHaveProperty("scope");
       expect(viaEnd).toEqual([
         { type: "disconnect_client", sessionId: SESSION, reason: "done" },
       ]);

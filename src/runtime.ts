@@ -4958,25 +4958,27 @@ export function disconnectClient(
 }
 
 /**
- * End the whole call, whoever is connected. It disconnects every further
- * participant first and the first one last, each with its `clientId` and the
- * `reason`; the runner ends the session when the last participant leaves. With
- * one participant it sends what `disconnectClient(sessionId, { reason })` sends.
- * The order is that of the agent's participant list: the `session_start` client
- * first, then joiners in the order they joined.
+ * End the whole call, whoever is connected. With more than one participant it
+ * sends one `disconnect_client` with `scope: "session"` and the `reason`, no
+ * `clientId`, so the runner registers the end reason once and ends the session.
+ * With one participant it sends what `disconnectClient(sessionId, { reason })`
+ * sends. A runner that predates `scope` ignores it and rejects the message
+ * (`invalid_client`), so the call stays up there.
  */
 export function endSession(
   sessionId: string,
   options?: { reason?: string },
 ): void {
-  const ids = [...(clientsBySessionId.get(sessionId)?.keys() ?? [])];
-  if (ids.length <= 1) {
-    disconnectClient(sessionId, { reason: options?.reason });
+  if ((clientsBySessionId.get(sessionId)?.size ?? 0) > 1) {
+    sendParentMessage({
+      type: "disconnect_client",
+      sessionId,
+      reason: options?.reason,
+      scope: "session",
+    });
     return;
   }
-  for (const clientId of [...ids.slice(1), ids[0]!]) {
-    disconnectClient(sessionId, { clientId, reason: options?.reason });
-  }
+  disconnectClient(sessionId, { reason: options?.reason });
 }
 
 type TelephonyClientResolution =

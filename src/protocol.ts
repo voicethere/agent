@@ -1589,6 +1589,13 @@ export interface DisconnectClientMessage {
   /** One participant to disconnect. Absent: today's behaviour (the session's peer). */
   clientId?: string;
   reason?: string;
+  /**
+   * `"session"`: end the whole session for every participant, with `reason` as the
+   * end reason. Sent without `clientId`, and only when more than one participant is
+   * connected. A runner that predates it ignores the field and rejects the message
+   * for the missing `clientId`.
+   */
+  scope?: "session";
 }
 
 /**

@@ -2113,7 +2113,7 @@ describe("createLlmAgent", () => {
       expect(disconnects()[0]).not.toHaveProperty("clientId");
     });
 
-    it("fail-close with two connected clients closes both, the first last", async () => {
+    it("fail-close with two connected clients sends one session-scoped disconnect", async () => {
       await boot([fail()], {
         config: { failedReplies: { closeAfter: 1, message: MESSAGE } },
         session: { client: { clientId: "c1", kind: "browser" } },
@@ -2127,10 +2127,12 @@ describe("createLlmAgent", () => {
       say("a");
       await vi.waitFor(() => expect(speaks()).toHaveLength(1));
       speakResult(speaks()[0].requestId, speaks()[0].turnId);
-      await vi.waitFor(() => expect(disconnects()).toHaveLength(2));
-      expect(disconnects().map((m) => m.clientId)).toEqual(["c2", "c1"]);
-      for (const m of disconnects())
-        expect(m).toMatchObject({ reason: "llm_failed_replies" });
+      await vi.waitFor(() => expect(disconnects()).toHaveLength(1));
+      expect(disconnects()[0]).toMatchObject({
+        scope: "session",
+        reason: "llm_failed_replies",
+      });
+      expect(disconnects()[0]).not.toHaveProperty("clientId");
     });
 
     it("fail, success, fail, fail: no close at closeAfter 3", async () => {

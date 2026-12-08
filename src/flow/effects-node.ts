@@ -1,6 +1,6 @@
 import {
   agentLog,
-  disconnectClient,
+  endSession,
   pauseRecording,
   recordReply,
   resumeRecording,
@@ -343,12 +343,7 @@ export function createNodeEffects(o: NodeEffectsOptions): FlowEffects {
     },
     end(reason) {
       log("info", "flow_end", { reason }, sid);
-      try {
-        disconnectClient(sid, { reason });
-      } catch (e) {
-        // More than one participant: the flow has no one to name.
-        log("warn", "flow_end_needs_client", { message: String(e) }, sid);
-      }
+      endSession(sid, { reason });
     },
     log(level, message, fields) {
       log(level, message, fields, sid);

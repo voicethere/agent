@@ -144,6 +144,7 @@ describe("createLlmAgent", () => {
       session?: {
         speakControlAvailable?: boolean;
         chatReplyRecordAvailable?: boolean;
+        client?: { clientId: string; kind: "browser" | "phone" };
       };
       skipSessionAck?: boolean;
     } = {},
@@ -168,6 +169,7 @@ describe("createLlmAgent", () => {
       sessionId: SESSION,
       env: { SESSION_ID: SESSION },
       speakControlAvailable: over.session?.speakControlAvailable ?? true,
+      ...(over.session?.client ? { client: over.session.client } : {}),
       ...(over.session?.chatReplyRecordAvailable !== undefined
         ? { chatReplyRecordAvailable: over.session.chatReplyRecordAvailable }
         : {}),
@@ -2094,6 +2096,41 @@ describe("createLlmAgent", () => {
       await new Promise((r) => setTimeout(r, 20));
       expect(summaries).toHaveLength(3);
       expect(disconnects()).toHaveLength(1);
+    });
+
+    it("fail-close with one client sends one disconnect_client with the reason", async () => {
+      await boot([fail()], {
+        config: { failedReplies: { closeAfter: 1, message: MESSAGE } },
+        session: { client: { clientId: "c1", kind: "browser" } },
+      });
+      say("a");
+      await vi.waitFor(() => expect(speaks()).toHaveLength(1));
+      speakResult(speaks()[0].requestId, speaks()[0].turnId);
+      await vi.waitFor(() => expect(disconnects()).toHaveLength(1));
+      expect(disconnects()[0]).toMatchObject({
+        reason: "llm_failed_replies",
+      });
+      expect(disconnects()[0]).not.toHaveProperty("clientId");
+    });
+
+    it("fail-close with two connected clients closes both, the first last", async () => {
+      await boot([fail()], {
+        config: { failedReplies: { closeAfter: 1, message: MESSAGE } },
+        session: { client: { clientId: "c1", kind: "browser" } },
+      });
+      capture.emit({
+        type: "client_join",
+        sessionId: SESSION,
+        client: { clientId: "c2", kind: "phone" },
+      });
+      await new Promise((r) => setTimeout(r, 10));
+      say("a");
+      await vi.waitFor(() => expect(speaks()).toHaveLength(1));
+      speakResult(speaks()[0].requestId, speaks()[0].turnId);
+      await vi.waitFor(() => expect(disconnects()).toHaveLength(2));
+      expect(disconnects().map((m) => m.clientId)).toEqual(["c2", "c1"]);
+      for (const m of disconnects())
+        expect(m).toMatchObject({ reason: "llm_failed_replies" });
     });
 
     it("fail, success, fail, fail: no close at closeAfter 3", async () => {

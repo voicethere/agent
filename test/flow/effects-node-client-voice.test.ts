@@ -101,4 +101,27 @@ describe("createNodeEffects per-caller voice", () => {
       all().find((m) => m.type === "voice_language_control"),
     ).toMatchObject({ clientId: "c1", language: "de" });
   });
+
+  it("end with one client sends disconnect_client with the reason", async () => {
+    const fx = await start();
+    fx.end("done");
+    const ds = all().filter((m) => m.type === "disconnect_client");
+    expect(ds).toHaveLength(1);
+    expect(ds[0]).toMatchObject({ reason: "done" });
+    expect(ds[0]).not.toHaveProperty("clientId");
+  });
+
+  it("end with two connected clients closes both, the first last", async () => {
+    const fx = await start();
+    capture.emit({
+      type: "client_join",
+      sessionId: SESSION,
+      client: { clientId: "c2", kind: "phone" },
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    fx.end("done");
+    const ds = all().filter((m) => m.type === "disconnect_client");
+    expect(ds.map((m) => m.clientId)).toEqual(["c2", "c1"]);
+    for (const m of ds) expect(m).toMatchObject({ reason: "done" });
+  });
 });

@@ -138,6 +138,7 @@ export {
   type UserHistoryConversation,
   disableConversationHistory,
   disconnectClient,
+  endSession,
   sendDtmf,
   dialClient,
   holdClient,

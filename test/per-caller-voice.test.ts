@@ -5,6 +5,7 @@ import {
   announce,
   defineAgent,
   disconnectClient,
+  endSession,
   getClientVoice,
   getVoiceLanguage,
   resetAgentIpcStateForTests,
@@ -235,7 +236,7 @@ describe("per-caller voice", () => {
       expect(sentOfType(capture, "disconnect_client")).toHaveLength(1);
     });
 
-    it("without a clientId throws once a second client joined, even after it left", async () => {
+    it("without a clientId throws while two clients are connected and works again after one leaves", async () => {
       await start(capture);
       capture.emit({
         type: "client_join",
@@ -243,20 +244,93 @@ describe("per-caller voice", () => {
         client: { clientId: "c2", kind: "phone" },
       });
       await vi.waitFor(() => {
-        expect(() => disconnectClient(SESSION)).toThrow(/clientId/);
+        expect(() => disconnectClient(SESSION)).toThrow(/invalid_client/);
       });
       capture.emit({
         type: "client_leave",
         sessionId: SESSION,
         clientId: "c2",
       });
-      await new Promise((r) => setTimeout(r, 10));
-      expect(() => disconnectClient(SESSION)).toThrow(/clientId/);
+      await vi.waitFor(() => {
+        capture.send.mockClear();
+        disconnectClient(SESSION, { reason: "bye" });
+        expect(sentOfType(capture, "disconnect_client")).toHaveLength(1);
+      });
+      const m = sentOfType(capture, "disconnect_client")[0]!;
+      expect(m).not.toHaveProperty("clientId");
+      expect(m).toMatchObject({ reason: "bye" });
       capture.send.mockClear();
       disconnectClient(SESSION, { clientId: "c1" });
       expect(sentOfType(capture, "disconnect_client")[0]).toMatchObject({
         clientId: "c1",
       });
+    });
+  });
+
+  describe("endSession", () => {
+    it("closes further clients first, then the first", async () => {
+      await start(capture);
+      for (const id of ["c2", "c3"])
+        capture.emit({
+          type: "client_join",
+          sessionId: SESSION,
+          client: { clientId: id, kind: "phone" },
+        });
+      await new Promise((r) => setTimeout(r, 10));
+      endSession(SESSION, { reason: "done" });
+      const ds = sentOfType(capture, "disconnect_client");
+      expect(ds.map((m) => m.clientId)).toEqual(["c2", "c3", "c1"]);
+      for (const m of ds) expect(m).toMatchObject({ reason: "done" });
+    });
+
+    it("with one client sends one disconnect_client like disconnectClient", async () => {
+      await start(capture);
+      endSession(SESSION, { reason: "done" });
+      const viaEnd = sentOfType(capture, "disconnect_client");
+      expect(viaEnd).toEqual([
+        { type: "disconnect_client", sessionId: SESSION, reason: "done" },
+      ]);
+      capture.send.mockClear();
+      disconnectClient(SESSION, { reason: "done" });
+      expect(sentOfType(capture, "disconnect_client")).toEqual(viaEnd);
+    });
+  });
+
+  describe("session language", () => {
+    const changeTo = (clientId: string, language: string) =>
+      capture.emit({
+        type: "speech_event",
+        sessionId: SESSION,
+        clientId,
+        event: { type: "voice_language_changed", language },
+      });
+
+    it("with two clients a per-client change leaves the session value alone", async () => {
+      await start(capture, { clientVoiceAvailable: true });
+      capture.emit({
+        type: "client_join",
+        sessionId: SESSION,
+        client: { clientId: "c2", kind: "phone" },
+      });
+      await new Promise((r) => setTimeout(r, 10));
+      capture.emit({
+        type: "speech_event",
+        sessionId: SESSION,
+        event: { type: "voice_language_changed", language: "en" },
+      });
+      await vi.waitFor(() => expect(getVoiceLanguage(SESSION)).toBe("en"));
+      changeTo("c2", "ru");
+      await vi.waitFor(() =>
+        expect(getVoiceLanguage(SESSION, "c2")).toBe("ru"),
+      );
+      expect(getVoiceLanguage(SESSION)).toBe("en");
+    });
+
+    it("with a single client the session value still updates", async () => {
+      await start(capture, { clientVoiceAvailable: true });
+      changeTo("c1", "ru");
+      await vi.waitFor(() => expect(getVoiceLanguage(SESSION)).toBe("ru"));
+      expect(getVoiceLanguage(SESSION, "c1")).toBe("ru");
     });
   });
 });

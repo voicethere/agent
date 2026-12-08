@@ -198,6 +198,7 @@ export interface FlowEffects {
   setLanguage?(
     language: string,
     signal: AbortSignal,
+    // Internal: no flow node passes it yet.
     o?: { client?: string },
   ): Promise<{ ok: true; switched: boolean } | { ok: false; message: string }>;
   /**

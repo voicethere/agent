@@ -18,7 +18,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ### Changed
 
-- `disconnectClient(sessionId)` without a `clientId` throws once the session has had more than one participant. Pass the `clientId` to remove. The flow `end` node and the LLM agent's fail-close log a warning instead of throwing in that case.
+- `disconnectClient(sessionId)` without a `clientId` throws (`invalid_client`) while more than one participant is connected. Pass the `clientId` to remove, or use the new `endSession(sessionId, { reason? })` to end the whole call. It disconnects further participants first and the first one last. The flow `end` node and the LLM agent's fail-close use it.
+- `getVoiceLanguage(sessionId)` follows a participant's language change only while that participant is the only one connected. Otherwise read `getVoiceLanguage(sessionId, clientId)`.
 
 ## [0.52.0] - 2026-12-08
 

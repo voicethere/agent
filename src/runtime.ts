@@ -786,8 +786,6 @@ const lastVoiceLanguageBySessionId = new Map<string, string>();
 /** Last known language per participant, from `user_language`, `voice_language_changed` and acks that name a `clientId`. */
 const lastVoiceLanguageByClient = new Map<string, Map<string, string>>();
 const clientVoiceAvailableBySessionId = new Map<string, boolean>();
-/** Sessions that have seen a second client join. `disconnectClient` then needs a `clientId`. */
-const multiClientSessionIds = new Set<string>();
 const clientVoiceWarnedSessionIds = new Set<string>();
 
 function setClientLanguage(
@@ -801,6 +799,23 @@ function setClientLanguage(
     lastVoiceLanguageByClient.set(sessionId, m);
   }
   m.set(clientId, language);
+}
+
+/**
+ * The session-level language follows a per-participant change only while that
+ * participant is the only one connected; otherwise the change stays on its record.
+ */
+function updateSessionLanguage(
+  sessionId: string,
+  clientId: string | undefined,
+  language: string,
+): void {
+  if (
+    clientId === undefined ||
+    (clientsBySessionId.get(sessionId)?.size ?? 0) <= 1
+  ) {
+    lastVoiceLanguageBySessionId.set(sessionId, language);
+  }
 }
 
 function isVoiceSide(value: unknown): value is VoiceSide {
@@ -1337,10 +1352,7 @@ function handleVoiceLanguageControlAck(
     if (clientId) {
       setClientLanguage(message.sessionId, clientId, message.language.trim());
     }
-    lastVoiceLanguageBySessionId.set(
-      message.sessionId,
-      message.language.trim(),
-    );
+    updateSessionLanguage(message.sessionId, clientId, message.language.trim());
   }
   const text =
     message.message ??
@@ -2314,7 +2326,6 @@ async function handleParentMessage(
         message.sessionId,
         message.clientVoiceAvailable === true,
       );
-      multiClientSessionIds.delete(message.sessionId);
       ttsPoseAvailableBySessionId.set(
         message.sessionId,
         message.ttsPoseAvailable ?? false,
@@ -2536,7 +2547,7 @@ async function handleParentMessage(
               }
             }
           }
-          lastVoiceLanguageBySessionId.set(message.sessionId, language);
+          updateSessionLanguage(message.sessionId, changedClientId, language);
           await handlers.onVoiceLanguageChanged?.({
             sessionId: message.sessionId,
             ...(changedClientId ? { clientId: changedClientId } : {}),
@@ -2590,7 +2601,6 @@ async function handleParentMessage(
       mixAvailableBySessionId.delete(message.sessionId);
       voiceLanguageSwitchAvailableBySessionId.delete(message.sessionId);
       clientVoiceAvailableBySessionId.delete(message.sessionId);
-      multiClientSessionIds.delete(message.sessionId);
       clientVoiceWarnedSessionIds.delete(message.sessionId);
       lastVoiceLanguageByClient.delete(message.sessionId);
       speakerGateBySessionId.delete(message.sessionId);
@@ -2638,9 +2648,6 @@ async function handleParentMessage(
       }
       const alreadyKnown = known.has(joined.clientId);
       known.set(joined.clientId, joined);
-      if (!alreadyKnown && known.size > 1) {
-        multiClientSessionIds.add(message.sessionId);
-      }
       if (
         clientBySessionId.get(message.sessionId)?.clientId === joined.clientId
       ) {
@@ -3155,7 +3162,6 @@ export function resetAgentIpcStateForTests(): void {
   lastVoiceLanguageBySessionId.clear();
   lastVoiceLanguageByClient.clear();
   clientVoiceAvailableBySessionId.clear();
-  multiClientSessionIds.clear();
   clientVoiceWarnedSessionIds.clear();
   ttsPoseAvailableBySessionId.clear();
   speakControlAvailableBySessionId.clear();
@@ -4922,18 +4928,21 @@ export function agentLog(
 
 /**
  * Ask the runner to disconnect a participant (customer-initiated). Without
- * `clientId` it disconnects the session's peer, as before. Once the session has
- * had more than one participant (a second `onClientJoin`), a call without
- * `clientId` throws: the runner could not tell whom to remove, so name the
- * participant.
+ * `clientId` it disconnects the session's peer, as before. While more than one
+ * participant is connected, a call without `clientId` throws (`invalid_client`):
+ * the runner could not tell whom to remove, so name the participant. To end the
+ * whole call use {@link endSession}.
  */
 export function disconnectClient(
   sessionId: string,
   options?: { clientId?: string; reason?: string },
 ): void {
-  if (options?.clientId === undefined && multiClientSessionIds.has(sessionId)) {
+  if (
+    options?.clientId === undefined &&
+    (clientsBySessionId.get(sessionId)?.size ?? 0) > 1
+  ) {
     throw new Error(
-      "disconnectClient needs a clientId: this session has more than one participant",
+      "invalid_client: disconnectClient needs a clientId when the session has more than one participant",
     );
   }
   sendParentMessage({
@@ -4942,6 +4951,28 @@ export function disconnectClient(
     ...(options?.clientId !== undefined ? { clientId: options.clientId } : {}),
     reason: options?.reason,
   });
+}
+
+/**
+ * End the whole call, whoever is connected. It disconnects every further
+ * participant first and the first one last, each with its `clientId` and the
+ * `reason`; the runner ends the session when the last participant leaves. With
+ * one participant it sends what `disconnectClient(sessionId, { reason })` sends.
+ * The order is that of the agent's participant list: the `session_start` client
+ * first, then joiners in the order they joined.
+ */
+export function endSession(
+  sessionId: string,
+  options?: { reason?: string },
+): void {
+  const ids = [...(clientsBySessionId.get(sessionId)?.keys() ?? [])];
+  if (ids.length <= 1) {
+    disconnectClient(sessionId, { reason: options?.reason });
+    return;
+  }
+  for (const clientId of [...ids.slice(1), ids[0]!]) {
+    disconnectClient(sessionId, { clientId, reason: options?.reason });
+  }
 }
 
 type TelephonyClientResolution =

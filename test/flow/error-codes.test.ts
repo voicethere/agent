@@ -51,4 +51,15 @@ describe("flow engine error codes", () => {
     expect(reportableFlowErrorCode("HTTP_099")).toBe("EXTERNAL");
     expect(reportableFlowErrorCode("LLM_JOHN_SMITH")).toBe("EXTERNAL");
   });
+
+  it.each([
+    "MSG_VOICE_RATE_LIMITED",
+    "MSG_VOICE_KEY_INVALID",
+    "MSG_VOICE_TIMEOUT",
+    "MSG_VOICE_NOT_AVAILABLE",
+    "MSG_MEDIA_UPLOAD_FAILED",
+  ])("%s is an engine code and is reported as is", (code) => {
+    expect(FLOW_ENGINE_ERROR_CODES.has(code)).toBe(true);
+    expect(reportableFlowErrorCode(code)).toBe(code);
+  });
 });

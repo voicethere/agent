@@ -74,6 +74,7 @@ describe("agent template registry", () => {
         "spatial-showcase",
         "speaker-gate",
         "voice-showcase",
+        "whatsapp-voice-or-text",
         "voice-starter",
         "webhooks",
         "webhooks-redis",
@@ -86,7 +87,7 @@ describe("agent template registry", () => {
   it("filters templates by kind", () => {
     const product = listTemplates({ kind: "product" });
     expect(product.every((template) => template.kind === "product")).toBe(true);
-    expect(product).toHaveLength(24);
+    expect(product).toHaveLength(25);
 
     const e2e = listTemplates({ kind: "e2e" });
     expect(e2e.every((template) => template.kind === "e2e")).toBe(true);
@@ -239,6 +240,7 @@ describe("seed template bundles", () => {
         "speaker-gate",
         "recording-consent",
         "voice-showcase",
+        "whatsapp-voice-or-text",
         "voice-starter",
         "webhooks",
         "webhooks-redis",

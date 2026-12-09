@@ -302,6 +302,8 @@ export function createFlowAgent(opts: CreateFlowAgentOptions): AgentHandlers {
         ...(ctx.via !== undefined ? { via: ctx.via } : {}),
         initialVars: {
           "session.transport": ctx.channel === "sip" ? "sip" : "webrtc",
+          "session.provider": ctx.whatsappCall ? "whatsapp" : "",
+          "session.caller_number": ctx.whatsappCall?.from ?? "",
           ...(ctx.call ? callVars(ctx.call) : {}),
         },
       });

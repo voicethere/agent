@@ -64,6 +64,8 @@ const BUILTINS = new Set([
   "session.channel",
   "session.via",
   "session.transport",
+  "session.provider",
+  "session.caller_number",
   "session.language",
   "lastError.code",
   "lastError.node",

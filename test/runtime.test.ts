@@ -1557,6 +1557,37 @@ describe("conversation history control", () => {
     capture.restore();
   });
 
+  it("session_start whatsappCall reaches onSessionStart, and is absent otherwise", async () => {
+    const capture = installProcessMessageCapture();
+    const onSessionStart = vi.fn();
+    defineAgent({ onSessionStart });
+    capture.emit({
+      type: "session_start",
+      sessionId: "peer-wa1",
+      env: {},
+      transport: "webrtc",
+      whatsappCall: { callId: "wacid.1", from: "****1234" },
+    });
+    capture.emit({
+      type: "session_start",
+      sessionId: "peer-wa2",
+      env: {},
+      transport: "webrtc",
+    });
+    await vi.waitFor(() => expect(onSessionStart).toHaveBeenCalledTimes(2));
+    const byId = (id: string) =>
+      onSessionStart.mock.calls
+        .map((c) => c[0])
+        .find((c) => c.sessionId === id);
+    expect(byId("peer-wa1").whatsappCall).toEqual({
+      callId: "wacid.1",
+      from: "****1234",
+    });
+    expect(byId("peer-wa1").channel).toBe("webrtc");
+    expect(byId("peer-wa2")).not.toHaveProperty("whatsappCall");
+    capture.restore();
+  });
+
   it("a sip session_start (transport) is not a messaging session", async () => {
     const capture = installProcessMessageCapture();
     const onSessionStart = vi.fn();

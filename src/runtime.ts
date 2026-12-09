@@ -138,6 +138,11 @@ export interface SessionContext {
   /** SIP call metadata (`from`, `to`, `diversion`, allowlisted headers). Present when `channel` is `sip`. */
   call?: CallInfo;
   /**
+   * Set for a WhatsApp call. `from` is the caller's number, masked to the last 4 digits
+   * unless the project shares full numbers. Treat it as personal data.
+   */
+  whatsappCall?: { callId: string; from: string };
+  /**
    * The participant that joined. `kind` is set by the platform, never by the client.
    * Absent on older runners.
    */
@@ -2377,6 +2382,7 @@ async function handleParentMessage(
         ...(startUser ? { user: startUser } : {}),
         channel: channelBySessionId.get(message.sessionId) ?? "webrtc",
         ...(message.call ? { call: message.call } : {}),
+        ...(message.whatsappCall ? { whatsappCall: message.whatsappCall } : {}),
         ...(message.client ? { client: message.client } : {}),
         recordingAvailable: message.recordingAvailable ?? false,
         conversationHistoryAvailable:

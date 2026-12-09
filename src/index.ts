@@ -113,6 +113,14 @@ export {
   type UserIdentifiedMessage,
   type UserHistoryRequestMessage,
   type UserHistoryResponseMessage,
+  type ContactInfo,
+  type ContactIdentity,
+  type ContactIdentityKind,
+  type ContactAccess,
+  type ContactHistoryChannel,
+  type ContactHistoryEntry,
+  type ContactHistoryRequestMessage,
+  type ContactHistoryResponseMessage,
 } from "./protocol.js";
 
 export {
@@ -127,6 +135,11 @@ export {
   defineAgent,
   getUserHistory,
   getSessionUser,
+  getContactHistory,
+  getSessionContact,
+  validateContactAccess,
+  type GetContactHistoryOptions,
+  type ContactHistoryResult,
   type GetUserHistoryOptions,
   type UserHistoryResult,
   type EndUserInfo,

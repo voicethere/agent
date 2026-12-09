@@ -156,6 +156,14 @@ export const CHILD_HANDLERS = {
       reason: "disabled",
       conversations: [],
     }),
+  contact_history_request: (m, h) =>
+    h.reply({
+      type: "contact_history_response",
+      requestId: m.requestId,
+      ok: false,
+      reason: "disabled",
+      entries: [],
+    }),
   play: (m, h) =>
     h.reply({
       type: "play_ack",

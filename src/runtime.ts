@@ -57,6 +57,11 @@ import type {
   SessionTransport,
   UserHistoryConversation,
   UserHistoryResponseMessage,
+  ContactAccess,
+  ContactHistoryChannel,
+  ContactHistoryEntry,
+  ContactHistoryResponseMessage,
+  ContactInfo,
   UserIdentifiedMessage,
   SttControlAckMessage,
   SttControlResult,
@@ -131,6 +136,12 @@ export interface SessionContext {
    * is true only when the platform verified the user. Updated by `onUserIdentified`.
    */
   user?: EndUserInfo;
+  /**
+   * The contact of the session's end user: one person across voice, web, WhatsApp and
+   * Telegram. Absent when the project has no contact store, the contact is not
+   * resolved, or access is off (project settings or the agent's `contact` config).
+   */
+  contact?: ContactInfo;
   /**
    * `whatsapp` or `telegram` on a messaging session, `sip` for a phone call,
    * `webrtc` otherwise (and on older runners).
@@ -285,6 +296,11 @@ export interface WebhookContext {
 }
 
 export interface AgentHandlers {
+  /**
+   * Declared contact access. The runtime serves only the intersection with the
+   * project's settings: code narrows, never widens. Validated by {@link defineAgent}.
+   */
+  contact?: ContactAccess;
   /** Set by `createFlowAgent` only: the `session_start_ack` then carries `flow: true`. */
   flow?: true;
   /**
@@ -544,6 +560,16 @@ function isUserHistoryResponseMessage(
   );
 }
 
+function isContactHistoryResponseMessage(
+  value: unknown,
+): value is ContactHistoryResponseMessage {
+  if (!value || typeof value !== "object") return false;
+  const msg = value as { type?: string; requestId?: unknown };
+  return (
+    msg.type === "contact_history_response" && typeof msg.requestId === "string"
+  );
+}
+
 function isMixControlAckMessage(value: unknown): value is MixControlAckMessage {
   if (!value || typeof value !== "object") return false;
   const msg = value as { type?: string; requestId?: unknown };
@@ -708,6 +734,7 @@ function isParentMessage(value: unknown): value is ParentToChildMessage {
     msg.type === "conversation_history_control_ack" ||
     msg.type === "user_identified" ||
     msg.type === "user_history_response" ||
+    msg.type === "contact_history_response" ||
     msg.type === "play_ack" ||
     msg.type === "play_status_ack" ||
     msg.type === "play_stop_ack" ||
@@ -738,6 +765,7 @@ type SessionScopedParentMessage = Exclude<
   | TelephonyControlAckMessage
   | ConversationHistoryControlAckMessage
   | UserHistoryResponseMessage
+  | ContactHistoryResponseMessage
   | PlayAckMessage
   | PlayStatusAckMessage
   | PlayStopAckMessage
@@ -780,6 +808,10 @@ const recordingAvailableBySessionId = new Map<string, boolean>();
 const conversationHistoryAvailableBySessionId = new Map<string, boolean>();
 /** Cached from `session_start.endUser` / `user_identified` until `session_end`. */
 const endUserBySessionId = new Map<string, EndUserInfo>();
+/** The session's contact after the agent's `contact` config narrowed it. */
+const contactBySessionId = new Map<string, ContactInfo>();
+/** Contact access declared in `defineAgent` (set once per process). */
+let declaredContactAccess: ContactAccess | undefined;
 /** Cached from `session_start.channel` / `call` / `client` until `session_end`. */
 const callBySessionId = new Map<string, CallInfo>();
 
@@ -922,6 +954,7 @@ const DIAL_MAX_TIMEOUT_MS = 60_000;
 const DIAL_DEFAULT_TIMEOUT_MS = 30_000;
 const CONVERSATION_HISTORY_CONTROL_ACK_TIMEOUT_MS = 5000;
 const USER_HISTORY_TIMEOUT_MS = 5000;
+const CONTACT_HISTORY_TIMEOUT_MS = 5000;
 const PLAY_CONTROL_ACK_TIMEOUT_MS = 5000;
 const BARGE_IN_CONTROL_ACK_TIMEOUT_MS = 5000;
 const SESSION_TIME_LIMIT_ACK_TIMEOUT_MS = 5_000;
@@ -1098,6 +1131,28 @@ export type UserHistoryResult = {
   conversations: UserHistoryConversation[];
 };
 
+type PendingContactHistory = {
+  sessionId: string;
+  resolve: (result: ContactHistoryResult) => void;
+  timer: ReturnType<typeof setTimeout>;
+};
+
+const pendingContactHistory = new Map<string, PendingContactHistory>();
+
+/** Result of {@link getContactHistory}. `entries` are newest first. */
+export type ContactHistoryResult = {
+  ok: boolean;
+  reason?:
+    | "no_contact"
+    | "disabled"
+    | "unavailable"
+    | "timeout"
+    | "session_ended"
+    | "local_mock"
+    | string;
+  entries: ContactHistoryEntry[];
+};
+
 type PendingPlayAck = {
   resolve: (result: PlayResult) => void;
   timer: ReturnType<typeof setTimeout>;
@@ -1241,6 +1296,32 @@ function clearPendingUserHistoryForSession(
     clearTimeout(pending.timer);
     pendingUserHistory.delete(requestId);
     pending.resolve({ ok: false, reason, conversations: [] });
+  }
+}
+
+function handleContactHistoryResponse(
+  message: ContactHistoryResponseMessage,
+): void {
+  const pending = pendingContactHistory.get(message.requestId);
+  if (!pending) return;
+  clearTimeout(pending.timer);
+  pendingContactHistory.delete(message.requestId);
+  pending.resolve({
+    ok: message.ok,
+    ...(message.reason ? { reason: message.reason } : {}),
+    entries: Array.isArray(message.entries) ? message.entries : [],
+  });
+}
+
+function clearPendingContactHistoryForSession(
+  sessionId: string,
+  reason: string,
+): void {
+  for (const [requestId, pending] of pendingContactHistory) {
+    if (pending.sessionId !== sessionId) continue;
+    clearTimeout(pending.timer);
+    pendingContactHistory.delete(requestId);
+    pending.resolve({ ok: false, reason, entries: [] });
   }
 }
 
@@ -1968,6 +2049,12 @@ async function handleMessagingMessage(
   const sessionId = message.sessionId;
   messagingChannelBySessionId.set(sessionId, message.channel);
   messagingLastKindBySessionId.set(sessionId, message.kind);
+  const turnContact = narrowContact(
+    parseContactInfo(message.contact),
+    declaredContactAccess,
+  );
+  if (turnContact) contactBySessionId.set(sessionId, turnContact);
+  else contactBySessionId.delete(sessionId);
   if (message.flowState !== undefined && message.flowState !== null) {
     messagingInboundFlowState.set(sessionId, message.flowState);
   }
@@ -1994,6 +2081,7 @@ async function handleMessagingMessage(
       ...(message.media !== undefined ? { media: message.media } : {}),
       receivedAt: message.receivedAt,
       user: message.user,
+      ...(turnContact ? { contact: turnContact } : {}),
     });
   } catch (cause) {
     const err = cause instanceof Error ? cause : new Error(String(cause));
@@ -2339,6 +2427,12 @@ async function handleParentMessage(
         parseEndUserEnv(message.env?.AGENT_END_USER);
       if (startUser) endUserBySessionId.set(message.sessionId, startUser);
       else endUserBySessionId.delete(message.sessionId);
+      const startContact = narrowContact(
+        parseContactInfo(message.contact),
+        declaredContactAccess,
+      );
+      if (startContact) contactBySessionId.set(message.sessionId, startContact);
+      else contactBySessionId.delete(message.sessionId);
       // `transport` first, then legacy 0.50.0 `channel: "sip"`, else webrtc.
       channelBySessionId.set(
         message.sessionId,
@@ -2426,6 +2520,7 @@ async function handleParentMessage(
         env: message.env,
         ...(message.via !== undefined ? { via: message.via } : {}),
         ...(startUser ? { user: startUser } : {}),
+        ...(startContact ? { contact: startContact } : {}),
         channel: channelBySessionId.get(message.sessionId) ?? "webrtc",
         ...(message.call ? { call: message.call } : {}),
         ...(whatsappCallOf(message.whatsappCall)
@@ -2447,6 +2542,9 @@ async function handleParentMessage(
         type: "session_start_ack",
         sessionId: message.sessionId,
         ...(handlers.flow ? { flow: true as const } : {}),
+        ...(declaredContactAccess
+          ? { contactAccess: declaredContactAccess }
+          : {}),
       });
       break;
     case "user_identified": {
@@ -2454,6 +2552,13 @@ async function handleParentMessage(
       const user = parseEndUserInfo(message.endUser);
       if (!user) break;
       endUserBySessionId.set(message.sessionId, user);
+      if (message.contact !== undefined) {
+        const identified = narrowContact(
+          parseContactInfo(message.contact),
+          declaredContactAccess,
+        );
+        if (identified) contactBySessionId.set(message.sessionId, identified);
+      }
       await handlers.onUserIdentified?.({
         sessionId: message.sessionId,
         env: peerEnvBySessionId.get(message.sessionId) ?? {},
@@ -2481,6 +2586,9 @@ async function handleParentMessage(
         sessionTimeLimitAvailable:
           sessionTimeLimitAvailableBySessionId.get(message.sessionId) ?? false,
         user,
+        ...(contactBySessionId.has(message.sessionId)
+          ? { contact: contactBySessionId.get(message.sessionId)! }
+          : {}),
       });
       break;
     }
@@ -2656,6 +2764,7 @@ async function handleParentMessage(
       recordingAvailableBySessionId.delete(message.sessionId);
       conversationHistoryAvailableBySessionId.delete(message.sessionId);
       endUserBySessionId.delete(message.sessionId);
+      contactBySessionId.delete(message.sessionId);
       mixAvailableBySessionId.delete(message.sessionId);
       voiceLanguageSwitchAvailableBySessionId.delete(message.sessionId);
       clientVoiceAvailableBySessionId.delete(message.sessionId);
@@ -2742,6 +2851,9 @@ async function handleParentMessage(
         ...(endUserBySessionId.has(message.sessionId)
           ? { user: endUserBySessionId.get(message.sessionId)! }
           : {}),
+        ...(contactBySessionId.has(message.sessionId)
+          ? { contact: contactBySessionId.get(message.sessionId)! }
+          : {}),
       });
       break;
     }
@@ -2826,6 +2938,10 @@ export const EXIT_AFTER_SESSION_END_ENV = "VOICETHERE_EXIT_AFTER_SESSION_END";
  * is processed (session IPC waits on that gate).
  */
 export function defineAgent(handlers: AgentHandlers): void {
+  declaredContactAccess =
+    handlers.contact === undefined
+      ? undefined
+      : validateContactAccess(handlers.contact);
   installChildUnhandledRejectionGuard();
   const inboundBySession = new SessionSerialQueue();
   inboundQueueAuthority = inboundBySession;
@@ -2846,6 +2962,10 @@ export function defineAgent(handlers: AgentHandlers): void {
     }
     if (isUserHistoryResponseMessage(message)) {
       handleUserHistoryResponse(message);
+      return;
+    }
+    if (isContactHistoryResponseMessage(message)) {
+      handleContactHistoryResponse(message);
       return;
     }
     if (isSpeakResultMessage(message)) {
@@ -2933,6 +3053,7 @@ export function defineAgent(handlers: AgentHandlers): void {
         "session_ended",
       );
       clearPendingUserHistoryForSession(message.sessionId, "session_ended");
+      clearPendingContactHistoryForSession(message.sessionId, "session_ended");
       clearMessagingForSession(message.sessionId);
       inboundBySession.clear(message.sessionId);
     }
@@ -3054,6 +3175,93 @@ function parseEndUserInfo(value: unknown): EndUserInfo | undefined {
     verified: v.verified === true,
     ...(isObj(v.attributes) ? { attributes: v.attributes } : {}),
     ...(isObj(v.sessionContext) ? { sessionContext: v.sessionContext } : {}),
+  };
+}
+
+/**
+ * Validate the `contact` access config of {@link defineAgent}: an object with optional
+ * boolean `profile` / `history` and an optional string array `attributes`. Throws a
+ * `TypeError` for anything else; unknown keys are rejected too.
+ */
+export function validateContactAccess(value: unknown): ContactAccess {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new TypeError("contact must be an object");
+  }
+  const v = value as Record<string, unknown>;
+  for (const key of Object.keys(v)) {
+    if (key !== "profile" && key !== "history" && key !== "attributes") {
+      throw new TypeError(`contact.${key} is not a known option`);
+    }
+  }
+  const out: ContactAccess = {};
+  for (const key of ["profile", "history"] as const) {
+    if (v[key] === undefined) continue;
+    if (typeof v[key] !== "boolean") {
+      throw new TypeError(`contact.${key} must be a boolean`);
+    }
+    out[key] = v[key] as boolean;
+  }
+  if (v.attributes !== undefined) {
+    if (
+      !Array.isArray(v.attributes) ||
+      !v.attributes.every((a) => typeof a === "string")
+    ) {
+      throw new TypeError("contact.attributes must be an array of strings");
+    }
+    out.attributes = [...(v.attributes as string[])];
+  }
+  return out;
+}
+
+function parseContactInfo(value: unknown): ContactInfo | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const v = value as Record<string, unknown>;
+  if (typeof v.id !== "string" || v.id.length === 0) return undefined;
+  const attributes =
+    v.attributes &&
+    typeof v.attributes === "object" &&
+    !Array.isArray(v.attributes)
+      ? (v.attributes as Record<string, unknown>)
+      : {};
+  const identities: ContactInfo["identities"] = [];
+  if (Array.isArray(v.identities)) {
+    for (const raw of v.identities) {
+      if (!raw || typeof raw !== "object") continue;
+      const i = raw as Record<string, unknown>;
+      if (typeof i.kind !== "string" || typeof i.value !== "string") continue;
+      identities.push({
+        kind: i.kind,
+        value: i.value,
+        verified: i.verified === true,
+      });
+    }
+  }
+  return {
+    id: v.id,
+    ...(typeof v.displayName === "string"
+      ? { displayName: v.displayName }
+      : {}),
+    attributes,
+    identities,
+  };
+}
+
+/** Apply the agent's declared access: `profile: false` hides the contact, `attributes` filters keys. */
+function narrowContact(
+  contact: ContactInfo | undefined,
+  access: ContactAccess | undefined,
+): ContactInfo | undefined {
+  if (!contact) return undefined;
+  if (access?.profile === false) return undefined;
+  if (!access?.attributes) return contact;
+  const allowed = new Set(access.attributes);
+  return {
+    ...contact,
+    attributes: Object.fromEntries(
+      Object.entries(contact.attributes).filter(([k]) => allowed.has(k)),
+    ),
   };
 }
 
@@ -3212,6 +3420,8 @@ export function resetAgentIpcStateForTests(): void {
   pendingTelephonyAcks.clear();
   conversationHistoryAvailableBySessionId.clear();
   endUserBySessionId.clear();
+  contactBySessionId.clear();
+  declaredContactAccess = undefined;
   mixAvailableBySessionId.clear();
   voiceLanguageSwitchAvailableBySessionId.clear();
   speakerGateBySessionId.clear();
@@ -3260,6 +3470,10 @@ export function resetAgentIpcStateForTests(): void {
   for (const [requestId, pending] of pendingUserHistory) {
     clearTimeout(pending.timer);
     pendingUserHistory.delete(requestId);
+  }
+  for (const [requestId, pending] of pendingContactHistory) {
+    clearTimeout(pending.timer);
+    pendingContactHistory.delete(requestId);
   }
   clearPendingPlayAcks("reset");
   clearPendingMixAcks("reset");
@@ -4577,6 +4791,59 @@ export async function getUserHistory(
       sessionId,
       limit: opts.limit ?? 5,
       maxTurnsPerConversation: opts.maxTurnsPerConversation ?? 50,
+    });
+  });
+}
+
+/** The contact the runner reported for the session (after the agent's `contact` config narrowed it). */
+export function getSessionContact(sessionId: string): ContactInfo | undefined {
+  return contactBySessionId.get(sessionId);
+}
+
+export interface GetContactHistoryOptions {
+  /** Timeline entries to return. The runner clamps it to 1-20. Default 5. */
+  limit?: number;
+  /** Turns per entry (the last ones). The runner clamps it to 1-200. Default 50. */
+  maxTurns?: number;
+  /** Only these channels. Default: all. */
+  channels?: ContactHistoryChannel[];
+}
+
+/**
+ * Earlier voice sessions and conversations of the session's contact across every
+ * project of the contact store, newest first, excluding the current session. The
+ * runner picks the contact from its own session state: this call has no contact id
+ * or store id parameter. Resolves `reason: "no_contact"` when the session has no
+ * contact, `"disabled"` when history access is off (project settings or the agent's
+ * `contact.history: false`), and `"unavailable"` (`ok: false`) when it could not be read.
+ */
+export async function getContactHistory(
+  sessionId: string,
+  opts: GetContactHistoryOptions = {},
+): Promise<ContactHistoryResult> {
+  if (!allowOutboundForSession(sessionId)) {
+    return { ok: false, reason: "session_ended", entries: [] };
+  }
+  if (declaredContactAccess?.history === false) {
+    return { ok: true, reason: "disabled", entries: [] };
+  }
+  if (!isVoicethereAgentChild()) {
+    return { ok: true, reason: "local_mock", entries: [] };
+  }
+  const requestId = randomUUID();
+  return new Promise<ContactHistoryResult>((resolve) => {
+    const timer = setTimeout(() => {
+      pendingContactHistory.delete(requestId);
+      resolve({ ok: false, reason: "timeout", entries: [] });
+    }, CONTACT_HISTORY_TIMEOUT_MS);
+    pendingContactHistory.set(requestId, { sessionId, resolve, timer });
+    sendParentMessage({
+      type: "contact_history_request",
+      requestId,
+      sessionId,
+      limit: opts.limit ?? 5,
+      maxTurns: opts.maxTurns ?? 50,
+      ...(opts.channels ? { channels: opts.channels } : {}),
     });
   });
 }

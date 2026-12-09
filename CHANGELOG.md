@@ -6,6 +6,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+## [0.57.0] - 2026-12-10
+
 ### Added
 
 - `proposeContactLink(sessionId, { kind, value, reason })` proposes an identity (`external`, `whatsapp` or `telegram`) for the session's contact. It never links: the runner stores a pending suggestion the customer accepts or rejects. It uses the new IPC pair `contact_link_proposal` / `contact_link_proposal_ack` and carries no contact id. `value` is 1-256 and `reason` 1-500 characters after trimming; invalid input throws a `TypeError` (`validateContactLinkProposal`). `reason` is `no_contact`, `rate_limited` (5 per session, enforced by the runner), `invalid`, `unavailable`, `timeout` or `session_ended`; outside a runner it resolves `local_mock`.

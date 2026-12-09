@@ -210,6 +210,35 @@ defineAgent({
 
 `getUserHistory` has no user id parameter: the runner reads earlier conversations of the verified user it holds for that session. Unverified sessions get an empty list with `reason: "unverified"`. When history access is off for the project the reason is `"disabled"`, and when the runner could not read the history it is `"unavailable"` (`ok: false`; retry later).
 
+### Contacts
+
+A project can keep a contact store: one record per person across voice, web, WhatsApp and Telegram. When it does, `ctx.contact` is set on `onSessionStart` / `onClientJoin` and on `onMessage`:
+
+```ts
+import { defineAgent, getContactHistory } from "@voicethere/agent";
+
+defineAgent({
+  // Optional: only narrows what the project allows.
+  contact: { history: true, attributes: ["plan"] },
+  async onSessionStart(ctx) {
+    if (!ctx.contact) return;
+    // { id, displayName?, attributes, identities: [{ kind, value, verified }] }
+    const history = await getContactHistory(ctx.sessionId, {
+      limit: 3,
+      maxTurns: 20,
+      channels: ["voice", "whatsapp"],
+    });
+    // history.entries: newest first, excludes this session
+    // { channel: "voice" | "web" | "whatsapp" | "telegram", projectId,
+    //   startedAt, endedAt?, turns: [{ role, text, at }] }
+  },
+});
+```
+
+`getContactHistory` has no contact or store id parameter: the runner reads the contact it holds for the session. `reason` is `"no_contact"` (no contact), `"disabled"` (history is off in the project settings or by `contact.history: false`), `"unavailable"` (`ok: false`; retry later), `"timeout"` or `"session_ended"`. Outside a runner (local mode) it resolves `{ ok: true, reason: "local_mock", entries: [] }` and `ctx.contact` is unset. `getUserHistory` still returns voice history only.
+
+`contact: { profile?: boolean, history?: boolean, attributes?: string[] }` in `defineAgent` limits what your code sees: `profile: false` hides `ctx.contact`, `history: false` turns `getContactHistory` off, `attributes` keeps only those attribute keys. It can never widen the project's settings. Treat contact data as personal data and do not log it.
+
 ### WhatsApp calls
 
 For a WhatsApp call, the start context (`onSessionStart`, or the first `onClientJoin` when you define it) has `ctx.whatsappCall = { callId, from }`. Later hooks do not carry it. By default `from` shows only the caller's last 4 digits; the full number is passed only when "Share the caller's number with your agent" is turned on in the project's WhatsApp connection settings (off by default). `ctx.channel` stays `"webrtc"` and the call is handled like any other. Treat the number as personal data and keep it out of logs. On any other session the field is absent. In a flow, `{{session.provider}}` is `whatsapp` on such a call and empty otherwise, and `{{session.caller_number}}` holds the same `from` value (empty otherwise).

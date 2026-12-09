@@ -36,6 +36,7 @@ export type ParentToChildMessage =
   | ConversationHistoryControlAckMessage
   | UserIdentifiedMessage
   | UserHistoryResponseMessage
+  | ContactHistoryResponseMessage
   | PlayAckMessage
   | PlayStatusAckMessage
   | PlayStopAckMessage
@@ -72,6 +73,7 @@ export type ChildToParentMessage =
   | TelephonyControlMessage
   | ConversationHistoryControlMessage
   | UserHistoryRequestMessage
+  | ContactHistoryRequestMessage
   | PlayMessage
   | PlayStatusMessage
   | PlayStopMessage
@@ -154,6 +156,12 @@ export interface SessionStartMessage {
    * runners and for sessions without an end user.
    */
   endUser?: EndUserInfo;
+  /**
+   * The contact (cross-channel person record) of the session's end user, when the
+   * project has a contact store and the runtime allows the agent to see it.
+   * Absent on older runners and for sessions without a contact.
+   */
+  contact?: ContactInfo;
   /** SIP call metadata; present when `transport` is `sip`. */
   call?: CallInfo;
   /**
@@ -278,6 +286,8 @@ export interface SessionStartAckMessage {
    * on older agents; older runners ignore it.
    */
   flow?: true;
+  /** The agent's declared contact access ({@link ContactAccess}). Absent: no declaration. */
+  contact?: ContactAccess;
 }
 
 /**
@@ -672,6 +682,39 @@ export interface EndUserInfo {
   sessionContext?: Record<string, unknown>;
 }
 
+/** One identity (phone number, Telegram id, email, ...) of a {@link ContactInfo}. */
+export interface ContactIdentity {
+  kind: string;
+  value: string;
+  verified: boolean;
+}
+
+/**
+ * The contact of a session: one person across voice, web, WhatsApp and Telegram.
+ * Set by the platform only; the agent never chooses the id. Identity values follow
+ * the project's number-sharing setting (WhatsApp numbers are masked to the last
+ * 4 digits unless it is on). Treat all fields as personal data.
+ */
+export interface ContactInfo {
+  id: string;
+  displayName?: string;
+  attributes: Record<string, unknown>;
+  identities: ContactIdentity[];
+}
+
+/**
+ * What agent code declares it needs from the contact. The runtime serves only the
+ * intersection with the project's settings: code narrows, never widens.
+ */
+export interface ContactAccess {
+  /** `false`: no `ctx.contact`. Default: whatever the project allows. */
+  profile?: boolean;
+  /** `false`: `getContactHistory` returns `reason: "disabled"`. Default: whatever the project allows. */
+  history?: boolean;
+  /** Only these attribute keys are exposed on `ctx.contact.attributes`. Default: all the project allows. */
+  attributes?: string[];
+}
+
 /** A phone number as the carrier presented it, with the optional display name. */
 export interface CallParty {
   number: string;
@@ -767,6 +810,45 @@ export interface UserHistoryResponseMessage {
   ok: boolean;
   reason?: "unverified" | "disabled" | string;
   conversations: UserHistoryConversation[];
+}
+
+/** Channel of a {@link ContactHistoryEntry}. `voice` is SIP / WebRTC voice, `web` is web chat. */
+export type ContactHistoryChannel = "voice" | "web" | "whatsapp" | "telegram";
+
+/**
+ * Ask the runner for earlier interactions of the session's contact across every
+ * project of the contact store. Carries no contact id and no store id: the runner
+ * uses the contact it stored for `sessionId`. The current session is excluded.
+ * Use {@link getContactHistory} instead of raw `process.send`.
+ */
+export interface ContactHistoryRequestMessage {
+  type: "contact_history_request";
+  requestId: string;
+  sessionId: string;
+  /** Timeline entries to return. The runner clamps it to 1-20. */
+  limit: number;
+  /** Turns per entry (the last ones). The runner clamps it to 1-200. */
+  maxTurns: number;
+  /** Only these channels. Absent: all. */
+  channels?: ContactHistoryChannel[];
+}
+
+/** One earlier voice session or messaging/web conversation of the contact. */
+export interface ContactHistoryEntry {
+  channel: ContactHistoryChannel;
+  projectId: string;
+  startedAt: string;
+  endedAt?: string;
+  turns: Array<{ role: "user" | "agent"; text: string; at: string }>;
+}
+
+/** Runner answer to a {@link ContactHistoryRequestMessage}. Entries are newest first. */
+export interface ContactHistoryResponseMessage {
+  type: "contact_history_response";
+  requestId: string;
+  ok: boolean;
+  reason?: "no_contact" | "disabled" | "unavailable" | string;
+  entries: ContactHistoryEntry[];
 }
 
 /**
@@ -1647,6 +1729,8 @@ export interface MessagingMessage {
   media?: { mimeType: string; bytes: number };
   receivedAt: string;
   user: { key: string; waId?: string; telegramId?: string };
+  /** The conversation's contact, when the project has a contact store and allows it. */
+  contact?: ContactInfo;
   flowState?: unknown | null;
 }
 

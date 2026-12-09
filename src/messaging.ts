@@ -3,6 +3,8 @@
  * Pure module: no IPC, no state.
  */
 
+import type { ContactInfo } from "./protocol.js";
+
 export type MessagingChannel = "whatsapp" | "telegram";
 
 export type MessagingMessageType = "text" | "audio" | "interactive" | "media";
@@ -21,6 +23,8 @@ export interface MessageContext {
   media?: { mimeType: string; bytes: number };
   receivedAt: string;
   user: { key: string; waId?: string; telegramId?: string };
+  /** The conversation's contact. Absent when the project has none or the agent's `contact` config hides it. */
+  contact?: ContactInfo;
 }
 
 export interface MessagingSendResult {

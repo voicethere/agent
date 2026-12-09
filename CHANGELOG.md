@@ -6,6 +6,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+### Added
+
+- `ctx.contact` (`{ id, displayName?, attributes, identities: [{ kind, value, verified }] }`) on the session start context, on client joins and on `onMessage`, when the project has a contact store and the runtime allows the agent to see it. It is absent otherwise. WhatsApp identity values are masked to the last 4 digits unless the project shares caller numbers. Also `getSessionContact(sessionId)`.
+- `getContactHistory(sessionId, { limit?, maxTurns?, channels? })` returns earlier voice sessions and web, WhatsApp and Telegram conversations of the session's contact across the projects of its contact store, newest first, excluding the current session. It uses the new IPC pair `contact_history_request` / `contact_history_response` and carries no contact or store id. `reason` is `no_contact`, `disabled`, `unavailable`, `timeout` or `session_ended`; outside a runner it resolves `local_mock` like `getUserHistory`. `getUserHistory` is unchanged.
+- `defineAgent({ contact: { profile?, history?, attributes? } })` declares the contact access your code needs. The runtime serves only the intersection with the project's settings: code narrows, never widens. Invalid values throw a `TypeError` (`validateContactAccess`). The declaration is sent on `session_start_ack`.
+
 ## [0.55.0] - 2026-12-09
 
 ### Added

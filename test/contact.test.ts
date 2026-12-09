@@ -166,6 +166,18 @@ describe("contact", () => {
       expect(getSessionContact("i2")).toEqual(CONTACT);
     });
 
+    it("user_identified with contact null clears the stored contact", async () => {
+      const seen: unknown[] = [];
+      await start("i4", CONTACT, {
+        onUserIdentified: (c) => void seen.push(c.contact),
+      });
+      expect(getSessionContact("i4")).toEqual(CONTACT);
+      identify("i4", null);
+      await vi.waitFor(() => expect(seen).toHaveLength(1));
+      expect(getSessionContact("i4")).toBeUndefined();
+      expect(seen[0]).toBeUndefined();
+    });
+
     it("with profile false it stays undefined", async () => {
       const seen: unknown[] = [];
       await start("i3", undefined, {

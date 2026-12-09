@@ -6,6 +6,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+## [0.56.1] - 2026-12-09
+
+### Fixed
+
+- `user_identified` with `contact: null` clears the session's contact (`ctx.contact` is undefined afterwards, also in `onUserIdentified`). An absent `contact` still keeps it.
+
 ## [0.56.0] - 2026-12-09
 
 ### Added

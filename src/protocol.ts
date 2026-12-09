@@ -788,9 +788,10 @@ export interface UserIdentifiedMessage {
   endUser: EndUserInfo;
   /**
    * The contact resolved for the identified user. Absent: the session's existing
-   * contact stays as it is.
+   * contact stays as it is. `null`: the identified user has no contact, so the
+   * session's contact is cleared.
    */
-  contact?: ContactInfo;
+  contact?: ContactInfo | null;
 }
 
 /**

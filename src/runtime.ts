@@ -2552,7 +2552,9 @@ async function handleParentMessage(
       const user = parseEndUserInfo(message.endUser);
       if (!user) break;
       endUserBySessionId.set(message.sessionId, user);
-      if (message.contact !== undefined) {
+      if (message.contact === null) {
+        contactBySessionId.delete(message.sessionId);
+      } else if (message.contact !== undefined) {
         const identified = narrowContact(
           parseContactInfo(message.contact),
           declaredContactAccess,

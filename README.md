@@ -210,6 +210,10 @@ defineAgent({
 
 `getUserHistory` has no user id parameter: the runner reads earlier conversations of the verified user it holds for that session. Unverified sessions get an empty list with `reason: "unverified"`. When history access is off for the project the reason is `"disabled"`, and when the runner could not read the history it is `"unavailable"` (`ok: false`; retry later).
 
+### WhatsApp calls
+
+For a WhatsApp call, the start context (`onSessionStart`, or the first `onClientJoin` when you define it) has `ctx.whatsappCall = { callId, from }`. Later hooks do not carry it. By default `from` shows only the caller's last 4 digits; the full number is passed only when "Share the caller's number with your agent" is turned on in the project's WhatsApp connection settings (off by default). `ctx.channel` stays `"webrtc"` and the call is handled like any other. Treat the number as personal data and keep it out of logs. On any other session the field is absent. In a flow, `{{session.provider}}` is `whatsapp` on such a call and empty otherwise, and `{{session.caller_number}}` holds the same `from` value (empty otherwise).
+
 ### Phone calls
 
 `ctx.channel` is `"sip"` for a call that arrived over a SIP trunk and `"webrtc"` otherwise. For a call, `ctx.call` holds `{ callId, direction, from: { number, displayName? }, to: { number }, diversion?, assertedIdentity?, headers }`; `headers` has only the headers the trunk is configured to pass through. `onClientJoin` and `onClientLeave` also get `client: { clientId, kind: "browser" | "phone", call? }`; the platform sets `kind`, the client cannot. Treat numbers and headers as personal data and keep them out of logs.

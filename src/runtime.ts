@@ -138,6 +138,12 @@ export interface SessionContext {
   /** SIP call metadata (`from`, `to`, `diversion`, allowlisted headers). Present when `channel` is `sip`. */
   call?: CallInfo;
   /**
+   * Set for a WhatsApp call, on the start context only. `from` shows only the caller's last
+   * 4 digits unless the project turned on "Share the caller's number with your agent"
+   * (off by default). Treat it as personal data.
+   */
+  whatsappCall?: { callId: string; from: string };
+  /**
    * The participant that joined. `kind` is set by the platform, never by the client.
    * Absent on older runners.
    */
@@ -771,6 +777,17 @@ const conversationHistoryAvailableBySessionId = new Map<string, boolean>();
 const endUserBySessionId = new Map<string, EndUserInfo>();
 /** Cached from `session_start.channel` / `call` / `client` until `session_end`. */
 const callBySessionId = new Map<string, CallInfo>();
+
+/** Picks `{ callId, from }` from a session_start `whatsappCall`; absent unless both are non-empty strings. */
+function whatsappCallOf(
+  raw: unknown,
+): { callId: string; from: string } | undefined {
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const { callId, from } = raw as Record<string, unknown>;
+  if (typeof callId !== "string" || callId === "") return undefined;
+  if (typeof from !== "string" || from === "") return undefined;
+  return { callId, from };
+}
 const channelBySessionId = new Map<string, SessionChannel>();
 const clientBySessionId = new Map<string, ClientInfo>();
 /** Cached from `session_start.telephonyAvailable` until `session_end`. */
@@ -2377,6 +2394,9 @@ async function handleParentMessage(
         ...(startUser ? { user: startUser } : {}),
         channel: channelBySessionId.get(message.sessionId) ?? "webrtc",
         ...(message.call ? { call: message.call } : {}),
+        ...(whatsappCallOf(message.whatsappCall)
+          ? { whatsappCall: whatsappCallOf(message.whatsappCall)! }
+          : {}),
         ...(message.client ? { client: message.client } : {}),
         recordingAvailable: message.recordingAvailable ?? false,
         conversationHistoryAvailable:

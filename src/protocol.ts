@@ -156,6 +156,12 @@ export interface SessionStartMessage {
   endUser?: EndUserInfo;
   /** SIP call metadata; present when `transport` is `sip`. */
   call?: CallInfo;
+  /**
+   * Set for a WhatsApp call, on the start context only. `from` shows only the caller's last
+   * 4 digits unless the project turned on "Share the caller's number with your agent"
+   * (off by default). Treat it as personal data.
+   */
+  whatsappCall?: { callId: string; from: string };
   /** The joining participant. Absent on older runners. */
   client?: ClientInfo;
   /**

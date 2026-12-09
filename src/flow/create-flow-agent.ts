@@ -302,6 +302,8 @@ export function createFlowAgent(opts: CreateFlowAgentOptions): AgentHandlers {
         ...(ctx.via !== undefined ? { via: ctx.via } : {}),
         initialVars: {
           "session.transport": ctx.channel === "sip" ? "sip" : "webrtc",
+          "session.provider": ctx.whatsappCall ? "whatsapp" : "",
+          "session.caller_number": ctx.whatsappCall?.from ?? "",
           ...(ctx.call ? callVars(ctx.call) : {}),
         },
       });
@@ -497,6 +499,7 @@ export function createFlowAgent(opts: CreateFlowAgentOptions): AgentHandlers {
       const created = new FlowSession(compiled, effects, {
         sessionId,
         channel,
+        initialVars: { "session.provider": "", "session.caller_number": "" },
       });
       sessions.set(sessionId, created);
       if (isFlowSnapshotV1(inbound)) await created.restore(inbound);

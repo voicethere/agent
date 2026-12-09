@@ -61,6 +61,8 @@ import type {
   ContactHistoryChannel,
   ContactHistoryEntry,
   ContactHistoryResponseMessage,
+  ContactLinkProposalAckMessage,
+  ContactLinkProposalKind,
   ContactInfo,
   UserIdentifiedMessage,
   SttControlAckMessage,
@@ -98,6 +100,9 @@ import {
   validateVoiceRequest,
 } from "./voice-request-validation.js";
 import {
+  CONTACT_LINK_PROPOSAL_KINDS,
+  CONTACT_LINK_PROPOSAL_MAX_REASON,
+  CONTACT_LINK_PROPOSAL_MAX_VALUE,
   MIX_REQUIRES_VOICE_PLUS_DATA,
   TTS_POSE_REQUIRES_VOICE,
 } from "./protocol.js";
@@ -560,6 +565,17 @@ function isUserHistoryResponseMessage(
   );
 }
 
+function isContactLinkProposalAckMessage(
+  value: unknown,
+): value is ContactLinkProposalAckMessage {
+  if (!value || typeof value !== "object") return false;
+  const msg = value as { type?: string; requestId?: unknown };
+  return (
+    msg.type === "contact_link_proposal_ack" &&
+    typeof msg.requestId === "string"
+  );
+}
+
 function isContactHistoryResponseMessage(
   value: unknown,
 ): value is ContactHistoryResponseMessage {
@@ -735,6 +751,7 @@ function isParentMessage(value: unknown): value is ParentToChildMessage {
     msg.type === "user_identified" ||
     msg.type === "user_history_response" ||
     msg.type === "contact_history_response" ||
+    msg.type === "contact_link_proposal_ack" ||
     msg.type === "play_ack" ||
     msg.type === "play_status_ack" ||
     msg.type === "play_stop_ack" ||
@@ -766,6 +783,7 @@ type SessionScopedParentMessage = Exclude<
   | ConversationHistoryControlAckMessage
   | UserHistoryResponseMessage
   | ContactHistoryResponseMessage
+  | ContactLinkProposalAckMessage
   | PlayAckMessage
   | PlayStatusAckMessage
   | PlayStopAckMessage
@@ -955,6 +973,7 @@ const DIAL_DEFAULT_TIMEOUT_MS = 30_000;
 const CONVERSATION_HISTORY_CONTROL_ACK_TIMEOUT_MS = 5000;
 const USER_HISTORY_TIMEOUT_MS = 5000;
 const CONTACT_HISTORY_TIMEOUT_MS = 5000;
+const CONTACT_LINK_PROPOSAL_TIMEOUT_MS = 5000;
 const PLAY_CONTROL_ACK_TIMEOUT_MS = 5000;
 const BARGE_IN_CONTROL_ACK_TIMEOUT_MS = 5000;
 const SESSION_TIME_LIMIT_ACK_TIMEOUT_MS = 5_000;
@@ -1153,6 +1172,34 @@ export type ContactHistoryResult = {
   entries: ContactHistoryEntry[];
 };
 
+type PendingContactLinkProposal = {
+  sessionId: string;
+  resolve: (result: ContactLinkProposalResult) => void;
+  timer: ReturnType<typeof setTimeout>;
+};
+
+const pendingContactLinkProposals = new Map<
+  string,
+  PendingContactLinkProposal
+>();
+
+/**
+ * Result of {@link proposeContactLink}. `ok: true` means a pending suggestion was
+ * stored; nothing is linked until the customer accepts it.
+ */
+export type ContactLinkProposalResult = {
+  ok: boolean;
+  reason?:
+    | "no_contact"
+    | "rate_limited"
+    | "invalid"
+    | "unavailable"
+    | "timeout"
+    | "session_ended"
+    | "local_mock"
+    | string;
+};
+
 type PendingPlayAck = {
   resolve: (result: PlayResult) => void;
   timer: ReturnType<typeof setTimeout>;
@@ -1311,6 +1358,31 @@ function handleContactHistoryResponse(
     ...(message.reason ? { reason: message.reason } : {}),
     entries: Array.isArray(message.entries) ? message.entries : [],
   });
+}
+
+function handleContactLinkProposalAck(
+  message: ContactLinkProposalAckMessage,
+): void {
+  const pending = pendingContactLinkProposals.get(message.requestId);
+  if (!pending) return;
+  clearTimeout(pending.timer);
+  pendingContactLinkProposals.delete(message.requestId);
+  pending.resolve({
+    ok: message.ok === true,
+    ...(typeof message.reason === "string" ? { reason: message.reason } : {}),
+  });
+}
+
+function clearPendingContactLinkProposalsForSession(
+  sessionId: string,
+  reason: string,
+): void {
+  for (const [requestId, pending] of pendingContactLinkProposals) {
+    if (pending.sessionId !== sessionId) continue;
+    clearTimeout(pending.timer);
+    pendingContactLinkProposals.delete(requestId);
+    pending.resolve({ ok: false, reason });
+  }
 }
 
 function clearPendingContactHistoryForSession(
@@ -2966,6 +3038,10 @@ export function defineAgent(handlers: AgentHandlers): void {
       handleUserHistoryResponse(message);
       return;
     }
+    if (isContactLinkProposalAckMessage(message)) {
+      handleContactLinkProposalAck(message);
+      return;
+    }
     if (isContactHistoryResponseMessage(message)) {
       handleContactHistoryResponse(message);
       return;
@@ -3056,6 +3132,10 @@ export function defineAgent(handlers: AgentHandlers): void {
       );
       clearPendingUserHistoryForSession(message.sessionId, "session_ended");
       clearPendingContactHistoryForSession(message.sessionId, "session_ended");
+      clearPendingContactLinkProposalsForSession(
+        message.sessionId,
+        "session_ended",
+      );
       clearMessagingForSession(message.sessionId);
       inboundBySession.clear(message.sessionId);
     }
@@ -3476,6 +3556,10 @@ export function resetAgentIpcStateForTests(): void {
   for (const [requestId, pending] of pendingContactHistory) {
     clearTimeout(pending.timer);
     pendingContactHistory.delete(requestId);
+  }
+  for (const [requestId, pending] of pendingContactLinkProposals) {
+    clearTimeout(pending.timer);
+    pendingContactLinkProposals.delete(requestId);
   }
   clearPendingPlayAcks("reset");
   clearPendingMixAcks("reset");
@@ -4846,6 +4930,83 @@ export async function getContactHistory(
       limit: opts.limit ?? 5,
       maxTurns: opts.maxTurns ?? 50,
       ...(opts.channels ? { channels: opts.channels } : {}),
+    });
+  });
+}
+
+export interface ProposeContactLinkOptions {
+  /** `external` (your own customer id), `whatsapp` or `telegram`. */
+  kind: ContactLinkProposalKind;
+  /** The identity value. Trimmed; 1-256 characters. */
+  value: string;
+  /** Why the agent thinks it is the same person; shown to the customer. Trimmed; 1-500 characters. */
+  reason: string;
+}
+
+/**
+ * Validates {@link ProposeContactLinkOptions} and returns the trimmed values.
+ * Throws a `TypeError` on an unknown kind or an empty or too long value or reason.
+ */
+export function validateContactLinkProposal(
+  opts: ProposeContactLinkOptions,
+): ProposeContactLinkOptions {
+  if (!opts || typeof opts !== "object") {
+    throw new TypeError("proposeContactLink: options must be an object");
+  }
+  const kinds: readonly string[] = CONTACT_LINK_PROPOSAL_KINDS;
+  if (typeof opts.kind !== "string" || !kinds.includes(opts.kind)) {
+    throw new TypeError(
+      `proposeContactLink: kind must be one of ${CONTACT_LINK_PROPOSAL_KINDS.join(", ")}`,
+    );
+  }
+  const value = typeof opts.value === "string" ? opts.value.trim() : "";
+  if (value.length < 1 || value.length > CONTACT_LINK_PROPOSAL_MAX_VALUE) {
+    throw new TypeError(
+      `proposeContactLink: value must be 1-${CONTACT_LINK_PROPOSAL_MAX_VALUE} characters`,
+    );
+  }
+  const reason = typeof opts.reason === "string" ? opts.reason.trim() : "";
+  if (reason.length < 1 || reason.length > CONTACT_LINK_PROPOSAL_MAX_REASON) {
+    throw new TypeError(
+      `proposeContactLink: reason must be 1-${CONTACT_LINK_PROPOSAL_MAX_REASON} characters`,
+    );
+  }
+  return { kind: opts.kind, value, reason };
+}
+
+/**
+ * Propose that an identity (an external id, a WhatsApp number, a Telegram id) belongs
+ * to the session's contact. It never links anything: the runner stores a pending
+ * suggestion that the customer accepts or rejects in the dashboard or the API. There
+ * is no contact id parameter: the runner uses the contact it holds for the session.
+ * Resolves `reason: "no_contact"` when the session has no contact, `"rate_limited"`
+ * after 5 proposals in the session, `"unavailable"` when it could not be stored.
+ */
+export async function proposeContactLink(
+  sessionId: string,
+  opts: ProposeContactLinkOptions,
+): Promise<ContactLinkProposalResult> {
+  const proposal = validateContactLinkProposal(opts);
+  if (!allowOutboundForSession(sessionId)) {
+    return { ok: false, reason: "session_ended" };
+  }
+  if (!isVoicethereAgentChild()) {
+    return { ok: true, reason: "local_mock" };
+  }
+  const requestId = randomUUID();
+  return new Promise<ContactLinkProposalResult>((resolve) => {
+    const timer = setTimeout(() => {
+      pendingContactLinkProposals.delete(requestId);
+      resolve({ ok: false, reason: "timeout" });
+    }, CONTACT_LINK_PROPOSAL_TIMEOUT_MS);
+    pendingContactLinkProposals.set(requestId, { sessionId, resolve, timer });
+    sendParentMessage({
+      type: "contact_link_proposal",
+      requestId,
+      sessionId,
+      kind: proposal.kind,
+      value: proposal.value,
+      reason: proposal.reason,
     });
   });
 }

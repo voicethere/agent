@@ -121,6 +121,12 @@ export {
   type ContactHistoryEntry,
   type ContactHistoryRequestMessage,
   type ContactHistoryResponseMessage,
+  type ContactLinkProposalMessage,
+  type ContactLinkProposalAckMessage,
+  type ContactLinkProposalKind,
+  CONTACT_LINK_PROPOSAL_KINDS,
+  CONTACT_LINK_PROPOSAL_MAX_VALUE,
+  CONTACT_LINK_PROPOSAL_MAX_REASON,
 } from "./protocol.js";
 
 export {
@@ -138,6 +144,10 @@ export {
   getContactHistory,
   getSessionContact,
   validateContactAccess,
+  proposeContactLink,
+  validateContactLinkProposal,
+  type ProposeContactLinkOptions,
+  type ContactLinkProposalResult,
   type GetContactHistoryOptions,
   type ContactHistoryResult,
   type GetUserHistoryOptions,

@@ -164,6 +164,13 @@ export const CHILD_HANDLERS = {
       reason: "disabled",
       entries: [],
     }),
+  contact_link_proposal: (m, h) =>
+    h.reply({
+      type: "contact_link_proposal_ack",
+      requestId: m.requestId,
+      ok: false,
+      reason: "unavailable",
+    }),
   play: (m, h) =>
     h.reply({
       type: "play_ack",

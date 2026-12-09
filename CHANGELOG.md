@@ -6,6 +6,14 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+## [0.55.0] - 2026-12-09
+
+### Added
+
+- `requestCallPermission(sessionId, { body? })` (also `messaging.requestCallPermission`) asks a WhatsApp user for permission to call them. It sends a `messaging_send` with the new kind `call_permission_request` and throws `MSG_UNSUPPORTED_ON_CHANNEL` on other channels. The user's answer arrives later as an interactive reply on `onMessage`.
+- Flow node `wa_call_permission` (WhatsApp only) with an optional templated `body` (at most 1024 characters). It sends the request and continues to `next`; `onError` takes the send failure.
+- `ctx.whatsappCall.direction` (`"user_initiated"` or `"business_initiated"`) on the start context of a WhatsApp call. For both directions `from` is the WhatsApp user's number, masked as before. Any other value is dropped.
+
 ## [0.54.0] - 2026-12-09
 
 ### Added

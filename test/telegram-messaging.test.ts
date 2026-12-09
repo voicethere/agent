@@ -6,6 +6,7 @@ import {
   resetAgentIpcStateForTests,
   sendButtons,
   sendCallButton,
+  requestCallPermission,
   sendList,
   sendTemplate,
 } from "../src/runtime.js";
@@ -194,6 +195,36 @@ describe("telegram messaging runtime", () => {
       sendCallButton(sid, { text: "x", label: "Call" }),
     );
     expect(r.error?.code).toBe("MSG_UNSUPPORTED_ON_CHANNEL");
+    expect(sentOf("messaging_send")).toHaveLength(0);
+  });
+
+  it("requestCallPermission sends kind call_permission_request with its body", async () => {
+    defineAgent({
+      onMessage: (ctx) => {
+        void requestCallPermission(ctx.sessionId, {
+          body: "May we call you?",
+        }).catch(() => undefined);
+      },
+    });
+    capture.emit(inbound("whatsapp"));
+    await vi.waitFor(() => expect(sentOf("messaging_send")).toHaveLength(1));
+    expect(sentOf("messaging_send")[0]).toMatchObject({
+      kind: "call_permission_request",
+      payload: { body: "May we call you?" },
+    });
+  });
+
+  it("requestCallPermission on telegram throws MSG_UNSUPPORTED_ON_CHANNEL", async () => {
+    const r = await inTurn("telegram", (sid) => requestCallPermission(sid));
+    expect(r.error?.code).toBe("MSG_UNSUPPORTED_ON_CHANNEL");
+    expect(sentOf("messaging_send")).toHaveLength(0);
+  });
+
+  it("requestCallPermission with a body over 1024 characters throws MSG_INVALID_MESSAGE", async () => {
+    const r = await inTurn("whatsapp", (sid) =>
+      requestCallPermission(sid, { body: "x".repeat(1025) }),
+    );
+    expect(r.error?.code).toBe("MSG_INVALID_MESSAGE");
     expect(sentOf("messaging_send")).toHaveLength(0);
   });
 });

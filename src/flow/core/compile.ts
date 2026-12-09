@@ -322,6 +322,13 @@ type CompiledNodeBody =
       onError: number | undefined;
     }
   | {
+      type: "wa_call_permission";
+      id: string;
+      body: TemplatePart[] | undefined;
+      next: number;
+      onError: number | undefined;
+    }
+  | {
       type: "wa_template";
       id: string;
       name: TemplatePart[];
@@ -742,6 +749,14 @@ export function compileFlow(flow: FlowDocument): CompiledFlow {
           mediaType: n.mediaType,
           caption:
             n.caption === undefined ? undefined : parseTemplate(n.caption),
+          next: ix(n.next),
+          onError: errTarget(n.onError),
+        };
+      case "wa_call_permission":
+        return {
+          type: "wa_call_permission",
+          id: n.id,
+          body: n.body === undefined ? undefined : parseTemplate(n.body),
           next: ix(n.next),
           onError: errTarget(n.onError),
         };

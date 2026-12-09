@@ -22,6 +22,7 @@ export type MockBaseEffects = Pick<
       | "sendList"
       | "sendMedia"
       | "sendTemplate"
+      | "requestCallPermission"
     >
   >;
 
@@ -115,6 +116,14 @@ export function createMockEffects(
             m: Parameters<NonNullable<FlowEffects["sendMedia"]>>[0],
             o: { turnId: string },
           ) => base.sendMedia!(m, o),
+        }
+      : {}),
+    ...(base.requestCallPermission
+      ? {
+          requestCallPermission: (
+            r: { body?: string },
+            o: { turnId: string },
+          ) => base.requestCallPermission!(r, o),
         }
       : {}),
     ...(base.sendTemplate

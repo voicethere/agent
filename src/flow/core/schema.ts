@@ -241,6 +241,11 @@ export const FLOW_NODE_SCHEMAS: Record<string, JsonSchema> = {
     next: TARGET,
     onError: TARGET,
   }),
+  wa_call_permission: node("wa_call_permission", ["next"], {
+    body: TEXT,
+    next: TARGET,
+    onError: TARGET,
+  }),
   speak: node("speak", ["text", "next"], {
     text: TEXT,
     translations: TRANSLATIONS,

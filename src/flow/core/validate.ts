@@ -217,6 +217,7 @@ function targetsOf(n: FlowNode, b: string): { path: string; target: string }[] {
     case "msg_reply":
     case "msg_media":
     case "wa_template":
+    case "wa_call_permission":
     case "http":
     case "mcp":
     case "tool":
@@ -307,6 +308,9 @@ function templatesOf(
     case "msg_media":
       cb(`${b}/url`, n.url);
       if (n.caption !== undefined) cb(`${b}/caption`, n.caption);
+      break;
+    case "wa_call_permission":
+      if (n.body !== undefined) cb(`${b}/body`, n.body);
       break;
     case "wa_template":
       cb(`${b}/name`, n.name);
@@ -446,6 +450,9 @@ function msgShapeIssues(n: FlowNode): MsgIssue[] {
     case "msg_media":
       empty("/url", n.url, "URL");
       break;
+    case "wa_call_permission":
+      if (n.body !== undefined) empty("/body", n.body, "Body");
+      break;
     case "wa_template":
       empty("/name", n.name, "Template name");
       empty("/language", n.language, "Template language");
@@ -488,6 +495,8 @@ function msgLimitIssues(n: FlowNode, lim: FlowChannelLimits): MsgIssue[] {
       );
       max(`/buttons/${j}/title`, b.title, lim.buttonTitle, "Button title");
     });
+  } else if (n.type === "wa_call_permission") {
+    max("/body", n.body, lim.buttonBody, "Body");
   } else if (n.type === "msg_list") {
     max("/body", n.body, lim.listBody, "Body");
     max("/buttonText", n.buttonText, lim.listButtonText, "Button text");
@@ -783,6 +792,7 @@ export function validateFlow(
     "msg_list",
     "msg_media",
     "wa_template",
+    "wa_call_permission",
     "route",
     "http",
     "mcp",

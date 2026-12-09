@@ -1500,6 +1500,23 @@ export class FlowSession {
           done(node.next);
           break;
         }
+        case "wa_call_permission": {
+          const body =
+            node.body === undefined ? undefined : this.render(node.body);
+          const r = await this.sendVia(seq, node.type, () =>
+            this.fx.requestCallPermission?.(
+              { ...(body !== undefined ? { body } : {}) },
+              { turnId: this.turnId },
+            ),
+          );
+          if (r.k === "stale") return;
+          if (r.k === "err") {
+            fail(r.code);
+            break;
+          }
+          done(node.next);
+          break;
+        }
         case "wa_template": {
           const name = this.render(node.name);
           const language = this.render(node.language);

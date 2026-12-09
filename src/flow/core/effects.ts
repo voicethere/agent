@@ -128,6 +128,11 @@ export interface FlowEffects {
     media: { mediaType: "image" | "document"; url: string; caption?: string },
     o: { turnId: string },
   ): Promise<void>;
+  /** A WhatsApp call-permission request. Same contract as `sendText`. */
+  requestCallPermission?(
+    request: { body?: string },
+    o: { turnId: string },
+  ): Promise<void>;
   /** An approved WhatsApp template. Same contract as `sendText`. */
   sendTemplate?(
     template: {

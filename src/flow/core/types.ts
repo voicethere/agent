@@ -434,6 +434,14 @@ export interface FlowWaTemplateNode extends FlowNodeBase {
   onError?: string;
 }
 
+/** WhatsApp: asks the user for permission to call them, then continues. The reply arrives as an interactive reply. */
+export interface FlowWaCallPermissionNode extends FlowNodeBase {
+  type: "wa_call_permission";
+  body?: string;
+  next: string;
+  onError?: string;
+}
+
 export type FlowNode =
   | FlowChannelEntryNode
   | FlowMsgSendVoiceNode
@@ -442,6 +450,7 @@ export type FlowNode =
   | FlowMsgListNode
   | FlowMsgMediaNode
   | FlowWaTemplateNode
+  | FlowWaCallPermissionNode
   | FlowMsgSendTextNode
   | FlowMsgListenNode
   | FlowTgCallButtonNode

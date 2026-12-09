@@ -88,6 +88,7 @@ function make(
     sendList: rec("list"),
     sendMedia: rec("media"),
     sendTemplate: rec("template"),
+    requestCallPermission: rec("permission"),
     ...over,
   };
   const build = (flow: any = d) =>
@@ -137,6 +138,7 @@ describe("messaging nodes: support matrix", () => {
       "msg_list",
       "msg_media",
       "wa_template",
+      "wa_call_permission",
     ]) {
       expect(Object.keys(FLOW_NODE_CHANNEL_SUPPORT)).toContain(t);
     }
@@ -152,6 +154,7 @@ describe("messaging nodes: support matrix", () => {
     expect(on("msg_media")).toEqual(["whatsapp", "telegram"]);
     expect(on("msg_list")).toEqual(["whatsapp"]);
     expect(on("wa_template")).toEqual(["whatsapp"]);
+    expect(on("wa_call_permission")).toEqual(["whatsapp"]);
     expect(on("msg_reply")).toEqual(["chat", "whatsapp", "telegram"]);
   });
 
@@ -696,6 +699,66 @@ describe("msg_send_voice, msg_media, wa_template", () => {
     expect(c.sent[0]!.args[0]).toEqual({ name: "welcome", language: "de" });
   });
 
+  it("wa_call_permission sends the rendered body, or none, then continues", async () => {
+    const node = (body?: string): any => ({
+      id: "n",
+      type: "wa_call_permission",
+      ...(body !== undefined ? { body } : {}),
+      next: "bye",
+      onError: "err",
+    });
+    const a = make(
+      "whatsapp",
+      flowWith(node("Call {{who}}?")),
+      {},
+      { who: "Sam" },
+    );
+    await a.s.start();
+    expect(a.sent).toEqual([
+      {
+        kind: "permission",
+        args: [{ body: "Call Sam?" }, { turnId: expect.any(String) }],
+      },
+    ]);
+    expect(a.h.ends).toEqual(["done"]);
+    const b = make("whatsapp", flowWith(node()));
+    await b.s.start();
+    expect(b.sent[0]!.args[0]).toEqual({});
+  });
+
+  it("wa_call_permission is rejected on telegram and voice, and a body over the limit fails validate", () => {
+    const node = (body?: string): any => ({
+      id: "n",
+      type: "wa_call_permission",
+      ...(body !== undefined ? { body } : {}),
+      next: "bye",
+      onError: "err",
+    });
+    const tg = doc({ channels: ["telegram"] }, [
+      { id: "tg", type: "channel_entry", channel: "telegram", next: "n" },
+      node(),
+      end("bye"),
+      end("err"),
+    ]);
+    expect(codes(validateFlow(tg))).toContain(
+      "FLOW_NODE_UNSUPPORTED_ON_CHANNEL",
+    );
+    const voice = doc({ channels: ["voice"] }, [
+      { id: "hello", type: "speak", text: "Hi", next: "n" },
+      node(),
+      end("bye"),
+      end("err"),
+    ]);
+    expect(codes(validateFlow(voice))).toContain(
+      "FLOW_NODE_UNSUPPORTED_ON_CHANNEL",
+    );
+    const limit = FLOW_CHANNEL_LIMITS.whatsapp!.buttonBody;
+    const wa = (len: number) =>
+      validateFlow(flowWith(node("x".repeat(len)))).errors;
+    expect(wa(limit)).toEqual([]);
+    expect(wa(limit + 1).length).toBeGreaterThan(0);
+  });
+
   const sends: [string, any, string][] = [
     [
       "msg_send_voice",
@@ -731,6 +794,16 @@ describe("msg_send_voice, msg_media, wa_template", () => {
         onError: "err",
       },
       "sendTemplate",
+    ],
+    [
+      "wa_call_permission",
+      {
+        id: "n",
+        type: "wa_call_permission",
+        next: "bye",
+        onError: "err",
+      },
+      "requestCallPermission",
     ],
     ["msg_buttons", { ...structuredClone(BUTTONS), id: "n" }, "sendButtons"],
     ["msg_list", { ...structuredClone(LIST), id: "n" }, "sendList"],

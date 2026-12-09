@@ -29,7 +29,8 @@ describe("child exit after session_end", () => {
     resetAgentIpcStateForTests();
     capture.restore();
     process.disconnect = origDisconnect;
-    if (origConnected) Object.defineProperty(process, "connected", origConnected);
+    if (origConnected)
+      Object.defineProperty(process, "connected", origConnected);
     else delete (process as { connected?: boolean }).connected;
     delete process.env[EXIT_AFTER_SESSION_END_ENV];
     if (childBundleEnv === undefined) delete process.env.__CHILD_BUNDLE_PATH__;

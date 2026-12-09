@@ -6,11 +6,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
-## [0.54.0] - 2026-12-09
-
 ### Added
 
-- `ctx.whatsappCall` (`{ callId, from }`) on the session start context of a WhatsApp call. `from` is the caller's number, masked to the last 4 digits unless the project shares full numbers. It is absent on other sessions, and `ctx.channel` is unchanged.
+- `ctx.whatsappCall` (`{ callId, from }`) on the session start context of a WhatsApp call. It is set on the start context only. `from` shows only the caller's last 4 digits unless the project turned on "Share the caller's number with your agent" (off by default). It is absent on other sessions, and `ctx.channel` is unchanged.
 - Flow variables `session.provider` (`whatsapp` on a WhatsApp call, otherwise empty) and `session.caller_number` (the same `from` value, otherwise empty).
 
 ## [0.53.0] - 2026-12-08

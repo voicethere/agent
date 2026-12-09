@@ -1588,6 +1588,45 @@ describe("conversation history control", () => {
     capture.restore();
   });
 
+  it("whatsappCall is picked as exactly { callId, from }, and malformed values mean none", async () => {
+    const capture = installProcessMessageCapture();
+    const onSessionStart = vi.fn();
+    defineAgent({ onSessionStart });
+    const bad: Array<[string, unknown]> = [
+      ["peer-wx", { callId: "c", from: "****1", phoneNumberId: "p1" }],
+      ["peer-wn", { callId: "c" }],
+      ["peer-wm", { callId: 5, from: "****1" }],
+      ["peer-we", { callId: "c", from: "" }],
+      ["peer-ws", "nope"],
+    ];
+    for (const [sessionId, whatsappCall] of bad)
+      capture.emit({
+        type: "session_start",
+        sessionId,
+        env: {},
+        transport: "webrtc",
+        whatsappCall,
+      });
+    await vi.waitFor(() =>
+      expect(onSessionStart).toHaveBeenCalledTimes(bad.length),
+    );
+    const byId = (id: string) =>
+      onSessionStart.mock.calls
+        .map((c) => c[0])
+        .find((c) => c.sessionId === id);
+    expect(byId("peer-wx").whatsappCall).toEqual({
+      callId: "c",
+      from: "****1",
+    });
+    expect(Object.keys(byId("peer-wx").whatsappCall).sort()).toEqual([
+      "callId",
+      "from",
+    ]);
+    for (const id of ["peer-wn", "peer-wm", "peer-we", "peer-ws"])
+      expect(byId(id)).not.toHaveProperty("whatsappCall");
+    capture.restore();
+  });
+
   it("a sip session_start (transport) is not a messaging session", async () => {
     const capture = installProcessMessageCapture();
     const onSessionStart = vi.fn();

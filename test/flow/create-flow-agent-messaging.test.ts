@@ -167,6 +167,43 @@ describe("flow agent on a messaging channel", () => {
     expect(sentTexts[0]).toBe("[]");
   });
 
+  it("session.provider is empty (not undefined) on a messaging session", async () => {
+    boot({
+      version: 2,
+      start: "hello",
+      models: { default: model },
+      nodes: [
+        { id: "hello", type: "speak", text: "Hi on the phone", next: "bye" },
+        { id: "wa", type: "channel_entry", channel: "whatsapp", next: "c" },
+        {
+          id: "c",
+          type: "condition",
+          rules: { all: [{ var: "session.provider", op: "eq", value: "" }] },
+          then: "yes",
+          else: "no",
+        },
+        {
+          id: "yes",
+          type: "msg_send_text",
+          text: "empty",
+          next: "bye",
+          onError: "bye",
+        },
+        {
+          id: "no",
+          type: "msg_send_text",
+          text: "other",
+          next: "bye",
+          onError: "bye",
+        },
+        { id: "bye", type: "end", reason: "done" },
+      ],
+    });
+    capture.emit(inbound());
+    await vi.waitFor(() => expect(sentTexts).toHaveLength(1));
+    expect(sentTexts[0]).toBe("empty");
+  });
+
   it("a telegram flow's tg_call_button sends messaging_send kind call_button", async () => {
     boot({
       version: 2,

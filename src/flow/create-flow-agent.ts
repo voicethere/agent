@@ -499,6 +499,7 @@ export function createFlowAgent(opts: CreateFlowAgentOptions): AgentHandlers {
       const created = new FlowSession(compiled, effects, {
         sessionId,
         channel,
+        initialVars: { "session.provider": "", "session.caller_number": "" },
       });
       sessions.set(sessionId, created);
       if (isFlowSnapshotV1(inbound)) await created.restore(inbound);

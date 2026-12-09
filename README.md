@@ -212,7 +212,7 @@ defineAgent({
 
 ### WhatsApp calls
 
-For a WhatsApp call, `ctx.whatsappCall` is `{ callId, from }` on `onSessionStart`. `from` is the caller's number, masked to the last 4 digits unless the project shares full numbers. `ctx.channel` stays `"webrtc"` and call handling does not change; your agent decides what to do with it. Treat the number as personal data and keep it out of logs. The field is absent on any other session. In a flow, `{{session.provider}}` is `whatsapp` on such a call and empty otherwise, and `{{session.caller_number}}` holds the same `from` value (empty otherwise).
+For a WhatsApp call, the start context (`onSessionStart`, or the first `onClientJoin` when you define it) has `ctx.whatsappCall = { callId, from }`. Later hooks do not carry it. By default `from` shows only the caller's last 4 digits; the full number is passed only when "Share the caller's number with your agent" is turned on in the project's WhatsApp connection settings (off by default). `ctx.channel` stays `"webrtc"` and the call is handled like any other. Treat the number as personal data and keep it out of logs. On any other session the field is absent. In a flow, `{{session.provider}}` is `whatsapp` on such a call and empty otherwise, and `{{session.caller_number}}` holds the same `from` value (empty otherwise).
 
 ### Phone calls
 

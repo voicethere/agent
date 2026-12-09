@@ -37,6 +37,7 @@ export type ParentToChildMessage =
   | UserIdentifiedMessage
   | UserHistoryResponseMessage
   | ContactHistoryResponseMessage
+  | ContactLinkProposalAckMessage
   | PlayAckMessage
   | PlayStatusAckMessage
   | PlayStopAckMessage
@@ -74,6 +75,7 @@ export type ChildToParentMessage =
   | ConversationHistoryControlMessage
   | UserHistoryRequestMessage
   | ContactHistoryRequestMessage
+  | ContactLinkProposalMessage
   | PlayMessage
   | PlayStatusMessage
   | PlayStopMessage
@@ -859,6 +861,43 @@ export interface ContactHistoryResponseMessage {
   ok: boolean;
   reason?: "no_contact" | "disabled" | "unavailable" | string;
   entries: ContactHistoryEntry[];
+}
+
+/** Identity kinds an agent may propose with {@link ContactLinkProposalMessage}. */
+export const CONTACT_LINK_PROPOSAL_KINDS = [
+  "external",
+  "whatsapp",
+  "telegram",
+] as const;
+/** Kind of a proposed identity. */
+export type ContactLinkProposalKind =
+  (typeof CONTACT_LINK_PROPOSAL_KINDS)[number];
+/** Longest proposed identity value (after trimming), the same cap as the contacts API. */
+export const CONTACT_LINK_PROPOSAL_MAX_VALUE = 256;
+/** Longest proposal reason (after trimming). */
+export const CONTACT_LINK_PROPOSAL_MAX_REASON = 500;
+
+/**
+ * Propose that an identity belongs to the session's contact. It never links: the
+ * runner stores a pending suggestion the customer accepts or rejects. Carries no
+ * contact id: the runner uses the contact it holds for `sessionId`.
+ * Use {@link proposeContactLink} instead of raw `process.send`.
+ */
+export interface ContactLinkProposalMessage {
+  type: "contact_link_proposal";
+  requestId: string;
+  sessionId: string;
+  kind: ContactLinkProposalKind;
+  value: string;
+  reason: string;
+}
+
+/** Runner answer to a {@link ContactLinkProposalMessage}. */
+export interface ContactLinkProposalAckMessage {
+  type: "contact_link_proposal_ack";
+  requestId: string;
+  ok: boolean;
+  reason?: "no_contact" | "rate_limited" | "invalid" | "unavailable" | string;
 }
 
 /**

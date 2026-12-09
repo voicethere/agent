@@ -1588,6 +1588,41 @@ describe("conversation history control", () => {
     capture.restore();
   });
 
+  it("whatsappCall keeps a valid direction and drops an unknown one", async () => {
+    const capture = installProcessMessageCapture();
+    const onSessionStart = vi.fn();
+    defineAgent({ onSessionStart });
+    const cases: Array<[string, unknown]> = [
+      ["peer-d1", "business_initiated"],
+      ["peer-d2", "user_initiated"],
+      ["peer-d3", "sideways"],
+      ["peer-d4", 7],
+    ];
+    for (const [sessionId, direction] of cases)
+      capture.emit({
+        type: "session_start",
+        sessionId,
+        env: {},
+        transport: "webrtc",
+        whatsappCall: { callId: "c", from: "****1", direction },
+      });
+    await vi.waitFor(() =>
+      expect(onSessionStart).toHaveBeenCalledTimes(cases.length),
+    );
+    const call = (id: string) =>
+      onSessionStart.mock.calls.map((c) => c[0]).find((c) => c.sessionId === id)
+        .whatsappCall;
+    expect(call("peer-d1")).toEqual({
+      callId: "c",
+      from: "****1",
+      direction: "business_initiated",
+    });
+    expect(call("peer-d2").direction).toBe("user_initiated");
+    expect(call("peer-d3")).toEqual({ callId: "c", from: "****1" });
+    expect(call("peer-d4")).toEqual({ callId: "c", from: "****1" });
+    capture.restore();
+  });
+
   it("whatsappCall is picked as exactly { callId, from }, and malformed values mean none", async () => {
     const capture = installProcessMessageCapture();
     const onSessionStart = vi.fn();

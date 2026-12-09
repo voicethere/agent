@@ -55,6 +55,7 @@ export const FLOW_NODE_CHANNEL_SUPPORT: Record<
   msg_media: WA_TG,
   // Templates exist on WhatsApp only.
   wa_template: WA_ONLY,
+  wa_call_permission: WA_ONLY,
 };
 
 /** True when a node of `type` runs on `channel`. */

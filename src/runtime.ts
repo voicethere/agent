@@ -103,6 +103,7 @@ import {
   validateButtons,
   validateList,
   validateCallButton,
+  validateCallPermissionRequest,
   validateMedia,
   validateTemplate,
   validateText,
@@ -142,7 +143,11 @@ export interface SessionContext {
    * 4 digits unless the project turned on "Share the caller's number with your agent"
    * (off by default). Treat it as personal data.
    */
-  whatsappCall?: { callId: string; from: string };
+  whatsappCall?: {
+    callId: string;
+    from: string;
+    direction?: "user_initiated" | "business_initiated";
+  };
   /**
    * The participant that joined. `kind` is set by the platform, never by the client.
    * Absent on older runners.
@@ -778,15 +783,29 @@ const endUserBySessionId = new Map<string, EndUserInfo>();
 /** Cached from `session_start.channel` / `call` / `client` until `session_end`. */
 const callBySessionId = new Map<string, CallInfo>();
 
-/** Picks `{ callId, from }` from a session_start `whatsappCall`; absent unless both are non-empty strings. */
-function whatsappCallOf(
-  raw: unknown,
-): { callId: string; from: string } | undefined {
+/**
+ * Picks `{ callId, from, direction? }` from a session_start `whatsappCall`; absent unless
+ * `callId` and `from` are non-empty strings. `direction` is kept only when it is one of the
+ * two known values.
+ */
+function whatsappCallOf(raw: unknown):
+  | {
+      callId: string;
+      from: string;
+      direction?: "user_initiated" | "business_initiated";
+    }
+  | undefined {
   if (typeof raw !== "object" || raw === null) return undefined;
-  const { callId, from } = raw as Record<string, unknown>;
+  const { callId, from, direction } = raw as Record<string, unknown>;
   if (typeof callId !== "string" || callId === "") return undefined;
   if (typeof from !== "string" || from === "") return undefined;
-  return { callId, from };
+  return {
+    callId,
+    from,
+    ...(direction === "user_initiated" || direction === "business_initiated"
+      ? { direction }
+      : {}),
+  };
 }
 const channelBySessionId = new Map<string, SessionChannel>();
 const clientBySessionId = new Map<string, ClientInfo>();
@@ -2129,6 +2148,20 @@ export async function sendCallButton(
   });
 }
 
+/**
+ * Ask the WhatsApp user for permission to call them (WhatsApp only). The reply arrives
+ * later as an interactive reply on `onMessage`.
+ */
+export async function requestCallPermission(
+  sessionId: string,
+  options: { body?: string } = {},
+): Promise<MessagingSendResult> {
+  validateCallPermissionRequest(messagingChannelOf(sessionId), options);
+  return sendMessagingRequest(sessionId, "call_permission_request", {
+    ...(options.body !== undefined ? { body: options.body } : {}),
+  });
+}
+
 /** Send a media message by URL. */
 export async function sendMedia(
   sessionId: string,
@@ -2169,6 +2202,7 @@ export const messaging = {
   sendList,
   sendMedia,
   sendCallButton,
+  requestCallPermission,
   reply,
 };
 

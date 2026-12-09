@@ -10,6 +10,7 @@ import {
   sendCallButton as messagingSendCallButton,
   sendList as messagingSendList,
   sendMedia as messagingSendMedia,
+  requestCallPermission as messagingRequestCallPermission,
   sendTemplate as messagingSendTemplate,
   sendText as messagingSendText,
   sendVoice as messagingSendVoice,
@@ -486,6 +487,11 @@ export function createFlowAgent(opts: CreateFlowAgentOptions): AgentHandlers {
             media: Parameters<NonNullable<FlowEffects["sendMedia"]>>[0],
           ) => {
             await messagingSendMedia(sessionId, media);
+          }),
+        requestCallPermission:
+          baseEffects.requestCallPermission ??
+          (async (request: { body?: string }) => {
+            await messagingRequestCallPermission(sessionId, request);
           }),
         sendTemplate:
           baseEffects.sendTemplate ??

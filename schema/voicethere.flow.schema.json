@@ -601,6 +601,33 @@
                 "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
               },
               "type": {
+                "const": "wa_call_permission"
+              },
+              "label": {
+                "type": "string"
+              },
+              "body": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "next": {
+                "type": "string"
+              },
+              "onError": {
+                "type": "string"
+              }
+            },
+            "required": ["id", "type", "next"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+              },
+              "type": {
                 "const": "speak"
               },
               "label": {
@@ -1810,6 +1837,33 @@
                     }
                   },
                   "required": ["id", "type", "name", "language", "next"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                    },
+                    "type": {
+                      "const": "wa_call_permission"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "body": {
+                      "type": "string",
+                      "maxLength": 4000
+                    },
+                    "next": {
+                      "type": "string"
+                    },
+                    "onError": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "type", "next"],
                   "additionalProperties": false
                 },
                 {

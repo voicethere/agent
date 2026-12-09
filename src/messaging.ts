@@ -253,6 +253,22 @@ export function validateCallButton(
   requireText(options.label, "label", limits.buttonTitle);
 }
 
+/** A WhatsApp call-permission request, with an optional body. */
+export function validateCallPermissionRequest(
+  channel: MessagingChannel,
+  options: { body?: unknown },
+): void {
+  if (channel !== "whatsapp") {
+    throw new MessagingError(
+      "MSG_UNSUPPORTED_ON_CHANNEL",
+      "call permission requests are only available on WhatsApp",
+    );
+  }
+  if (options.body !== undefined) {
+    requireText(options.body, "body", CHANNEL_LIMITS.whatsapp.buttonBody);
+  }
+}
+
 export function validateMedia(media: {
   mediaType: unknown;
   url: unknown;

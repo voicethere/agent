@@ -161,7 +161,11 @@ export interface SessionStartMessage {
    * 4 digits unless the project turned on "Share the caller's number with your agent"
    * (off by default). Treat it as personal data.
    */
-  whatsappCall?: { callId: string; from: string };
+  whatsappCall?: {
+    callId: string;
+    from: string;
+    direction?: "user_initiated" | "business_initiated";
+  };
   /** The joining participant. Absent on older runners. */
   client?: ClientInfo;
   /**
@@ -1667,7 +1671,8 @@ export interface MessagingSendMessage {
     | "interactive_buttons"
     | "interactive_list"
     | "media"
-    | "call_button";
+    | "call_button"
+    | "call_permission_request";
   payload: Record<string, unknown>;
 }
 

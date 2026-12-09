@@ -2542,7 +2542,9 @@ async function handleParentMessage(
         type: "session_start_ack",
         sessionId: message.sessionId,
         ...(handlers.flow ? { flow: true as const } : {}),
-        ...(declaredContactAccess ? { contact: declaredContactAccess } : {}),
+        ...(declaredContactAccess
+          ? { contactAccess: declaredContactAccess }
+          : {}),
       });
       break;
     case "user_identified": {
@@ -2550,6 +2552,13 @@ async function handleParentMessage(
       const user = parseEndUserInfo(message.endUser);
       if (!user) break;
       endUserBySessionId.set(message.sessionId, user);
+      if (message.contact !== undefined) {
+        const identified = narrowContact(
+          parseContactInfo(message.contact),
+          declaredContactAccess,
+        );
+        if (identified) contactBySessionId.set(message.sessionId, identified);
+      }
       await handlers.onUserIdentified?.({
         sessionId: message.sessionId,
         env: peerEnvBySessionId.get(message.sessionId) ?? {},
@@ -2577,6 +2586,9 @@ async function handleParentMessage(
         sessionTimeLimitAvailable:
           sessionTimeLimitAvailableBySessionId.get(message.sessionId) ?? false,
         user,
+        ...(contactBySessionId.has(message.sessionId)
+          ? { contact: contactBySessionId.get(message.sessionId)! }
+          : {}),
       });
       break;
     }

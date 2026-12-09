@@ -92,7 +92,7 @@ describe("contact", () => {
     });
     expect((seen[0] as ContactInfo).attributes).toEqual({ plan: "pro" });
     expect(sent("session_start_ack")[0]).toMatchObject({
-      contact: { attributes: ["plan"] },
+      contactAccess: { attributes: ["plan"] },
     });
   });
 
@@ -135,6 +135,47 @@ describe("contact", () => {
     });
     await vi.waitFor(() => expect(onMessage).toHaveBeenCalledTimes(2));
     expect(onMessage.mock.calls[1]![0]).not.toHaveProperty("contact");
+  });
+
+  describe("user_identified", () => {
+    const identify = (sessionId: string, contact?: unknown) =>
+      capture.emit({
+        type: "user_identified",
+        sessionId,
+        endUser: { id: "u1", verified: true },
+        ...(contact !== undefined ? { contact } : {}),
+      });
+
+    it("with a contact updates the stored contact", async () => {
+      const seen: unknown[] = [];
+      await start("i1", undefined, {
+        onUserIdentified: (c) => void seen.push(c.contact),
+      });
+      expect(getSessionContact("i1")).toBeUndefined();
+      identify("i1", CONTACT);
+      await vi.waitFor(() => expect(seen).toHaveLength(1));
+      expect(getSessionContact("i1")).toEqual(CONTACT);
+      expect(seen[0]).toEqual(CONTACT);
+    });
+
+    it("without a contact keeps the previous one", async () => {
+      await start("i2", CONTACT);
+      identify("i2");
+      await vi.waitFor(() => expect(capture.send).toHaveBeenCalled());
+      await new Promise((r) => setTimeout(r, 20));
+      expect(getSessionContact("i2")).toEqual(CONTACT);
+    });
+
+    it("with profile false it stays undefined", async () => {
+      const seen: unknown[] = [];
+      await start("i3", undefined, {
+        contact: { profile: false },
+        onUserIdentified: () => void seen.push(1),
+      });
+      identify("i3", CONTACT);
+      await vi.waitFor(() => expect(seen).toHaveLength(1));
+      expect(getSessionContact("i3")).toBeUndefined();
+    });
   });
 
   it("getContactHistory sends no ids, correlates the response", async () => {

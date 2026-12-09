@@ -287,7 +287,7 @@ export interface SessionStartAckMessage {
    */
   flow?: true;
   /** The agent's declared contact access ({@link ContactAccess}). Absent: no declaration. */
-  contact?: ContactAccess;
+  contactAccess?: ContactAccess;
 }
 
 /**
@@ -682,9 +682,13 @@ export interface EndUserInfo {
   sessionContext?: Record<string, unknown>;
 }
 
-/** One identity (phone number, Telegram id, email, ...) of a {@link ContactInfo}. */
+/** Kind of a contact identity. Other strings are allowed for kinds added later. */
+export type ContactIdentityKind =
+  "external" | "whatsapp" | "telegram" | "phone" | (string & {});
+
+/** One identity (external id, WhatsApp, Telegram or phone number, ...) of a {@link ContactInfo}. */
 export interface ContactIdentity {
-  kind: string;
+  kind: ContactIdentityKind;
   value: string;
   verified: boolean;
 }
@@ -782,6 +786,11 @@ export interface UserIdentifiedMessage {
   type: "user_identified";
   sessionId: string;
   endUser: EndUserInfo;
+  /**
+   * The contact resolved for the identified user. Absent: the session's existing
+   * contact stays as it is.
+   */
+  contact?: ContactInfo;
 }
 
 /**

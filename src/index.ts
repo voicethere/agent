@@ -115,6 +115,7 @@ export {
   type UserHistoryResponseMessage,
   type ContactInfo,
   type ContactIdentity,
+  type ContactIdentityKind,
   type ContactAccess,
   type ContactHistoryChannel,
   type ContactHistoryEntry,

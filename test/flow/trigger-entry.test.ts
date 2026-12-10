@@ -317,11 +317,10 @@ describe("trigger.* is read-only", () => {
     [
       "set assign",
       (d) =>
-        d.nodes.push({
+        wire(d, {
           id: "w",
           type: "set",
           assign: { "trigger.text": "x" },
-          next: "bye",
         }),
     ],
     [
@@ -330,13 +329,117 @@ describe("trigger.* is read-only", () => {
         d.nodes[3].saveAs = "trigger.text";
       },
     ],
-    ["http map", (d) => d.nodes.push(httpNode({ map: { "trigger.x": "/a" } }))],
-    ["node id trigger", (d) => d.nodes.push(httpNode({ id: "trigger" }))],
+    ["http map", (d) => wire(d, httpNode({ map: { "trigger.x": "/a" } }))],
+    ["node id trigger", (d) => wire(d, httpNode({ id: "trigger" }))],
+    [
+      "flow.variables",
+      (d) => {
+        d.variables["trigger.x"] = { type: "string", default: "" };
+      },
+    ],
+    [
+      "sub-flow variables",
+      (d) => {
+        d.subflows.deep.variables = { "trigger.y": { type: "string" } };
+      },
+    ],
+    [
+      "sub-flow inputs",
+      (d) => {
+        d.subflows.deep.inputs = { "trigger.y": { type: "string" } };
+      },
+    ],
+    [
+      "sub-flow outputs",
+      (d) => {
+        // Declared as a variable too, so the output is known; both writes are reserved.
+        d.subflows.deep.variables = { "trigger.y": { type: "string" } };
+        d.subflows.deep.outputs = ["trigger.y"];
+      },
+    ],
+    [
+      "subflow node outputs",
+      (d) =>
+        callNode(d, {
+          type: "subflow",
+          outputs: { "trigger.z": "deepAnswer" },
+        }),
+    ],
+    [
+      "loop node outputs",
+      (d) =>
+        callNode(d, {
+          type: "loop",
+          times: 1,
+          outputs: { "trigger.z": "deepAnswer" },
+        }),
+    ],
+    [
+      "llm saveAs",
+      (d) =>
+        wire(d, {
+          id: "l",
+          type: "llm",
+          instructions: "say hi",
+          send: "conversation",
+          saveAs: "trigger.r",
+          onError: "bye",
+        }),
+    ],
+    [
+      "tool saveAs",
+      (d) =>
+        wire(d, {
+          id: "tl",
+          type: "tool",
+          tool: "lookup",
+          saveAs: "trigger.r",
+          onError: "bye",
+        }),
+    ],
+    [
+      "mcp map",
+      (d) =>
+        wire(d, {
+          id: "m",
+          type: "mcp",
+          source: "service",
+          tool: "lookup",
+          map: { "trigger.x": "/a" },
+          onError: "bye",
+        }),
+    ],
+    [
+      "tool map",
+      (d) =>
+        wire(d, {
+          id: "tl",
+          type: "tool",
+          tool: "lookup",
+          map: { "trigger.x": "/a" },
+          onError: "bye",
+        }),
+    ],
   ];
+  /** Puts `node` on the main path (waEcho -> node -> waAsk) so nothing else is reported. */
+  const wire = (d: any, node: Record<string, unknown>): void => {
+    d.nodes.find((n: any) => n.id === "waEcho").next = node.id;
+    d.nodes.push({ ...node, next: "waAsk" });
+  };
+  /** A call of the `deep` sub-flow, which declares `deepAnswer` as its output. */
+  const callNode = (d: any, over: Record<string, unknown>): void => {
+    d.subflows.deep.variables = { deepAnswer: { type: "string" } };
+    d.subflows.deep.outputs = ["deepAnswer"];
+    // The caller variable must be declared; its name is reserved too.
+    d.variables["trigger.z"] = { type: "string", default: "" };
+    wire(d, { id: "call", flow: "deep", onError: "bye", ...over });
+  };
   it.each(cases)("a flow cannot write trigger.* (%s)", (_name, mutate) => {
     const d = flow();
     mutate(d);
-    expect(codes(validateFlow(d))).toContain("FLOW_VARIABLE_RESERVED");
+    const r = validateFlow(d);
+    expect(codes(r)).toContain("FLOW_VARIABLE_RESERVED");
+    expect(new Set(codes(r))).toEqual(new Set(["FLOW_VARIABLE_RESERVED"]));
   });
 });
 

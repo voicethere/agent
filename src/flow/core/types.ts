@@ -308,6 +308,19 @@ export interface FlowChannelEntryNode extends FlowNodeBase {
   subflow?: string;
 }
 
+/**
+ * Entry for an automation's "Run flow" trigger turn: a message that matched an
+ * automation starts here, named by `name`. Main flow only. Exactly one of `next` / `subflow`.
+ */
+export interface FlowTriggerEntryNode extends FlowNodeBase {
+  type: "trigger_entry";
+  /** Entry name, unique in the document: `^[a-z0-9][a-z0-9_-]{0,63}$`. */
+  name: string;
+  next?: string;
+  /** Sub-flow that runs first; its `exit` ends the conversation. */
+  subflow?: string;
+}
+
 /** Messaging: sends a text message (WhatsApp, or a chat reply on chat). */
 export interface FlowMsgSendTextNode extends FlowNodeBase {
   type: "msg_send_text";
@@ -444,6 +457,7 @@ export interface FlowWaCallPermissionNode extends FlowNodeBase {
 
 export type FlowNode =
   | FlowChannelEntryNode
+  | FlowTriggerEntryNode
   | FlowMsgSendVoiceNode
   | FlowMsgReplyNode
   | FlowMsgButtonsNode

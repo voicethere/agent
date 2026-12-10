@@ -10,6 +10,22 @@ export type MessagingChannel = "whatsapp" | "telegram";
 export type MessagingMessageType = "text" | "audio" | "interactive" | "media";
 
 /** Inbound message handed to {@link AgentHandlers.onMessage}. */
+/**
+ * Set on a turn that an automation's "Run flow" started. A flow agent starts
+ * at the `trigger_entry` named `entry`; a code agent decides what to do.
+ */
+export interface MessageTrigger {
+  /** Name of the flow's `trigger_entry` the automation runs. */
+  entry: string;
+  /** `message.received` or `conversation.started`. */
+  type: string;
+  /** Channel provider of the message, e.g. `whatsapp` or `telegram`. */
+  provider: string;
+  automationId: string;
+  /** The message text, or "". */
+  text: string;
+}
+
 export interface MessageContext {
   sessionId: string;
   conversationId: string;
@@ -25,6 +41,8 @@ export interface MessageContext {
   user: { key: string; waId?: string; telegramId?: string };
   /** The conversation's contact. Absent when the project has none or the agent's `contact` config hides it. */
   contact?: ContactInfo;
+  /** Present when an automation's "Run flow" started this turn. */
+  trigger?: MessageTrigger;
 }
 
 export interface MessagingSendResult {

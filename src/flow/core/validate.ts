@@ -67,6 +67,11 @@ const BUILTINS = new Set([
   "session.provider",
   "session.caller_number",
   "session.language",
+  "trigger.type",
+  "trigger.provider",
+  "trigger.automationId",
+  "trigger.text",
+  "trigger.entry",
   "lastError.code",
   "lastError.node",
 ]);
@@ -209,6 +214,7 @@ function targetsOf(n: FlowNode, b: string): { path: string; target: string }[] {
       add("onError", n.onError);
       break;
     case "channel_entry":
+    case "trigger_entry":
       add("next", n.next);
       break;
     case "msg_send_text":
@@ -1094,9 +1100,13 @@ export function validateFlow(
       const seen = new Array<boolean>(nodes.length).fill(false);
       const queue = [startIdx];
       seen[startIdx] = true;
-      // Channel entries are roots of the main flow.
+      // Channel and trigger entries are roots of the main flow.
       nodes.forEach((n, i) => {
-        if (n.type === "channel_entry" && sc.name === undefined && !seen[i]) {
+        if (
+          (n.type === "channel_entry" || n.type === "trigger_entry") &&
+          sc.name === undefined &&
+          !seen[i]
+        ) {
           seen[i] = true;
           queue.push(i);
         }
@@ -1295,6 +1305,62 @@ export function validateFlow(
   const entryNodes = entries.filter(
     (e) => e.sc.name === undefined && e.n.type === "channel_entry",
   );
+  const triggerEntryNodes = entries.filter(
+    (e) => e.sc.name === undefined && e.n.type === "trigger_entry",
+  );
+  /** Trigger entries: unique names, a main-flow home and a messaging channel to run on. */
+  const checkTriggerEntries = (servedChannels: Set<FlowChannel>): void => {
+    const names = new Map<string, string>();
+    for (const e of entries) {
+      if (e.n.type !== "trigger_entry") continue;
+      const n = e.n;
+      if (e.sc.name !== undefined) {
+        err(
+          "FLOW_SCHEMA",
+          "A trigger entry belongs in the main flow, not in a sub-flow",
+          e.path,
+          e.qid,
+        );
+      }
+      const first = names.get(n.name);
+      if (first !== undefined) {
+        err(
+          "FLOW_TRIGGER_ENTRY_DUPLICATE",
+          `Trigger entry "${n.name}" is already used by "${first}"`,
+          `${e.path}/name`,
+          e.qid,
+        );
+      } else names.set(n.name, e.qid);
+      if (n.subflow !== undefined) {
+        const callee = subs[n.subflow];
+        if (!callee) {
+          err(
+            "FLOW_SUBFLOW_UNKNOWN",
+            `Sub-flow "${n.subflow}" does not exist`,
+            `${e.path}/subflow`,
+            e.qid,
+          );
+        } else if (callee.nodes.some((x) => x.type === "exit")) {
+          issue(
+            warnings,
+            "FLOW_ENTRY_SUBFLOW_EXIT",
+            `Sub-flow "${n.subflow}" has a Return node; on this entry it ends the conversation`,
+            `${e.path}/subflow`,
+            e.qid,
+          );
+        }
+      }
+      if (![...servedChannels].some((c) => c !== "voice")) {
+        issue(
+          warnings,
+          "FLOW_TRIGGER_ENTRY_UNREACHABLE",
+          "The flow serves no chat, WhatsApp or Telegram channel, so a trigger never reaches this entry",
+          e.path,
+          e.qid,
+        );
+      }
+    }
+  };
   const checkChannels = (): void => {
     const startChannels: readonly FlowChannel[] =
       flow.channels ?? FLOW_DEFAULT_CHANNELS;
@@ -1354,6 +1420,7 @@ export function validateFlow(
         "/channels",
       );
     }
+    checkTriggerEntries(new Set(servedBy.keys()));
     // Node support per channel, through entries, sub-flows and loops.
     const reported = new Set<string>();
     for (const r of roots) {
@@ -1650,7 +1717,7 @@ export function validateFlow(
     }
   };
   for (const c of calls) if (c.from.name === undefined) use(c.to);
-  for (const e of entryNodes) {
+  for (const e of [...entryNodes, ...triggerEntryNodes]) {
     const sf = (e.n as { subflow?: string }).subflow;
     if (sf !== undefined) use(sf);
   }

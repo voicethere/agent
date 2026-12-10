@@ -2154,6 +2154,7 @@ async function handleMessagingMessage(
       receivedAt: message.receivedAt,
       user: message.user,
       ...(turnContact ? { contact: turnContact } : {}),
+      ...(message.trigger !== undefined ? { trigger: message.trigger } : {}),
     });
   } catch (cause) {
     const err = cause instanceof Error ? cause : new Error(String(cause));

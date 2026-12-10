@@ -52,6 +52,25 @@ describe("messaging runtime", () => {
     else process.env.__CHILD_BUNDLE_PATH__ = childBundleEnv;
   });
 
+  it("a code agent's onMessage sees ctx.trigger on a trigger turn and none otherwise", async () => {
+    const onMessage = vi.fn();
+    defineAgent({ onMessage });
+    const trigger = {
+      entry: "welcome",
+      type: "message.received",
+      provider: "telegram",
+      automationId: "a1",
+      text: "hello",
+    };
+    capture.emit(inbound({ messageId: "m1", trigger }));
+    capture.emit(inbound({ messageId: "m2" }));
+    await vi.waitFor(() =>
+      expect(sentOf("messaging_turn_done")).toHaveLength(2),
+    );
+    expect(onMessage.mock.calls[0]![0].trigger).toEqual(trigger);
+    expect("trigger" in onMessage.mock.calls[1]![0]).toBe(false);
+  });
+
   it("maps messaging_message to onMessage and ends the turn once", async () => {
     const onMessage = vi.fn();
     defineAgent({ onMessage });

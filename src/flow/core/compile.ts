@@ -244,6 +244,15 @@ type CompiledNodeBody =
     }
   | { type: "exit"; id: string }
   | {
+      type: "trigger_entry";
+      id: string;
+      name: string;
+      /** Main-flow target, or the sub-flow's start when `flow` is set. */
+      next: number;
+      /** Sub-flow run first; its `exit` ends the conversation. */
+      flow: string | undefined;
+    }
+  | {
       type: "channel_entry";
       id: string;
       channel: FlowChannel;
@@ -363,6 +372,8 @@ export interface CompiledFlow {
   channels: FlowChannel[];
   /** Entry node index per channel (`channel_entry`). */
   entries: Partial<Record<FlowChannel, number>>;
+  /** Entry node index per trigger entry name (`trigger_entry`). */
+  triggerEntries: Map<string, number>;
   indexOf: Map<string, number>;
   models: Record<string, FlowModel>;
   defaults: Record<string, unknown>;
@@ -663,6 +674,14 @@ export function compileFlow(flow: FlowDocument): CompiledFlow {
           next: n.subflow !== undefined ? subflowStart(n.subflow) : ix(n.next!),
           flow: n.subflow,
         };
+      case "trigger_entry":
+        return {
+          type: "trigger_entry",
+          id: n.id,
+          name: n.name,
+          next: n.subflow !== undefined ? subflowStart(n.subflow) : ix(n.next!),
+          flow: n.subflow,
+        };
       case "msg_send_text":
         return {
           type: "msg_send_text",
@@ -838,8 +857,11 @@ export function compileFlow(flow: FlowDocument): CompiledFlow {
     nodes.push(...compileScope(sf.nodes, name));
 
   const entries: Partial<Record<FlowChannel, number>> = {};
+  const triggerEntries = new Map<string, number>();
   for (const n of flow.nodes) {
     if (n.type === "channel_entry") entries[n.channel] = indexOf.get(n.id)!;
+    if (n.type === "trigger_entry")
+      triggerEntries.set(n.name, indexOf.get(n.id)!);
   }
 
   return {
@@ -847,6 +869,7 @@ export function compileFlow(flow: FlowDocument): CompiledFlow {
     start: indexOf.get(flow.start)!,
     channels: [...(flow.channels ?? FLOW_DEFAULT_CHANNELS)],
     entries,
+    triggerEntries,
     indexOf,
     models: resolveModels(flow),
     defaults,

@@ -141,6 +141,74 @@ describe("flow agent on a messaging channel", () => {
     delete process.env.__CHILD_BUNDLE_PATH__;
   });
 
+  const triggerFlow = (): any => ({
+    version: 2,
+    start: "hello",
+    models: { default: model },
+    nodes: [
+      { id: "hello", type: "speak", text: "Hi on the phone", next: "bye" },
+      { id: "wa", type: "channel_entry", channel: "whatsapp", next: "ask" },
+      { id: "ask", type: "msg_listen", saveAs: "answer", next: "echo" },
+      {
+        id: "echo",
+        type: "msg_send_text",
+        text: "echo {{answer}}",
+        next: "ask",
+        onError: "bye",
+      },
+      { id: "t", type: "trigger_entry", name: "welcome", next: "greet" },
+      {
+        id: "greet",
+        type: "msg_send_text",
+        text: "[{{trigger.entry}}|{{trigger.type}}|{{trigger.provider}}|{{trigger.automationId}}|{{trigger.text}}]",
+        next: "ask",
+        onError: "bye",
+      },
+      { id: "bye", type: "end", reason: "done" },
+    ],
+  });
+  const trig = (over: Record<string, unknown> = {}) => ({
+    entry: "welcome",
+    type: "message.received",
+    provider: "whatsapp",
+    automationId: "auto-1",
+    text: "hello",
+    ...over,
+  });
+
+  it("a trigger turn starts at the entry and templates read trigger.*", async () => {
+    boot(triggerFlow());
+    capture.emit(inbound({ trigger: trig() }));
+    await turnDone(1);
+    expect(sentTexts).toEqual([
+      "[welcome|message.received|whatsapp|auto-1|hello]",
+    ]);
+    expect(sentOf("messaging_turn_done")[0]!.error).toBeUndefined();
+  });
+
+  it("a trigger turn with an unknown entry ends the turn with FLOW_TRIGGER_ENTRY_MISSING", async () => {
+    boot(triggerFlow());
+    capture.emit(inbound({ trigger: trig({ entry: "nope" }) }));
+    const done = await turnDone(1);
+    expect(done.error).toBe("FLOW_TRIGGER_ENTRY_MISSING");
+    expect(sentTexts).toEqual([]);
+  });
+
+  it("a trigger turn replaces the parked position and a plain message after it continues the flow", async () => {
+    boot(triggerFlow());
+    capture.emit(inbound({ messageId: "m1", text: "one" }));
+    await turnDone(1);
+    capture.emit(inbound({ messageId: "m2", text: "two", trigger: trig() }));
+    await turnDone(2);
+    capture.emit(inbound({ messageId: "m3", text: "three" }));
+    await turnDone(3);
+    expect(sentTexts).toEqual([
+      "echo one",
+      "[welcome|message.received|whatsapp|auto-1|hello]",
+      "echo three",
+    ]);
+  });
+
   it("session.transport is empty on a whatsapp session", async () => {
     boot(
       {

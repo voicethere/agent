@@ -118,6 +118,7 @@ import {
   validateTemplate,
   validateText,
   type MessageContext,
+  type MessageTrigger,
   type MessagingButton,
   type MessagingChannel,
   type MessagingListSection,
@@ -2130,6 +2131,7 @@ async function handleMessagingMessage(
   if (message.flowState !== undefined && message.flowState !== null) {
     messagingInboundFlowState.set(sessionId, message.flowState);
   }
+  const turnTrigger = parseMessageTrigger(message.trigger, sessionId);
 
   let error: string | undefined;
   try {
@@ -2154,6 +2156,7 @@ async function handleMessagingMessage(
       receivedAt: message.receivedAt,
       user: message.user,
       ...(turnContact ? { contact: turnContact } : {}),
+      ...(turnTrigger ? { trigger: turnTrigger } : {}),
     });
   } catch (cause) {
     const err = cause instanceof Error ? cause : new Error(String(cause));
@@ -3293,6 +3296,42 @@ export function validateContactAccess(value: unknown): ContactAccess {
     out.attributes = [...(v.attributes as string[])];
   }
   return out;
+}
+
+const MESSAGE_TRIGGER_MAX = {
+  entry: 64,
+  type: 128,
+  provider: 128,
+  automationId: 128,
+  text: 4096,
+} as const;
+
+/**
+ * Reads the trigger of an inbound message. Anything but an object with the
+ * five string fields within their lengths drops the trigger (the turn is then
+ * a plain message); the warning names the reason, never the content.
+ */
+function parseMessageTrigger(
+  value: unknown,
+  sessionId: string,
+): MessageTrigger | undefined {
+  if (value === undefined || value === null) return undefined;
+  const drop = (reason: string): undefined => {
+    agentLog("warn", `messaging trigger dropped: ${reason}`, sessionId);
+    return undefined;
+  };
+  if (typeof value !== "object" || Array.isArray(value))
+    return drop("not an object");
+  const v = value as Record<string, unknown>;
+  const out = {} as Record<string, string>;
+  for (const [k, max] of Object.entries(MESSAGE_TRIGGER_MAX)) {
+    const f = v[k];
+    if (typeof f !== "string") return drop(`${k} is not a string`);
+    if (f.length > max) return drop(`${k} is too long`);
+    if (k === "entry" && f === "") return drop("entry is empty");
+    out[k] = f;
+  }
+  return out as unknown as MessageTrigger;
 }
 
 function parseContactInfo(value: unknown): ContactInfo | undefined {

@@ -6,6 +6,17 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+### Added
+
+- Flow node `trigger_entry` (`{ id, name, next }` or `{ id, name, subflow }`): the entry for a turn that an automation's "Run flow" starts. `name` matches `^[a-z0-9][a-z0-9_-]{0,63}$` and is unique in the document. The node belongs in the main flow and runs on chat, WhatsApp and Telegram. With a `subflow`, the sub-flow's Return ends the conversation, as on a `channel_entry`. New validator code `FLOW_TRIGGER_ENTRY_DUPLICATE` and warning `FLOW_TRIGGER_ENTRY_UNREACHABLE` (the document serves no chat, WhatsApp or Telegram channel). The exported flow JSON schema covers the node.
+- Trigger turns. A message that carries a `trigger` starts the flow at the named `trigger_entry` instead of continuing where it is parked: the sub-flow stack is cleared, flow variables are kept, and the built-ins `trigger.type`, `trigger.provider`, `trigger.automationId`, `trigger.text` and `trigger.entry` are set (readable in templates and conditions). An unknown entry ends the turn with `FLOW_TRIGGER_ENTRY_MISSING`, which `messaging_turn_done.error` reports. A message without `trigger` continues the parked flow as before.
+- `MessagingMessage.trigger` (protocol) and `MessageContext.trigger` (`MessageTrigger`: `entry`, `type`, `provider`, `automationId`, `text`). A code agent's `onMessage` sees it on a trigger turn and decides what to do.
+- `FlowSession.start(turn)`, `FlowSession.restore(snapshot, turn)` and `FlowSession.onTrigger(turn)` take a trigger turn; `CompiledFlow.triggerEntries` maps entry names to node indexes.
+
+### Notes
+
+- An older agent version ignores `trigger` and runs a normal turn. Redeploy the agent to use "Run flow".
+
 ## [0.57.0] - 2026-12-10
 
 ### Added

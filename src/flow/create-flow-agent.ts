@@ -29,9 +29,11 @@ import type { LlmProvider, LlmProviderModule } from "../llm/types.js";
 import { compileFlow } from "./core/compile.js";
 import type { FlowEffects } from "./core/effects.js";
 import {
+  FLOW_TRIGGER_ENTRY_MISSING,
   FlowSession,
   flowEntryIndex,
   isFlowSnapshotV1,
+  type FlowTriggerTurn,
 } from "./core/interpreter.js";
 import { migrateFlow } from "./core/migrate.js";
 import { createMockEffects } from "./core/mock-effects.js";
@@ -421,6 +423,26 @@ export function createFlowAgent(opts: CreateFlowAgentOptions): AgentHandlers {
   async function runMessage(ctx: MessageContext): Promise<void> {
     const sessionId = ctx.sessionId;
     const channel: FlowChannel = ctx.channel;
+    const text = (ctx.text ?? ctx.transcript ?? "").trim();
+    // A trigger turn (an automation's "Run flow") starts at the named entry
+    // and carries the message itself; it does not feed the message to a listen node.
+    const turn: FlowTriggerTurn | undefined = ctx.trigger
+      ? {
+          trigger: { ...ctx.trigger },
+          input: {
+            text,
+            source: channel,
+            messageType: ctx.type,
+            wasVoice: ctx.type === "audio",
+            ...(ctx.interactiveReplyId !== undefined
+              ? { buttonId: ctx.interactiveReplyId }
+              : {}),
+          },
+        }
+      : undefined;
+    if (turn && !compiled.triggerEntries.has(turn.trigger.entry)) {
+      throw flowError(FLOW_TRIGGER_ENTRY_MISSING, FLOW_TRIGGER_ENTRY_MISSING);
+    }
     let s = sessions.get(sessionId);
     if (s?.ended) {
       // The conversation ended on an end node: the next message starts over.
@@ -508,14 +530,15 @@ export function createFlowAgent(opts: CreateFlowAgentOptions): AgentHandlers {
         initialVars: { "session.provider": "", "session.caller_number": "" },
       });
       sessions.set(sessionId, created);
-      if (isFlowSnapshotV1(inbound)) await created.restore(inbound);
-      else await created.start();
+      if (isFlowSnapshotV1(inbound)) await created.restore(inbound, turn);
+      else await created.start(turn);
       s = created;
+    } else if (turn) {
+      await s.onTrigger(turn);
     }
-    const text = (ctx.text ?? ctx.transcript ?? "").trim();
     // A button or list reply may carry no text; it still answers the node
     // that is waiting.
-    if (text || ctx.interactiveReplyId !== undefined) {
+    if (!turn && (text || ctx.interactiveReplyId !== undefined)) {
       await s.onUserText(text, {
         source: channel,
         messageType: ctx.type,

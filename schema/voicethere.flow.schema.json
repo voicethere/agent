@@ -239,6 +239,58 @@
             ]
           },
           {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                  },
+                  "type": {
+                    "const": "trigger_entry"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+                  },
+                  "next": {
+                    "type": "string"
+                  }
+                },
+                "required": ["id", "type", "name", "next"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                  },
+                  "type": {
+                    "const": "trigger_entry"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+                  },
+                  "subflow": {
+                    "type": "string"
+                  }
+                },
+                "required": ["id", "type", "name", "subflow"],
+                "additionalProperties": false
+              }
+            ]
+          },
+          {
             "type": "object",
             "properties": {
               "id": {
@@ -1480,6 +1532,58 @@
                         }
                       },
                       "required": ["id", "type", "channel", "subflow"],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                        },
+                        "type": {
+                          "const": "trigger_entry"
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+                        },
+                        "next": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["id", "type", "name", "next"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                        },
+                        "type": {
+                          "const": "trigger_entry"
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+                        },
+                        "subflow": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["id", "type", "name", "subflow"],
                       "additionalProperties": false
                     }
                   ]

@@ -42,6 +42,8 @@ export const FLOW_NODE_CHANNEL_SUPPORT: Record<
   loop: ALL,
   exit: ALL,
   channel_entry: ALL,
+  // A trigger turn is a message, so the entry runs on the messaging channels and chat.
+  trigger_entry: MESSAGING,
   msg_send_text: MESSAGING,
   msg_listen: MESSAGING,
   tg_call_button: TELEGRAM_ONLY,

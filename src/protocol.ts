@@ -1780,6 +1780,14 @@ export interface MessagingMessage {
   user: { key: string; waId?: string; telegramId?: string };
   /** The conversation's contact, when the project has a contact store and allows it. */
   contact?: ContactInfo;
+  /** Set when an automation's "Run flow" started this turn; carried into `MessageContext.trigger`. */
+  trigger?: {
+    entry: string;
+    type: string;
+    provider: string;
+    automationId: string;
+    text: string;
+  };
   flowState?: unknown | null;
 }
 

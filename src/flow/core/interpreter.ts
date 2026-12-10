@@ -24,7 +24,7 @@ export const FLOW_SNAPSHOT_HISTORY_MAX = 50;
 
 /** One sub-flow call frame in a snapshot. */
 export interface FlowSnapshotFrameV1 {
-  /** Id of the subflow / loop / channel_entry node that pushed the frame ("" for the error handler). */
+  /** Id of the subflow / loop / channel_entry / trigger_entry node that pushed the frame ("" for the error handler). */
   callNodeId: string;
   /** The error-handler sub-flow's frame (no call node). */
   errorHandler?: true;
@@ -105,6 +105,36 @@ export interface UserInputOptions {
   clientId?: string;
 }
 
+/** The automation trigger that starts a turn (readable as `trigger.*`). */
+export interface FlowTriggerInput {
+  /** Name of the `trigger_entry` node the turn starts at. */
+  entry: string;
+  type: string;
+  provider: string;
+  automationId: string;
+  /** The message text, or "". */
+  text: string;
+}
+
+/** A trigger turn: the trigger, and the message that carries it (applied like a user input). */
+export interface FlowTriggerTurn {
+  trigger: FlowTriggerInput;
+  input?: { text: string } & UserInputOptions;
+}
+
+/** Error code of a trigger turn whose entry the flow does not have. */
+export const FLOW_TRIGGER_ENTRY_MISSING = "FLOW_TRIGGER_ENTRY_MISSING";
+
+function triggerEntryMissing(entry: string): Error {
+  const err = new Error(FLOW_TRIGGER_ENTRY_MISSING) as Error & {
+    code: string;
+    entry: string;
+  };
+  err.code = FLOW_TRIGGER_ENTRY_MISSING;
+  err.entry = entry;
+  return err;
+}
+
 /** Backstop for one `recording` or `send_dtmf` call (the runtime has its own ack bounds). */
 export const CALL_CONTROL_TIMEOUT_MS = 30_000;
 
@@ -146,7 +176,7 @@ interface Frame {
   /** Index of the subflow/loop node that pushed the frame (-1: error handler). */
   callNode: number;
   isErrorHandler: boolean;
-  /** Pushed by a `channel_entry` with a sub-flow: its exit ends the conversation. */
+  /** Pushed by a `channel_entry` or `trigger_entry` with a sub-flow: its exit ends the conversation. */
   entryExit?: boolean;
   /** True when the call switched the language; the frame then restores `prevLanguage` (maybe undefined) on exit. */
   langSwitched?: boolean;
@@ -164,7 +194,7 @@ function pickPart(
   return pickText(base, translations, lang);
 }
 
-const ROOT_PREFIXES = ["last.", "session.", "lastError.", "call."];
+const ROOT_PREFIXES = ["last.", "session.", "lastError.", "call.", "trigger."];
 
 export class FlowSession {
   private readonly compiled: CompiledFlow;
@@ -244,9 +274,68 @@ export class FlowSession {
     return this.history.map((h) => ({ ...h }));
   }
 
-  start(): Promise<void> {
+  /** Starts at the entry; with a trigger turn, at that trigger's entry instead. */
+  start(turn?: FlowTriggerTurn): Promise<void> {
     if (this.started || this._ended) return Promise.resolve();
+    if (turn && !this.compiled.triggerEntries.has(turn.trigger.entry))
+      return Promise.reject(triggerEntryMissing(turn.trigger.entry));
     this.started = true;
+    return turn ? this.jumpToTrigger(turn) : this.drive();
+  }
+
+  /**
+   * A trigger turn on a started session: the trigger entry replaces the parked
+   * position. The sub-flow stack is cleared, variables are kept and `trigger.*`
+   * is set. Rejects with `FLOW_TRIGGER_ENTRY_MISSING` for an unknown entry.
+   */
+  onTrigger(turn: FlowTriggerTurn): Promise<void> {
+    if (this._ended || !this.started) return Promise.resolve();
+    if (!this.compiled.triggerEntries.has(turn.trigger.entry))
+      return Promise.reject(triggerEntryMissing(turn.trigger.entry));
+    return this.jumpToTrigger(turn);
+  }
+
+  private jumpToTrigger(turn: FlowTriggerTurn): Promise<void> {
+    const t = turn.trigger;
+    const target = this.compiled.triggerEntries.get(t.entry);
+    if (target === undefined)
+      return Promise.reject(triggerEntryMissing(t.entry));
+    const parked = this.waiting;
+    if (parked) {
+      parked.cancelTimer();
+      this.waiting = undefined;
+      this.emit(this.compiled.nodes[parked.index]!, "exit", {
+        edge: this.nameOf(target),
+        durationMs: this.fx.clock.now() - parked.enterAt,
+      });
+    }
+    // Clearing the stack drops the frames' own language restore: queue the outermost one.
+    const switched = this.frames.find((f) => f.langSwitched);
+    if (switched)
+      this.pendingRestore = {
+        to: switched.prevLanguage,
+        callNode: switched.callNode,
+        from: this.language,
+      };
+    this.frames = [];
+    this.pendingFinal = undefined;
+    this.stepSeq++;
+    // Abort an in-flight effect and chat speech, as stop() does.
+    this.cancelCurrent?.();
+    this.cancelCurrent = undefined;
+    this.cancelChatSpeech();
+    this.vars["trigger.type"] = t.type;
+    this.vars["trigger.provider"] = t.provider;
+    this.vars["trigger.automationId"] = t.automationId;
+    this.vars["trigger.text"] = t.text;
+    this.vars["trigger.entry"] = t.entry;
+    if (turn.input && turn.input.text !== "") {
+      const { text, ...o } = turn.input;
+      this.applyInput({ text, ...o }, []);
+    }
+    this.stepsThisTurn = 0;
+    this.turnStartSeq = this.stepSeq;
+    this.nodeIndex = target;
     return this.drive();
   }
 
@@ -370,16 +459,21 @@ export class FlowSession {
    * `last.resetReason = "flow_changed"`; a snapshot of an ended session starts
    * over at the entry. Runs until the session waits again.
    */
-  restore(snap: FlowSnapshotV1): Promise<void> {
+  restore(snap: FlowSnapshotV1, turn?: FlowTriggerTurn): Promise<void> {
     if (this.started || this._ended) return Promise.resolve();
+    if (turn && !this.compiled.triggerEntries.has(turn.trigger.entry))
+      return Promise.reject(triggerEntryMissing(turn.trigger.entry));
     this.started = true;
+    // A trigger turn jumps to its entry instead of continuing the restored position.
+    const go = (): Promise<void> =>
+      turn ? this.jumpToTrigger(turn) : this.drive();
     const ix = this.compiled.indexOf.get(snap.nodeId);
     if (
       snap.ended === true ||
       (ix !== undefined && this.compiled.nodes[ix]!.type === "end")
     ) {
       // The previous conversation ended: start over at the entry.
-      return this.drive();
+      return go();
     }
     const frames: Frame[] = [];
     let ok = ix !== undefined;
@@ -424,7 +518,10 @@ export class FlowSession {
           onError: call.onError,
           outputs: call.outputs,
         };
-      } else if (call.type === "channel_entry" && call.flow !== undefined) {
+      } else if (
+        (call.type === "channel_entry" || call.type === "trigger_entry") &&
+        call.flow !== undefined
+      ) {
         flowName = call.flow;
         fr = { returnTo: -1, onError: undefined, outputs: [], entryExit: true };
       } else {
@@ -470,7 +567,7 @@ export class FlowSession {
       );
       this.history = snap.history.slice(-FLOW_SNAPSHOT_HISTORY_MAX);
       this.fx.log?.("info", "flow_snapshot_reset", { reason: "flow_changed" });
-      return this.drive();
+      return go();
     }
     const node = this.compiled.nodes[ix!]!;
     this.vars = Object.assign(
@@ -504,7 +601,7 @@ export class FlowSession {
         node.onNoInput !== undefined
       ) {
         this.nodeIndex = node.onNoInput;
-        return this.drive();
+        return go();
       }
       const seq = ++this.stepSeq;
       this.waitAt(
@@ -514,9 +611,9 @@ export class FlowSession {
         deadline !== undefined ? Math.max(0, deadline - now) : undefined,
         node.onNoInput !== undefined,
       );
-      return Promise.resolve();
+      return turn ? this.jumpToTrigger(turn) : Promise.resolve();
     }
-    return this.drive();
+    return go();
   }
 
   // ---- internals ----
@@ -1546,7 +1643,8 @@ export class FlowSession {
           done(node.next);
           break;
         }
-        case "channel_entry": {
+        case "channel_entry":
+        case "trigger_entry": {
           if (node.flow !== undefined) {
             const sf = this.compiled.subflows[node.flow]!;
             const vars = sf.shared

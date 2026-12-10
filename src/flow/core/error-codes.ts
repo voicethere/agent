@@ -25,6 +25,7 @@ export const FLOW_ENGINE_ERROR_CODES: ReadonlySet<string> = new Set([
   "FLOW_SECRET_MISSING",
   "FLOW_LANGUAGE_INVALID",
   "FLOW_NODE_UNSUPPORTED_ON_CHANNEL",
+  "FLOW_TRIGGER_ENTRY_MISSING",
   "MSG_SEND_FAILED",
   // From the messaging runtime (`MessagingError`): fixed codes, no customer text.
   "MSG_INVALID_MESSAGE",

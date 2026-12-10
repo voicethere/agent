@@ -129,6 +129,11 @@ const DEFS: Record<string, JsonSchema> = {
   },
 };
 
+const TRIGGER_ENTRY_NAME: JsonSchema = {
+  type: "string",
+  pattern: "^[a-z0-9][a-z0-9_-]{0,63}$",
+};
+
 const CHANNEL: JsonSchema = { enum: ["voice", "chat", "whatsapp", "telegram"] };
 
 export const FLOW_NODE_SCHEMAS: Record<string, JsonSchema> = {
@@ -140,6 +145,18 @@ export const FLOW_NODE_SCHEMAS: Record<string, JsonSchema> = {
       }),
       node("channel_entry", ["channel", "subflow"], {
         channel: CHANNEL,
+        subflow: STR,
+      }),
+    ],
+  },
+  trigger_entry: {
+    oneOf: [
+      node("trigger_entry", ["name", "next"], {
+        name: TRIGGER_ENTRY_NAME,
+        next: TARGET,
+      }),
+      node("trigger_entry", ["name", "subflow"], {
+        name: TRIGGER_ENTRY_NAME,
         subflow: STR,
       }),
     ],

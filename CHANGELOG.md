@@ -6,8 +6,6 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
-## [0.58.0] - 2026-12-10
-
 ### Added
 
 - Flow node `trigger_entry` (`{ id, name, next }` or `{ id, name, subflow }`): the entry for a turn that an automation's "Run flow" starts. `name` matches `^[a-z0-9][a-z0-9_-]{0,63}$` and is unique in the document. The node belongs in the main flow and runs on chat, WhatsApp and Telegram. With a `subflow`, the sub-flow's Return ends the conversation, as on a `channel_entry`. New validator code `FLOW_TRIGGER_ENTRY_DUPLICATE` and warning `FLOW_TRIGGER_ENTRY_UNREACHABLE` (the document serves no chat, WhatsApp or Telegram channel). The exported flow JSON schema covers the node.

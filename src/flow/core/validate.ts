@@ -1550,8 +1550,50 @@ export function validateFlow(
       );
     }
   }
+  // `trigger.*` is set by a trigger turn and read-only for the flow.
+  const readOnly = (name: string): boolean => name.startsWith("trigger.");
+  const reserveTrigger = (path: string, qid?: string): void => {
+    err("FLOW_VARIABLE_RESERVED", '"trigger.*" is read-only', path, qid);
+  };
+  for (const k of Object.keys(flow.variables ?? {})) {
+    if (readOnly(k)) reserveTrigger(`/variables/${esc(k)}`);
+  }
+  for (const e of entries) {
+    const n = e.n;
+    const keys = (rec: Record<string, unknown> | undefined, seg: string) => {
+      for (const k of Object.keys(rec ?? {})) {
+        if (readOnly(k)) reserveTrigger(`${e.path}/${seg}/${esc(k)}`, e.qid);
+      }
+    };
+    if (n.type === "set") keys(n.assign, "assign");
+    if (n.type === "http" || n.type === "mcp" || n.type === "tool")
+      keys(n.map, "map");
+    if (n.type === "subflow" || n.type === "loop") keys(n.outputs, "outputs");
+    if (
+      (n.type === "tool" || n.type === "llm" || n.type === "msg_listen") &&
+      n.saveAs !== undefined &&
+      readOnly(n.saveAs)
+    ) {
+      reserveTrigger(`${e.path}/saveAs`, e.qid);
+    }
+    // http / mcp / tool write `<id>.status` / `<id>.result`.
+    if (
+      (n.type === "http" || n.type === "mcp" || n.type === "tool") &&
+      n.id === "trigger"
+    ) {
+      reserveTrigger(`${e.path}/id`, e.qid);
+    }
+  }
   for (const sc of scopes) {
     if (sc.sub === undefined) continue;
+    for (const key of ["inputs", "variables"] as const) {
+      for (const k of Object.keys(sc.sub[key] ?? {})) {
+        if (readOnly(k)) reserveTrigger(`${sc.base}/${key}/${esc(k)}`);
+      }
+    }
+    (sc.sub.outputs ?? []).forEach((o, i) => {
+      if (readOnly(o)) reserveTrigger(`${sc.base}/outputs/${i}`);
+    });
     for (const key of ["inputs", "variables"] as const) {
       if ("lastError" in (sc.sub[key] ?? {})) {
         err(

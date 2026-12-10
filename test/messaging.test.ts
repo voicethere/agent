@@ -71,6 +71,42 @@ describe("messaging runtime", () => {
     expect("trigger" in onMessage.mock.calls[1]![0]).toBe(false);
   });
 
+  it.each([
+    ["a non-object", "oops"],
+    [
+      "a missing entry",
+      {
+        type: "message.received",
+        provider: "telegram",
+        automationId: "a1",
+        text: "hi",
+      },
+    ],
+    [
+      "an oversized text",
+      {
+        entry: "welcome",
+        type: "message.received",
+        provider: "telegram",
+        automationId: "a1",
+        text: "x".repeat(4097),
+      },
+    ],
+  ])(
+    "%s trigger is dropped and the turn runs as a plain message",
+    async (_n, trigger) => {
+      const onMessage = vi.fn();
+      defineAgent({ onMessage });
+      capture.emit(inbound({ trigger }));
+      await vi.waitFor(() =>
+        expect(sentOf("messaging_turn_done")).toHaveLength(1),
+      );
+      expect(onMessage).toHaveBeenCalledTimes(1);
+      expect("trigger" in onMessage.mock.calls[0]![0]).toBe(false);
+      expect(sentOf("messaging_turn_done")[0]!.error).toBeUndefined();
+    },
+  );
+
   it("maps messaging_message to onMessage and ends the turn once", async () => {
     const onMessage = vi.fn();
     defineAgent({ onMessage });

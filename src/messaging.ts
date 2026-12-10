@@ -9,7 +9,6 @@ export type MessagingChannel = "whatsapp" | "telegram";
 
 export type MessagingMessageType = "text" | "audio" | "interactive" | "media";
 
-/** Inbound message handed to {@link AgentHandlers.onMessage}. */
 /**
  * Set on a turn that an automation's "Run flow" started. A flow agent starts
  * at the `trigger_entry` named `entry`; a code agent decides what to do.
@@ -26,6 +25,7 @@ export interface MessageTrigger {
   text: string;
 }
 
+/** Inbound message handed to {@link AgentHandlers.onMessage}. */
 export interface MessageContext {
   sessionId: string;
   conversationId: string;

@@ -6,7 +6,7 @@ import {
   type FlowSnapshotV1,
   type FlowTriggerInput,
 } from "../../src/flow/core/index.js";
-import { makeHarness } from "./harness.js";
+import { flush, makeHarness } from "./harness.js";
 
 const model = { provider: "openrouter", model: "m", apiKeySecret: "AGENT_K" };
 
@@ -300,5 +300,223 @@ describe("trigger_entry: interpreter", () => {
     const s = make();
     await s.start(turn(trig({ entry: "deep-dive", text: "from outside" })));
     expect(sent).toEqual(["deep says from outside"]);
+  });
+});
+
+describe("trigger.* is read-only", () => {
+  const httpNode = (over: Record<string, unknown>): any => ({
+    id: "h",
+    type: "http",
+    method: "GET",
+    url: "https://example.com/x",
+    next: "bye",
+    onError: "bye",
+    ...over,
+  });
+  const cases: [string, (d: any) => void][] = [
+    [
+      "set assign",
+      (d) =>
+        d.nodes.push({
+          id: "w",
+          type: "set",
+          assign: { "trigger.text": "x" },
+          next: "bye",
+        }),
+    ],
+    [
+      "msg_listen saveAs",
+      (d) => {
+        d.nodes[3].saveAs = "trigger.text";
+      },
+    ],
+    ["http map", (d) => d.nodes.push(httpNode({ map: { "trigger.x": "/a" } }))],
+    ["node id trigger", (d) => d.nodes.push(httpNode({ id: "trigger" }))],
+  ];
+  it.each(cases)("a flow cannot write trigger.* (%s)", (_name, mutate) => {
+    const d = flow();
+    mutate(d);
+    expect(codes(validateFlow(d))).toContain("FLOW_VARIABLE_RESERVED");
+  });
+});
+
+describe("trigger_entry: sub-flow home", () => {
+  it("a trigger_entry inside a sub-flow is FLOW_SCHEMA", () => {
+    const d = flow();
+    d.subflows.x = {
+      start: "xs",
+      nodes: [
+        { id: "te", type: "trigger_entry", name: "inner", next: "xs" },
+        send("xs", "x", "xe", null),
+        { id: "xe", type: "exit" },
+      ],
+    };
+    const r = validateFlow(d);
+    expect(r.errors).toContainEqual(
+      expect.objectContaining({
+        code: "FLOW_SCHEMA",
+        path: "/subflows/x/nodes/0",
+      }),
+    );
+  });
+});
+
+describe("trigger_entry: a trigger turn interrupts what the session is doing", () => {
+  const turn = (t: FlowTriggerInput) => ({
+    trigger: t,
+    input: { text: t.text, source: "whatsapp" as const },
+  });
+
+  /** WhatsApp entry parks at a timed listen; the timeout leads to `afterTimeout`. */
+  function timed(afterTimeout: any[], extra: Record<string, unknown> = {}) {
+    return {
+      version: 2,
+      start: "hello",
+      models: { default: model },
+      ...extra,
+      nodes: [
+        { id: "hello", type: "speak", text: "Hi", next: "bye" },
+        { id: "wa", type: "channel_entry", channel: "whatsapp", next: "ask" },
+        {
+          id: "ask",
+          type: "msg_listen",
+          timeout: "PT1M",
+          next: "bye",
+          onNoInput: afterTimeout[0].id,
+        },
+        ...afterTimeout,
+        { id: "t", type: "trigger_entry", name: "welcome", next: "tSend" },
+        send("tSend", "TRIGGER", "bye"),
+        { id: "bye", type: "end", reason: "done" },
+      ],
+    };
+  }
+
+  it("a trigger cancels the parked msg_listen timer", async () => {
+    const d = timed([send("tmo", "TIMEOUT", "bye")]);
+    const v = validateFlow(d);
+    expect(v.errors).toEqual([]);
+    const h = makeHarness();
+    const sent: string[] = [];
+    const s = new FlowSession(
+      compileFlow(v.flow!),
+      {
+        ...h.effects,
+        sendText: async (t: string) => {
+          sent.push(t);
+        },
+      },
+      { sessionId: "s1", channel: "whatsapp" },
+    );
+    await s.start();
+    await s.onTrigger(turn(trig()));
+    await flush();
+    h.advance(120_000);
+    await flush();
+    expect(sent).toEqual(["TRIGGER"]);
+  });
+
+  it("a trigger during an in-flight effect aborts it", async () => {
+    const d = timed([
+      {
+        id: "tmo",
+        type: "llm",
+        instructions: "say something",
+        send: "conversation",
+        next: "late",
+        onError: "bye",
+      },
+      send("late", "LATE", "bye"),
+    ]);
+    const v = validateFlow(d);
+    expect(v.errors).toEqual([]);
+    const h = makeHarness();
+    const sent: string[] = [];
+    let signal: AbortSignal | undefined;
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const s = new FlowSession(
+      compileFlow(v.flow!),
+      {
+        ...h.effects,
+        sendText: async (t: string) => {
+          sent.push(t);
+        },
+        llm: (_req: unknown, sig: AbortSignal) => {
+          signal = sig;
+          return (async function* () {
+            await gate;
+            yield { type: "done" as const, text: "late" };
+          })();
+        },
+      },
+      { sessionId: "s1", channel: "whatsapp" },
+    );
+    await s.start();
+    h.advance(120_000);
+    await flush();
+    expect(signal).toBeDefined();
+    expect(signal!.aborted).toBe(false);
+    await s.onTrigger(turn(trig()));
+    expect(signal!.aborted).toBe(true);
+    release();
+    await flush();
+    await flush();
+    expect(sent).toEqual(["TRIGGER"]);
+  });
+
+  it("a trigger inside a language-switching sub-flow restores the language", async () => {
+    const d = {
+      version: 2,
+      start: "hello",
+      language: "en",
+      models: { default: model },
+      subflows: {
+        sf: {
+          start: "sfAsk",
+          nodes: [
+            { id: "sfAsk", type: "msg_listen", next: "sfBack" },
+            { id: "sfBack", type: "exit" },
+          ],
+        },
+      },
+      nodes: [
+        { id: "hello", type: "speak", text: "Hi", next: "bye" },
+        { id: "wa", type: "channel_entry", channel: "whatsapp", next: "call" },
+        {
+          id: "call",
+          type: "subflow",
+          flow: "sf",
+          language: "de",
+          next: "bye",
+        },
+        { id: "t", type: "trigger_entry", name: "welcome", next: "tSend" },
+        send("tSend", "TRIGGER", "bye"),
+        { id: "bye", type: "end", reason: "done" },
+      ],
+    };
+    const v = validateFlow(d);
+    expect(v.errors).toEqual([]);
+    const h = makeHarness();
+    const switches: string[] = [];
+    const s = new FlowSession(
+      compileFlow(v.flow!),
+      {
+        ...h.effects,
+        sendText: async () => {},
+        setLanguage: async (lang: string) => {
+          switches.push(lang);
+          return { ok: true as const, switched: true };
+        },
+      },
+      { sessionId: "s1", channel: "whatsapp", language: "en" },
+    );
+    await s.start();
+    expect(switches).toEqual(["de"]);
+    expect(s.variables["session.language"]).toBe("de");
+    await s.onTrigger(turn(trig()));
+    await flush();
+    expect(switches).toEqual(["de", "en"]);
+    expect(s.variables["session.language"]).toBe("en");
   });
 });

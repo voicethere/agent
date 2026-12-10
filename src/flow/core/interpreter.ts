@@ -320,6 +320,10 @@ export class FlowSession {
     this.frames = [];
     this.pendingFinal = undefined;
     this.stepSeq++;
+    // Abort an in-flight effect and chat speech, as stop() does.
+    this.cancelCurrent?.();
+    this.cancelCurrent = undefined;
+    this.cancelChatSpeech();
     this.vars["trigger.type"] = t.type;
     this.vars["trigger.provider"] = t.provider;
     this.vars["trigger.automationId"] = t.automationId;

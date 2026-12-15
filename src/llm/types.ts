@@ -20,13 +20,20 @@ export interface LlmToolResult {
   isError?: boolean;
 }
 
+export type LlmImageMimeType = "image/jpeg" | "image/png" | "image/webp";
+
+export interface LlmImage {
+  mimeType: LlmImageMimeType;
+  data: Uint8Array;
+}
+
 /**
  * `providerState` is whatever the adapter needs to replay that assistant turn
  * exactly (Anthropic: the final message `content`; Gemini: the model `parts`).
  * OpenAI and OpenRouter leave it undefined and rebuild from text + toolCalls.
  */
 export type LlmMessage =
-  | { role: "user"; text: string }
+  | { role: "user"; text: string; images?: LlmImage[] }
   | {
       role: "assistant";
       text: string;

@@ -2152,7 +2152,17 @@ async function handleMessagingMessage(
       ...(message.interactiveReplyId !== undefined
         ? { interactiveReplyId: message.interactiveReplyId }
         : {}),
-      ...(message.media !== undefined ? { media: message.media } : {}),
+      ...(message.media !== undefined
+        ? {
+            media: {
+              mimeType: message.media.mimeType,
+              bytes: message.media.bytes,
+              ...(message.media.data instanceof Uint8Array
+                ? { data: message.media.data }
+                : {}),
+            },
+          }
+        : {}),
       receivedAt: message.receivedAt,
       user: message.user,
       ...(turnContact ? { contact: turnContact } : {}),

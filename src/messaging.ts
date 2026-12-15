@@ -25,6 +25,17 @@ export interface MessageTrigger {
   text: string;
 }
 
+/**
+ * Media of an inbound message. A photo is JPEG, PNG or WebP up to 5 MB.
+ * `data` is absent for voice notes, when the photo could not be loaded, or on
+ * a runtime that does not pass it.
+ */
+export interface MessageMedia {
+  mimeType: string;
+  bytes: number;
+  data?: Uint8Array;
+}
+
 /** Inbound message handed to {@link AgentHandlers.onMessage}. */
 export interface MessageContext {
   sessionId: string;
@@ -36,7 +47,7 @@ export interface MessageContext {
   /** Speech-to-text of an inbound voice message. */
   transcript?: string | null;
   interactiveReplyId?: string;
-  media?: { mimeType: string; bytes: number };
+  media?: MessageMedia;
   receivedAt: string;
   user: { key: string; waId?: string; telegramId?: string };
   /** The conversation's contact. Absent when the project has none or the agent's `contact` config hides it. */

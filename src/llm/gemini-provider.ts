@@ -12,6 +12,7 @@ import type {
   LlmToolCall,
 } from "./types.js";
 import { lazy, loadPeerSdk } from "./peer-sdk.js";
+import { imageBase64 } from "./image.js";
 
 export interface GeminiConfig {
   apiKey: string;
@@ -22,7 +23,19 @@ function toContents(messages: LlmMessage[]): Content[] {
   const out: Content[] = [];
   for (const m of messages) {
     if (m.role === "user") {
-      out.push({ role: "user", parts: [{ text: m.text }] });
+      if (m.images && m.images.length > 0) {
+        out.push({
+          role: "user",
+          parts: [
+            ...m.images.map((img) => ({
+              inlineData: { mimeType: img.mimeType, data: imageBase64(img) },
+            })),
+            ...(m.text ? [{ text: m.text }] : []),
+          ],
+        });
+      } else {
+        out.push({ role: "user", parts: [{ text: m.text }] });
+      }
     } else if (m.role === "assistant") {
       const parts: Part[] = (m.providerState as Part[] | undefined) ?? [
         ...(m.text ? [{ text: m.text }] : []),

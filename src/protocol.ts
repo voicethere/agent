@@ -1775,7 +1775,7 @@ export interface MessagingMessage {
   text?: string;
   transcript?: string | null;
   interactiveReplyId?: string;
-  media?: { mimeType: string; bytes: number };
+  media?: { mimeType: string; bytes: number; data?: Uint8Array };
   receivedAt: string;
   user: { key: string; waId?: string; telegramId?: string };
   /** The conversation's contact, when the project has a contact store and allows it. */

@@ -18,6 +18,7 @@ import type {
   LlmToolCall,
 } from "./types.js";
 import { lazy, loadPeerSdk } from "./peer-sdk.js";
+import { imageBase64 } from "./image.js";
 
 export interface OpenAiCompatibleConfig {
   id: "openai" | "openrouter";
@@ -34,7 +35,22 @@ function toMessages(
   ];
   for (const m of messages) {
     if (m.role === "user") {
-      out.push({ role: "user", content: m.text });
+      if (m.images && m.images.length > 0) {
+        out.push({
+          role: "user",
+          content: [
+            ...(m.text ? [{ type: "text" as const, text: m.text }] : []),
+            ...m.images.map((img) => ({
+              type: "image_url" as const,
+              image_url: {
+                url: `data:${img.mimeType};base64,${imageBase64(img)}`,
+              },
+            })),
+          ],
+        });
+      } else {
+        out.push({ role: "user", content: m.text });
+      }
     } else if (m.role === "assistant") {
       const calls = m.toolCalls ?? [];
       out.push({

@@ -10,10 +10,13 @@ export { LLM_PROVIDERS, resolveModel } from "./catalog.js";
 export { withStreamBounds, toLlmError } from "./bounded-provider.js";
 export type { StreamBounds } from "./bounded-provider.js";
 export { LlmProviderError } from "./types.js";
+export { toLlmImage } from "./image.js";
 export type {
   EmbeddingsRequest,
   EmbeddingsResult,
   LlmEmbedder,
+  LlmImage,
+  LlmImageMimeType,
   LlmErrorCode,
   LlmProviderModule,
   LlmMessage,

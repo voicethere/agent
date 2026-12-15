@@ -250,6 +250,14 @@ export const CHILD_HANDLERS = {
       ok: false,
       reason: "not_available",
     }),
+  setLanguageId: (m, h) =>
+    h.reply({
+      type: "setLanguageIdResult",
+      requestId: m.requestId,
+      sessionId: m.sessionId,
+      ok: false,
+      reason: "not_available",
+    }),
   resetSpeakerEnrollment: (m, h) =>
     h.reply({
       type: "resetSpeakerEnrollmentResult",

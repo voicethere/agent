@@ -1,0 +1,8 @@
+{
+  "type": "setLanguageIdResult",
+  "requestId": "req-fixture",
+  "sessionId": "sess-fixture",
+  "ok": true,
+  "enabled": true,
+  "loadMs": 1200
+}

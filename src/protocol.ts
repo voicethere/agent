@@ -50,6 +50,8 @@ export type ParentToChildMessage =
   | SetSpeakerGateResultMessage
   | ResetSpeakerEnrollmentResultMessage
   | SpeakerGateStateMessage
+  | SetLanguageIdResultMessage
+  | LanguageIdStateMessage
   | SpeakResultMessage
   | BargeInControlAckMessage
   | AgentInterruptedMessage
@@ -88,6 +90,7 @@ export type ChildToParentMessage =
   | MessagingSendMessage
   | MessagingTurnDoneMessage
   | SetSpeakerGateMessage
+  | SetLanguageIdMessage
   | ResetSpeakerEnrollmentMessage
   | AgentLogMessage
   | AgentErrorMessage
@@ -201,6 +204,12 @@ export interface SessionStartMessage {
    * and when the node has no speaker model — treat as `{ available: false }`.
    */
   speakerGate?: SpeakerGateInfo;
+  /**
+   * Language ID of the session: whether the runner can switch it
+   * ({@link SetLanguageIdMessage}) and whether it is on. Absent on older runners
+   * - treat as `{ available: false }`.
+   */
+  languageId?: LanguageIdInfo;
   /**
    * When `true`, TTS pose / listener pose / positional panning APIs are available
    * (voice or Voice+Data). Absent on data-only or older runners — treat as `false`.
@@ -1825,3 +1834,66 @@ export type MessagingSendResultMessage = {
 } & (
   { ok: true; messageId: string; status: string } | { ok: false; code: string }
 );
+
+/** Language ID state advertised in {@link SessionStartMessage.languageId}. */
+export type LanguageIdInfo = {
+  available: boolean;
+  enabled?: boolean;
+};
+
+/**
+ * Ask the runner to switch language ID on or off for a live session, or for one
+ * client of it when `clientId` is set. Applies from the next utterance.
+ */
+export interface SetLanguageIdMessage {
+  type: "setLanguageId";
+  requestId: string;
+  sessionId: string;
+  enabled: boolean;
+  clientId?: string;
+}
+
+/**
+ * Runner answer to a {@link SetLanguageIdMessage}. `loadMs` is the wait for the
+ * model: 0 when it was already loaded and when language ID was switched off.
+ */
+export type SetLanguageIdResultMessage =
+  | {
+      type: "setLanguageIdResult";
+      requestId: string;
+      sessionId?: string;
+      ok: true;
+      enabled: boolean;
+      loadMs: number;
+    }
+  | {
+      type: "setLanguageIdResult";
+      requestId: string;
+      sessionId?: string;
+      ok: false;
+      reason: "not_available" | "load_failed" | "timeout";
+    };
+
+/**
+ * The runner changed the session-wide language ID state without being asked, so
+ * the cached state returned by {@link getLanguageId} follows it. Sent when
+ * language ID is switched on because speech-to-text was switched on later.
+ */
+export interface LanguageIdStateMessage {
+  type: "languageIdState";
+  sessionId: string;
+  enabled: boolean;
+}
+
+/** Result returned by {@link setLanguageId}. */
+export type SetLanguageIdResult =
+  | { ok: true; enabled: boolean; loadMs: number }
+  | {
+      ok: false;
+      reason:
+        | "not_available"
+        | "load_failed"
+        | "timeout"
+        | "invalid"
+        | "session_ended";
+    };

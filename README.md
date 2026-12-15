@@ -327,26 +327,28 @@ On plans that include project Redis, the runner injects **`AGENT_REDIS_URL`** in
 
 For inbound HTTP webhooks, configure **`AGENT_WEBHOOK_SIGNING_SECRET`** in project settings. The runner forwards the exact request bytes on process-wide **`onWebhook`** IPC (not session-queued). Verify HMAC on `ctx.body` before `JSON.parse` — VoiceThere does not verify signatures in the SDK. See [`templates/webhooks/agent.ts`](./templates/webhooks/agent.ts).
 
-| Export                                                                                       | Purpose                                                                                                                                                          |
-| -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `defineAgent`                                                                                | Register handlers including `onUserLanguage`, `onVoiceLanguageChanged`, `onSessionStart`, …                                                                      |
-| `SpeechEvent`, `SpeechEventType`                                                             | Re-exported **types** from `@node-webrtc-rust/sdk/voice` (includes `voice_language_changed`, …)                                                                  |
-| `SPEECH_EVENT_TYPE`                                                                          | Import from `@node-webrtc-rust/sdk/voice` (runtime constants; not bundled into child)                                                                            |
-| `speak`                                                                                      | Request parent TTS; `speak(sessionId, text, { interruptible: false })` keeps caller speech from cutting it                                                       |
-| `setVoiceLanguage`                                                                           | Change STT, TTS, or the vendor for one live session (`scope`, VoiceThere catalog ids, cloud vendors).                                                            |
-| `prepareVoiceLanguage`                                                                       | Warm the pools for a language without switching; resolves `{ ok, ready, reason }` (50 s timeout on older runners).                                               |
-| `replayLastUtterance`                                                                        | Run the caller's last utterance through the current STT again; the final arrives with `replay: true` (10 s timeout).                                             |
-| `getVoiceLanguageSwitchSettings`                                                             | Project wait/ready messages and timing from `session_start`; `undefined` on older runners.                                                                       |
-| `getVoiceLanguage`                                                                           | Last known ISO 639-1 from a successful switch ack or LID / `voice_language_changed` events.                                                                      |
-| `isVoiceLanguageSwitchAvailable`                                                             | `true` when `session_start.voiceLanguageSwitchAvailable` was set (runner supports agent IPC).                                                                    |
-| `setSpeakerGate`                                                                             | Change the caller speaker gate (`mode`: `disabled`, `auto`, `manual`; `bargeIn`: `caller_only`, `anyone`) for one live session; applies from the next utterance. |
-| `resetSpeakerEnrollment`                                                                     | Forget the enrolled caller; the next utterance enrolls again.                                                                                                    |
-| `getSpeakerGate`                                                                             | `{ available, mode?, bargeIn? }`: whether the runner has a speaker gate for the session and its current mode.                                                    |
-| `isRunnerLidAutoSwitchEnabled`                                                               | `true` when `session_start.env.SHERPA_LID_AUTO_SWITCH` is truthy (runner auto-switch; optional in env).                                                          |
-| `startRecording` / `pauseRecording` / `resumeRecording` / `stopRecording`                    | Request parent conversation recording control                                                                                                                    |
-| `setConversationHistoryEnabled` / `enableConversationHistory` / `disableConversationHistory` | Stop or resume conversation history storage for one session                                                                                                      |
-| `agentLog`                                                                                   | Forward structured logs to parent                                                                                                                                |
-| `ParentToChildMessage` / `ChildToParentMessage`                                              | IPC contract shared with the VoiceThere agent runner                                                                                                             |
+| Export                                                                                       | Purpose                                                                                                                                                               |
+| -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `defineAgent`                                                                                | Register handlers including `onUserLanguage`, `onVoiceLanguageChanged`, `onSessionStart`, …                                                                           |
+| `SpeechEvent`, `SpeechEventType`                                                             | Re-exported **types** from `@node-webrtc-rust/sdk/voice` (includes `voice_language_changed`, …)                                                                       |
+| `SPEECH_EVENT_TYPE`                                                                          | Import from `@node-webrtc-rust/sdk/voice` (runtime constants; not bundled into child)                                                                                 |
+| `speak`                                                                                      | Request parent TTS; `speak(sessionId, text, { interruptible: false })` keeps caller speech from cutting it                                                            |
+| `setVoiceLanguage`                                                                           | Change STT, TTS, or the vendor for one live session (`scope`, VoiceThere catalog ids, cloud vendors).                                                                 |
+| `prepareVoiceLanguage`                                                                       | Warm the pools for a language without switching; resolves `{ ok, ready, reason }` (50 s timeout on older runners).                                                    |
+| `replayLastUtterance`                                                                        | Run the caller's last utterance through the current STT again; the final arrives with `replay: true` (10 s timeout).                                                  |
+| `getVoiceLanguageSwitchSettings`                                                             | Project wait/ready messages and timing from `session_start`; `undefined` on older runners.                                                                            |
+| `getVoiceLanguage`                                                                           | Last known ISO 639-1 from a successful switch ack or LID / `voice_language_changed` events.                                                                           |
+| `isVoiceLanguageSwitchAvailable`                                                             | `true` when `session_start.voiceLanguageSwitchAvailable` was set (runner supports agent IPC).                                                                         |
+| `setSpeakerGate`                                                                             | Change the caller speaker gate (`mode`: `disabled`, `auto`, `manual`; `bargeIn`: `caller_only`, `anyone`) for one live session; applies from the next utterance.      |
+| `resetSpeakerEnrollment`                                                                     | Forget the enrolled caller; the next utterance enrolls again.                                                                                                         |
+| `getSpeakerGate`                                                                             | `{ available, mode?, bargeIn? }`: whether the runner has a speaker gate for the session and its current mode.                                                         |
+| `setLanguageId`                                                                              | Switch language ID on or off for one live session, or one client with `clientId`; applies from the next utterance. Resolves `{ ok, enabled, loadMs }` (25 s timeout). |
+| `getLanguageId`                                                                              | `{ available, enabled? }`: whether the runner can switch language ID for the session and whether it is on.                                                            |
+| `isRunnerLidAutoSwitchEnabled`                                                               | `true` when `session_start.env.SHERPA_LID_AUTO_SWITCH` is truthy (runner auto-switch; optional in env).                                                               |
+| `startRecording` / `pauseRecording` / `resumeRecording` / `stopRecording`                    | Request parent conversation recording control                                                                                                                         |
+| `setConversationHistoryEnabled` / `enableConversationHistory` / `disableConversationHistory` | Stop or resume conversation history storage for one session                                                                                                           |
+| `agentLog`                                                                                   | Forward structured logs to parent                                                                                                                                     |
+| `ParentToChildMessage` / `ChildToParentMessage`                                              | IPC contract shared with the VoiceThere agent runner                                                                                                                  |
 
 ### Runner runtime subpath (minimal shared sandbox API)
 
@@ -523,6 +525,25 @@ if (!gate.ok)
 ```
 
 `setSpeakerGate` resolves `{ ok: true, mode, bargeIn }` or `{ ok: false, reason }` with `reason` `not_available` (older runner, or a node without the speaker model), `invalid` (unknown mode or policy), `timeout` (no answer in 10 seconds) or `session_ended` (the session ended while the request was pending). `resetSpeakerEnrollment` resolves the same way. The mode you asked for and the mode in effect can differ: if the speaker model fails to load, the runner falls back to `disabled` and tells the agent, so `getSpeakerGate(sessionId)` returns the mode in effect, not the one last requested. Read `ctx.speakerGate.available` in `onSessionStart` to find out up front. See [`templates/speaker-gate`](./templates/speaker-gate/README.md) for all three modes, and `/docs/speaker-gate` on the platform for the project settings.
+
+### Language ID
+
+Language ID detects which language the caller speaks and delivers it as `onUserLanguage`. A project can leave it off at the start of a call and let the agent switch it on later, for instance when the caller asks for another language.
+
+```ts
+const lid = await setLanguageId(sessionId, { enabled: true });
+if (!lid.ok)
+  agentLog(
+    "warn",
+    "language id unavailable",
+    { reason: lid.reason },
+    sessionId,
+  );
+```
+
+The change applies from the next utterance. Language ID needs speech-to-text on to produce a language. The first switch on waits for the model to load, and `loadMs` in the result says how long that took (0 when it was already loaded, or when you switch it off). Read `ctx.languageId?.available` in `onSessionStart` to find out up front. Pass `clientId` to switch it for one client only; that leaves the session state unchanged.
+
+`setLanguageId` resolves `{ ok: true, enabled, loadMs }` or `{ ok: false, reason }` with `reason` `not_available` (older runner, or a session without language ID; nothing is sent), `load_failed`, `timeout` (no answer in 25 seconds), `invalid` (`enabled` is not a boolean) or `session_ended`. `getLanguageId(sessionId)` returns `{ available, enabled? }`. The runner can also switch language ID on by itself when speech-to-text is switched on later, so read `getLanguageId` instead of keeping your own copy. If you send two switches in a row, the state follows the one you sent last, whatever order the answers arrive in.
 
 ## Controlling agent speech
 

@@ -83,6 +83,10 @@ import type {
   MessagingSendMessage,
   ResetSpeakerEnrollmentResult,
   ResetSpeakerEnrollmentResultMessage,
+  SetLanguageIdResult,
+  SetLanguageIdResultMessage,
+  LanguageIdInfo,
+  LanguageIdStateMessage,
   SetSpeakerGateResult,
   SetSpeakerGateResultMessage,
   SpeakerGateBargeInPolicy,
@@ -178,6 +182,13 @@ export interface SessionContext {
   mixAvailable: boolean;
   /** `true` when runner {@link setVoiceLanguage} IPC is available for this session. */
   voiceLanguageSwitchAvailable: boolean;
+  /**
+   * Language ID of the session. Present only when the runner can switch it with
+   * {@link setLanguageId} (`available` is then `true`); `enabled` is whether it
+   * was on at that point. Absent on older runners. Use {@link getLanguageId} for
+   * the current state after a switch.
+   */
+  languageId?: LanguageIdInfo;
   /**
    * Caller speaker gate of the session. Present only when the runner can switch
    * it with {@link setSpeakerGate} (`available` is then `true`); `mode` is the
@@ -652,6 +663,32 @@ function isSpeakerGateStateMessage(
   );
 }
 
+function isSetLanguageIdResultMessage(
+  value: unknown,
+): value is SetLanguageIdResultMessage {
+  if (!value || typeof value !== "object") return false;
+  const msg = value as { type?: string; requestId?: unknown };
+  return (
+    msg.type === "setLanguageIdResult" && typeof msg.requestId === "string"
+  );
+}
+
+function isLanguageIdStateMessage(
+  value: unknown,
+): value is LanguageIdStateMessage {
+  if (!value || typeof value !== "object") return false;
+  const msg = value as {
+    type?: string;
+    sessionId?: unknown;
+    enabled?: unknown;
+  };
+  return (
+    msg.type === "languageIdState" &&
+    typeof msg.sessionId === "string" &&
+    typeof msg.enabled === "boolean"
+  );
+}
+
 function isResetSpeakerEnrollmentResultMessage(
   value: unknown,
 ): value is ResetSpeakerEnrollmentResultMessage {
@@ -765,6 +802,8 @@ function isParentMessage(value: unknown): value is ParentToChildMessage {
     msg.type === "setSpeakerGateResult" ||
     msg.type === "resetSpeakerEnrollmentResult" ||
     msg.type === "speaker_gate_state" ||
+    msg.type === "setLanguageIdResult" ||
+    msg.type === "languageIdState" ||
     msg.type === "speak_result" ||
     msg.type === "barge_in_control_ack" ||
     msg.type === "agent_interrupted" ||
@@ -797,6 +836,8 @@ type SessionScopedParentMessage = Exclude<
   | SetSpeakerGateResultMessage
   | ResetSpeakerEnrollmentResultMessage
   | SpeakerGateStateMessage
+  | SetLanguageIdResultMessage
+  | LanguageIdStateMessage
   | SpeakResultMessage
   | BargeInControlAckMessage
   | SessionTimeLimitControlAckMessage
@@ -935,6 +976,33 @@ const pendingSpeakerGateStateBySessionId = new Map<
   string,
   SpeakerGateStateMessage
 >();
+/** Cached when `session_start` arrives (not when its queued task runs), updated by a successful session-wide switch and by `languageIdState`, until `session_end`. */
+const languageIdBySessionId = new Map<string, LanguageIdInfo>();
+/** Above the runner's own 20 second wait for the model; an older runner never answers. */
+const LANGUAGE_ID_ACK_TIMEOUT_MS = 25_000;
+const pendingLanguageIdAcks = new Map<
+  string,
+  {
+    sessionId: string;
+    /** Sent without `clientId`, so its answer changes the session state. */
+    sessionWide: boolean;
+    seq: number;
+    resolve: (result: SetLanguageIdResult) => void;
+    timer: ReturnType<typeof setTimeout>;
+  }
+>();
+/** Number of the last session-wide switch sent. Never reset, so numbers stay ordered across a repeated `session_start`. */
+let languageIdSeq = 0;
+/**
+ * A `languageIdState` that arrived before `session_start`. Applied once when
+ * `session_start` arrives and caches its `languageId`, dropped on `session_end`.
+ */
+const pendingLanguageIdStateBySessionId = new Map<
+  string,
+  LanguageIdStateMessage
+>();
+/** Number of the last session-wide switch whose answer was applied, per session. */
+const languageIdAppliedSeqBySessionId = new Map<string, number>();
 const pendingSpeakerResets = new Map<
   string,
   {
@@ -1609,6 +1677,59 @@ function handleSetSpeakerGateResult(
   pending.resolve({ ok: false, reason: message.reason });
 }
 
+function handleSetLanguageIdResult(message: SetLanguageIdResultMessage): void {
+  const pending = pendingLanguageIdAcks.get(message.requestId);
+  if (!pending) return;
+  clearTimeout(pending.timer);
+  pendingLanguageIdAcks.delete(message.requestId);
+  if (!message.ok) {
+    pending.resolve({ ok: false, reason: message.reason });
+    return;
+  }
+  if (pending.sessionWide) {
+    // Answers can arrive in any order: the request sent last decides.
+    const applied = languageIdAppliedSeqBySessionId.get(pending.sessionId) ?? 0;
+    if (pending.seq > applied) {
+      languageIdAppliedSeqBySessionId.set(pending.sessionId, pending.seq);
+      languageIdBySessionId.set(pending.sessionId, {
+        available: true,
+        enabled: message.enabled,
+      });
+    }
+  }
+  pending.resolve({
+    ok: true,
+    enabled: message.enabled,
+    loadMs: message.loadMs,
+  });
+}
+
+function handleLanguageIdState(message: LanguageIdStateMessage): void {
+  if (endedSessionIds.has(message.sessionId)) return;
+  const prev = languageIdBySessionId.get(message.sessionId);
+  if (!prev) {
+    pendingLanguageIdStateBySessionId.set(message.sessionId, message);
+    return;
+  }
+  if (!prev.available) return;
+  languageIdBySessionId.set(message.sessionId, {
+    available: true,
+    enabled: message.enabled,
+  });
+}
+
+function clearPendingLanguageIdAcks(
+  reason: "not_available" | "session_ended",
+  sessionId?: string,
+): void {
+  for (const [requestId, pending] of pendingLanguageIdAcks) {
+    if (sessionId !== undefined && pending.sessionId !== sessionId) continue;
+    clearTimeout(pending.timer);
+    pendingLanguageIdAcks.delete(requestId);
+    pending.resolve({ ok: false, reason });
+  }
+}
+
 function handleResetSpeakerEnrollmentResult(
   message: ResetSpeakerEnrollmentResultMessage,
 ): void {
@@ -1946,6 +2067,7 @@ function sendParentMessage(message: unknown): void {
     msgType === "voice_language_prepare" ||
     msgType === "voice_replay_last" ||
     msgType === "setSpeakerGate" ||
+    msgType === "setLanguageId" ||
     msgType === "resetSpeakerEnrollment"
   ) {
     process.send?.(message as never);
@@ -2435,6 +2557,12 @@ async function handleWebhookMessage(
   }
 }
 
+/** `{ languageId }` for a session context, or nothing when language ID is not available. */
+function languageIdOf(sessionId: string): { languageId?: LanguageIdInfo } {
+  const info = languageIdBySessionId.get(sessionId);
+  return info?.available ? { languageId: info } : {};
+}
+
 /** `{ speakerGate }` for a session context, or nothing when the gate is not available. */
 function speakerGateOf(sessionId: string): { speakerGate?: SpeakerGateInfo } {
   const gate = speakerGateBySessionId.get(sessionId);
@@ -2619,6 +2747,7 @@ async function handleParentMessage(
         voiceLanguageSwitchAvailable:
           message.voiceLanguageSwitchAvailable ?? false,
         ...speakerGateOf(message.sessionId),
+        ...languageIdOf(message.sessionId),
         ttsPoseAvailable: message.ttsPoseAvailable ?? false,
         speakControlAvailable: message.speakControlAvailable ?? false,
         sessionTimeLimitAvailable: message.sessionTimeLimitAvailable ?? false,
@@ -2666,6 +2795,7 @@ async function handleParentMessage(
           voiceLanguageSwitchAvailableBySessionId.get(message.sessionId) ??
           false,
         ...speakerGateOf(message.sessionId),
+        ...languageIdOf(message.sessionId),
         ttsPoseAvailable:
           ttsPoseAvailableBySessionId.get(message.sessionId) ?? false,
         speakControlAvailable:
@@ -2929,6 +3059,7 @@ async function handleParentMessage(
           voiceLanguageSwitchAvailableBySessionId.get(message.sessionId) ??
           false,
         ...speakerGateOf(message.sessionId),
+        ...languageIdOf(message.sessionId),
         ttsPoseAvailable:
           ttsPoseAvailableBySessionId.get(message.sessionId) ?? false,
         speakControlAvailable:
@@ -3111,6 +3242,14 @@ export function defineAgent(handlers: AgentHandlers): void {
       handleSetSpeakerGateResult(message);
       return;
     }
+    if (isSetLanguageIdResultMessage(message)) {
+      handleSetLanguageIdResult(message);
+      return;
+    }
+    if (isLanguageIdStateMessage(message)) {
+      handleLanguageIdState(message);
+      return;
+    }
     if (isResetSpeakerEnrollmentResultMessage(message)) {
       handleResetSpeakerEnrollmentResult(message);
       return;
@@ -3136,6 +3275,10 @@ export function defineAgent(handlers: AgentHandlers): void {
       endedSessionIds.add(message.sessionId);
       pendingSpeakerGateStateBySessionId.delete(message.sessionId);
       clearPendingSpeakerRequestsForSession(message.sessionId, "session_ended");
+      languageIdBySessionId.delete(message.sessionId);
+      pendingLanguageIdStateBySessionId.delete(message.sessionId);
+      languageIdAppliedSeqBySessionId.delete(message.sessionId);
+      clearPendingLanguageIdAcks("session_ended", message.sessionId);
       clearPendingSpeakForSession(message.sessionId, "session_ended");
       clearPendingRecordingAcksForSession(message.sessionId, "session_ended");
       clearPendingTelephonyAcksForSession(message.sessionId, "session_ended");
@@ -3168,6 +3311,20 @@ export function defineAgent(handlers: AgentHandlers): void {
     if (message.type === "session_start") {
       endedSessionIds.delete(message.sessionId);
       inboundBySession.clear(message.sessionId);
+      {
+        const earlyLanguageId = pendingLanguageIdStateBySessionId.get(
+          message.sessionId,
+        );
+        pendingLanguageIdStateBySessionId.delete(message.sessionId);
+        languageIdBySessionId.set(
+          message.sessionId,
+          message.languageId?.available === true
+            ? earlyLanguageId
+              ? { available: true, enabled: earlyLanguageId.enabled }
+              : message.languageId
+            : { available: false },
+        );
+      }
     }
 
     inboundBySession.enqueue(message.sessionId, async (_signal, context) => {
@@ -3557,6 +3714,10 @@ export function resetAgentIpcStateForTests(): void {
   voiceLanguageSwitchAvailableBySessionId.clear();
   speakerGateBySessionId.clear();
   pendingSpeakerGateStateBySessionId.clear();
+  languageIdBySessionId.clear();
+  pendingLanguageIdStateBySessionId.clear();
+  languageIdSeq = 0;
+  languageIdAppliedSeqBySessionId.clear();
   voiceLanguageSwitchSettingsBySessionId.clear();
   lastVoiceLanguageBySessionId.clear();
   lastVoiceLanguageByClient.clear();
@@ -3615,6 +3776,7 @@ export function resetAgentIpcStateForTests(): void {
   clearPendingSttAcks("reset");
   clearPendingVoiceLanguageAcks("reset");
   clearPendingSpeakerGateAcks("not_available");
+  clearPendingLanguageIdAcks("not_available");
   for (const sessionId of messagingSessionIds()) {
     clearMessagingForSession(sessionId);
   }
@@ -4625,6 +4787,67 @@ export function setSpeakerGate(
       sessionId,
       ...(mode !== undefined ? { mode } : {}),
       ...(bargeIn !== undefined ? { bargeIn } : {}),
+    });
+  });
+}
+
+/**
+ * Language ID state of the session: `available` and whether it is `enabled`.
+ * After a successful session-wide {@link setLanguageId} it holds the state the
+ * runner confirmed; the runner can also change it itself (switching
+ * speech-to-text on can switch language ID on). `{ available: false }` on older
+ * runners and for unknown sessions.
+ */
+export function getLanguageId(sessionId: string): LanguageIdInfo {
+  return languageIdBySessionId.get(sessionId) ?? { available: false };
+}
+
+/**
+ * Switch language ID on or off for one live session, or for one client of it
+ * with `clientId`. It applies from the next utterance and needs speech-to-text
+ * on to produce a language. Switching on waits for the model to load, which is
+ * why the answer can take a while: `loadMs` says how long. Resolves
+ * `{ ok: false, reason }` with `"not_available"` (older runner, or the session
+ * has no language ID; nothing is sent), `"load_failed"`, `"timeout"` (the runner
+ * does not answer within 25 seconds), `"invalid"` (`enabled` is not a boolean)
+ * or `"session_ended"`. The session state follows the request sent last, not
+ * the answer that arrives last; a switch for one client leaves it unchanged.
+ */
+export function setLanguageId(
+  sessionId: string,
+  update: { enabled: boolean; clientId?: string },
+): Promise<SetLanguageIdResult> {
+  const { enabled, clientId } = update ?? {};
+  if (typeof enabled !== "boolean") {
+    return Promise.resolve({ ok: false, reason: "invalid" });
+  }
+  if (!isVoicethereAgentChild() || !getLanguageId(sessionId).available) {
+    return Promise.resolve({ ok: false, reason: "not_available" });
+  }
+  const requestId = randomUUID();
+  const sessionWide = clientId === undefined;
+  let seq = 0;
+  if (sessionWide) {
+    seq = ++languageIdSeq;
+  }
+  return new Promise<SetLanguageIdResult>((resolve) => {
+    const timer = setTimeout(() => {
+      pendingLanguageIdAcks.delete(requestId);
+      resolve({ ok: false, reason: "timeout" });
+    }, LANGUAGE_ID_ACK_TIMEOUT_MS);
+    pendingLanguageIdAcks.set(requestId, {
+      sessionId,
+      sessionWide,
+      seq,
+      resolve,
+      timer,
+    });
+    sendParentMessage({
+      type: "setLanguageId",
+      requestId,
+      sessionId,
+      enabled,
+      ...(clientId !== undefined ? { clientId } : {}),
     });
   });
 }

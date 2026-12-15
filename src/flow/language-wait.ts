@@ -32,11 +32,11 @@ export const FLOW_LANGUAGE_WAIT_MESSAGE_AFTER_MS = 1_200;
 
 /**
  * Longest wait for the pools of a flow language switch, all prepare attempts
- * included. Provisional: sized from the staging measurement of a cold switch
- * (cold TTS wake about 7 s, cold STT and TTS both longer); the final value is
- * set before the release.
+ * included. About twice the slowest cold switch measured on staging (STT and
+ * TTS pool both at 0 replicas, 10 samples on 2026-12-15: request to first audio
+ * p50 9.6 s, max 11.6 s), and more than one runner attempt (20 s).
  */
-export const FLOW_LANGUAGE_SWITCH_TOTAL_MS = 45_000;
+export const FLOW_LANGUAGE_SWITCH_TOTAL_MS = 25_000;
 
 /** Two prepare attempts start at least this far apart (no tight loop on a runner that answers not-ready at once). */
 export const FLOW_LANGUAGE_PREPARE_MIN_GAP_MS = 1_000;

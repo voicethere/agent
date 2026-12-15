@@ -6,6 +6,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+## [0.59.0] - 2026-12-15
+
 ### Added
 
 - Photos on WhatsApp. `MessageContext.media` is a new `MessageMedia` (`mimeType`, `bytes`, `data?`): for a photo (JPEG, PNG or WebP, up to 5 MB), `data` holds the bytes. `MessagingMessage.media.data` carries them over the protocol.

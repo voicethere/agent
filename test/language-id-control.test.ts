@@ -507,6 +507,73 @@ describe("language id control: session lifecycle and context", () => {
     expect(getLanguageId(SESSION)).toEqual({ available: true, enabled: true });
   });
 
+  async function heldStart(): Promise<{
+    capture: Capture;
+    release: () => void;
+  }> {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const capture = setup({ onAgentStart: () => gate });
+    return { capture, release };
+  }
+
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const startMsg = {
+    type: "session_start",
+    sessionId: SESSION,
+    env: {},
+    languageId: { available: true, enabled: false },
+  };
+
+  it("a repeated session_start while onAgentStart is pending keeps a later languageIdState", async () => {
+    const { capture, release } = await heldStart();
+    capture.emit(startMsg);
+    await tick();
+    capture.emit(startMsg);
+    await tick();
+    capture.emit({
+      type: "languageIdState",
+      sessionId: SESSION,
+      enabled: true,
+    });
+    await tick();
+    release();
+    await acks(capture, 0);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(getLanguageId(SESSION)).toEqual({ available: true, enabled: true });
+  });
+
+  it("a restart while onAgentStart is pending keeps a later languageIdState", async () => {
+    const { capture, release } = await heldStart();
+    capture.emit(startMsg);
+    await tick();
+    capture.emit({ type: "session_end", sessionId: SESSION });
+    await tick();
+    capture.emit(startMsg);
+    await tick();
+    capture.emit({
+      type: "languageIdState",
+      sessionId: SESSION,
+      enabled: true,
+    });
+    await tick();
+    release();
+    await acks(capture, 0);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(getLanguageId(SESSION)).toEqual({ available: true, enabled: true });
+  });
+
+  it("exposes languageId in onSessionStart", async () => {
+    const seen: unknown[] = [];
+    const capture = setup({
+      onSessionStart: (ctx) => void seen.push(ctx.languageId),
+    });
+    await startSession(capture, { available: true, enabled: false });
+    expect(seen).toEqual([{ available: true, enabled: false }]);
+  });
+
   it("an early languageIdState is used once", async () => {
     const capture = setup();
     capture.emit({

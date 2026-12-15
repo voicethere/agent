@@ -976,7 +976,7 @@ const pendingSpeakerGateStateBySessionId = new Map<
   string,
   SpeakerGateStateMessage
 >();
-/** Cached from `session_start.languageId`, updated by a successful session-wide switch and by `languageIdState`, until `session_end`. */
+/** Cached when `session_start` arrives (not when its queued task runs), updated by a successful session-wide switch and by `languageIdState`, until `session_end`. */
 const languageIdBySessionId = new Map<string, LanguageIdInfo>();
 /** Above the runner's own 20 second wait for the model; an older runner never answers. */
 const LANGUAGE_ID_ACK_TIMEOUT_MS = 25_000;
@@ -994,8 +994,8 @@ const pendingLanguageIdAcks = new Map<
 /** Number of the last session-wide switch sent. Never reset, so numbers stay ordered across a repeated `session_start`. */
 let languageIdSeq = 0;
 /**
- * A `languageIdState` that arrived before the child processed `session_start`.
- * Applied once when `session_start` caches its `languageId`, dropped on `session_end`.
+ * A `languageIdState` that arrived before `session_start`. Applied once when
+ * `session_start` arrives and caches its `languageId`, dropped on `session_end`.
  */
 const pendingLanguageIdStateBySessionId = new Map<
   string,
@@ -2714,20 +2714,6 @@ async function handleParentMessage(
             : initial,
         );
       }
-      {
-        const earlyLanguageId = pendingLanguageIdStateBySessionId.get(
-          message.sessionId,
-        );
-        pendingLanguageIdStateBySessionId.delete(message.sessionId);
-        languageIdBySessionId.set(
-          message.sessionId,
-          message.languageId?.available === true
-            ? earlyLanguageId
-              ? { available: true, enabled: earlyLanguageId.enabled }
-              : message.languageId
-            : { available: false },
-        );
-      }
       if (message.voiceLanguageSwitch) {
         voiceLanguageSwitchSettingsBySessionId.set(
           message.sessionId,
@@ -3004,10 +2990,6 @@ async function handleParentMessage(
       speakerGateBySessionId.delete(message.sessionId);
       pendingSpeakerGateStateBySessionId.delete(message.sessionId);
       clearPendingSpeakerRequestsForSession(message.sessionId, "session_ended");
-      languageIdBySessionId.delete(message.sessionId);
-      pendingLanguageIdStateBySessionId.delete(message.sessionId);
-      languageIdAppliedSeqBySessionId.delete(message.sessionId);
-      clearPendingLanguageIdAcks("session_ended", message.sessionId);
       voiceLanguageSwitchSettingsBySessionId.delete(message.sessionId);
       lastVoiceLanguageBySessionId.delete(message.sessionId);
       ttsPoseAvailableBySessionId.delete(message.sessionId);
@@ -3295,6 +3277,7 @@ export function defineAgent(handlers: AgentHandlers): void {
       clearPendingSpeakerRequestsForSession(message.sessionId, "session_ended");
       languageIdBySessionId.delete(message.sessionId);
       pendingLanguageIdStateBySessionId.delete(message.sessionId);
+      languageIdAppliedSeqBySessionId.delete(message.sessionId);
       clearPendingLanguageIdAcks("session_ended", message.sessionId);
       clearPendingSpeakForSession(message.sessionId, "session_ended");
       clearPendingRecordingAcksForSession(message.sessionId, "session_ended");
@@ -3328,6 +3311,20 @@ export function defineAgent(handlers: AgentHandlers): void {
     if (message.type === "session_start") {
       endedSessionIds.delete(message.sessionId);
       inboundBySession.clear(message.sessionId);
+      {
+        const earlyLanguageId = pendingLanguageIdStateBySessionId.get(
+          message.sessionId,
+        );
+        pendingLanguageIdStateBySessionId.delete(message.sessionId);
+        languageIdBySessionId.set(
+          message.sessionId,
+          message.languageId?.available === true
+            ? earlyLanguageId
+              ? { available: true, enabled: earlyLanguageId.enabled }
+              : message.languageId
+            : { available: false },
+        );
+      }
     }
 
     inboundBySession.enqueue(message.sessionId, async (_signal, context) => {

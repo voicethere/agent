@@ -6,6 +6,14 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+### Added
+
+- Flow language switch on a voice session waits for the pools and says so. A `subflow` or `loop` node with `language` now prepares the target pools first; when that takes longer than 1.2 s the agent speaks one wait message in the language being left (`filler`, not interruptible; the project's `waitMessages` text, else the built-in text), and sends `setVoiceLanguage` only once the pools are ready. The whole wait is capped at `FLOW_LANGUAGE_SWITCH_TOTAL_MS` (25 s); past it the node raises `LANGUAGE_SWITCH_FAILED` and takes `onError`, and no switch request is sent that could land late. `waitMessageMode: "off"` turns the message off. A warm switch is silent. Logs: `language_switch_wait`.
+
+### Notes
+
+- A runner that sends no language-switch settings keeps the old path: `setVoiceLanguage` directly, no message, no cap.
+
 ## [0.59.0] - 2026-12-15
 
 ### Added

@@ -8,6 +8,7 @@ import type { CompiledFlow, CompiledNode } from "./compile.js";
 import type {
   FlowEffects,
   FlowHttpRequest,
+  FlowImage,
   FlowSpeakHandle,
 } from "./effects.js";
 import { resolvePointer } from "./json-pointer.js";
@@ -18,6 +19,18 @@ import { renderTemplate, type TemplatePart } from "./template.js";
 import type { FlowTraceEvent } from "./trace.js";
 import { FLOW_LOOP_MAX } from "./types.js";
 import type { FlowChannel, FlowNodeType } from "./types.js";
+
+/** Photos kept in memory for one open session: newest first, at most this many. */
+export const FLOW_PHOTOS_MAX = 4;
+/** Photos kept in memory for one open session: at most this many bytes in total. */
+export const FLOW_PHOTO_BYTES_MAX = 10 * 1024 * 1024;
+
+/** One turn of the in-memory conversation. `image` never reaches a snapshot, trace or classifier. */
+interface HistoryItem {
+  role: "user" | "assistant";
+  text: string;
+  image?: FlowImage;
+}
 
 /** Most recent history turns kept in a snapshot. */
 export const FLOW_SNAPSHOT_HISTORY_MAX = 50;
@@ -103,6 +116,12 @@ export interface UserInputOptions {
   wasVoice?: boolean;
   /** Participant whose input this is. A `speak` node answers that participant unless it names another. */
   clientId?: string;
+  /**
+   * The message was a photo. `text` is its caption, or `[Photo]` without one.
+   * `loaded` is false when the bytes could not be read; `image` holds them
+   * otherwise. The bytes stay in memory and never reach a snapshot.
+   */
+  photo?: { loaded: boolean; image?: FlowImage };
 }
 
 /** The automation trigger that starts a turn (readable as `trigger.*`). */
@@ -204,7 +223,9 @@ export class FlowSession {
 
   private vars: Record<string, unknown> = {};
   private frames: Frame[] = [];
-  private history: { role: "user" | "assistant"; text: string }[] = [];
+  private history: HistoryItem[] = [];
+  /** The photo of the latest input, or undefined when that input had none. */
+  private turnImage: FlowImage | undefined;
   private nodeIndex: number;
   private channel: FlowChannel;
   private pendingFinal: UserInput | undefined;
@@ -271,7 +292,7 @@ export class FlowSession {
   }
 
   get conversation(): { role: "user" | "assistant"; text: string }[] {
-    return this.history.map((h) => ({ ...h }));
+    return this.history.map((h) => ({ role: h.role, text: h.text }));
   }
 
   /** Starts at the entry; with a trigger turn, at that trigger's entry instead. */
@@ -329,6 +350,7 @@ export class FlowSession {
     this.vars["trigger.automationId"] = t.automationId;
     this.vars["trigger.text"] = t.text;
     this.vars["trigger.entry"] = t.entry;
+    this.turnImage = undefined;
     if (turn.input && turn.input.text !== "") {
       const { text, ...o } = turn.input;
       this.applyInput({ text, ...o }, []);
@@ -435,7 +457,7 @@ export class FlowSession {
       vars: { ...this.vars },
       history: this.history
         .slice(-FLOW_SNAPSHOT_HISTORY_MAX)
-        .map((h) => ({ ...h })),
+        .map((h) => ({ role: h.role, text: h.text })),
       ...(frames.length > 0 ? { frames } : {}),
       ...(w &&
       (node.type === "msg_listen" ||
@@ -911,9 +933,46 @@ export class FlowSession {
       delete this.vars["last.language"];
       changed.push("last.language");
     }
+    this.turnImage = input.photo?.image;
+    if (input.photo !== undefined) {
+      const caption = input.text === "[Photo]" ? "" : input.text;
+      const label = input.photo.loaded
+        ? "[Photo]"
+        : "[Photo that could not be loaded]";
+      this.history.push({
+        role: "user",
+        text: caption === "" ? label : `${label} ${caption}`,
+        ...(input.photo.image ? { image: input.photo.image } : {}),
+      });
+      this.trimPhotos();
+      return;
+    }
     // A bare button tap has no text to keep in the conversation.
     if (input.text !== "")
       this.history.push({ role: "user", text: input.text });
+  }
+
+  /** Keeps the newest photos within the count and byte limits; the text of older turns stays. */
+  private trimPhotos(): void {
+    let count = 0;
+    let bytes = 0;
+    let full = false;
+    for (let i = this.history.length - 1; i >= 0; i -= 1) {
+      const item = this.history[i]!;
+      if (!item.image) continue;
+      const size = item.image.data.byteLength;
+      if (
+        full ||
+        count >= FLOW_PHOTOS_MAX ||
+        bytes + size > FLOW_PHOTO_BYTES_MAX
+      ) {
+        full = true;
+        delete item.image;
+        continue;
+      }
+      count += 1;
+      bytes += size;
+    }
   }
 
   /**
@@ -1954,7 +2013,7 @@ export class FlowSession {
                       ? {
                           history: this.history
                             .slice(-node.historyTurns * 2)
-                            .map((h) => ({ ...h })),
+                            .map((h) => ({ role: h.role, text: h.text })),
                         }
                       : {}),
                     timeoutMs: node.timeoutMs,
@@ -2141,13 +2200,18 @@ export class FlowSession {
           break;
         }
         case "llm": {
-          const hist = this.history.map((h) => ({ ...h }));
+          const hist = this.history.map((h) => ({
+            role: h.role,
+            text: h.text,
+            ...(h.image ? { images: [h.image] } : {}),
+          }));
           const messages =
             node.send === "message"
               ? [
                   {
                     role: "user" as const,
                     text: node.message ? this.render(node.message) : "",
+                    ...(this.turnImage ? { images: [this.turnImage] } : {}),
                   },
                 ]
               : node.historyTurns !== undefined

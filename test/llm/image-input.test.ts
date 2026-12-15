@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createAnthropicProvider } from "../../src/llm/anthropic-provider.js";
 import { createGeminiProvider } from "../../src/llm/gemini-provider.js";
-import { toLlmImage } from "../../src/llm/image.js";
+import { imageBase64, toLlmImage } from "../../src/llm/image.js";
 import { createOpenAiCompatibleProvider } from "../../src/llm/openai-provider.js";
 import type { LlmMessage, LlmRequest } from "../../src/llm/types.js";
 import {
@@ -85,6 +85,19 @@ describe("toLlmImage", () => {
     ).toBeUndefined();
     expect(toLlmImage({ mimeType: "audio/ogg", data: BYTES })).toBeUndefined();
     expect(toLlmImage({ mimeType: "image/gif", data: BYTES })).toBeUndefined();
+  });
+  it("keeps image/webp as the mime type", () => {
+    expect(toLlmImage({ mimeType: "image/webp", data: BYTES })?.mimeType).toBe(
+      "image/webp",
+    );
+  });
+
+  it("encodes a subarray with a non-zero byteOffset from its own bytes", () => {
+    const all = new Uint8Array([0, 1, 2, 3, 250]);
+    const image = toLlmImage({ mimeType: "image/png", data: all.subarray(1) })!;
+    expect(imageBase64(image)).toBe(
+      Buffer.from([1, 2, 3, 250]).toString("base64"),
+    );
   });
 });
 

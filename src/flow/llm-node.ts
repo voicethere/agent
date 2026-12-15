@@ -6,6 +6,7 @@ import {
 } from "../llm/agent/thinking-stripper.js";
 import { MAX_RESULT_BYTES } from "../llm/mcp/tool-registry.js";
 import type { ToolRegistry } from "../llm/mcp/tool-registry.js";
+import { toLlmImage } from "../llm/image.js";
 import { LlmProviderError } from "../llm/types.js";
 import type {
   LlmMessage,
@@ -44,6 +45,34 @@ function truncate(text: string, max: number): string {
   let end = max;
   while (end > 0 && (buf[end]! & 0xc0) === 0x80) end -= 1;
   return `${buf.subarray(0, end).toString("utf8")}\n[truncated]`;
+}
+
+const IMAGE_REFUSAL_STATUSES = [400, 404, 413, 415, 422];
+const IMAGE_NOTE = "\n[This model cannot read the photo.]";
+
+function statusOfVendorCode(err: unknown): number | undefined {
+  if (!(err instanceof LlmProviderError) || !err.stream) return undefined;
+  const n = Number(err.vendorCode);
+  return Number.isInteger(n) ? n : undefined;
+}
+
+/** A provider refusal that an image can cause: the request, not the key, the quota or the clock. */
+function isImageRefusal(err: unknown): boolean {
+  if (!(err instanceof LlmProviderError)) return false;
+  const status = err.status ?? statusOfVendorCode(err);
+  return status !== undefined && IMAGE_REFUSAL_STATUSES.includes(status);
+}
+
+function hasImages(messages: LlmMessage[]): boolean {
+  return messages.some((m) => m.role === "user" && (m.images?.length ?? 0) > 0);
+}
+
+/** Removes every image and tells the model, per message, that there was a photo. */
+function dropImages(messages: LlmMessage[]): void {
+  messages.forEach((m, i) => {
+    if (m.role !== "user" || !m.images?.length) return;
+    messages[i] = { role: "user", text: `${m.text}${IMAGE_NOTE}` };
+  });
 }
 
 class EventQueue<T> {
@@ -155,10 +184,14 @@ export async function* runLlmNode(
     q.push({ type: "sentence", text });
   };
 
-  const messages: LlmMessage[] = call.messages.map((m) => ({
-    role: m.role,
-    text: m.text,
-  }));
+  const messages: LlmMessage[] = call.messages.map((m) => {
+    if (m.role === "user") {
+      const images = (m.images ?? []).flatMap((i) => toLlmImage(i) ?? []);
+      if (images.length > 0)
+        return { role: "user" as const, text: m.text, images };
+    }
+    return { role: m.role, text: m.text };
+  });
   if (messages.length === 0 || messages[0]!.role === "assistant") {
     // Providers want a conversation that starts with the caller.
     messages.unshift({ role: "user", text: "(The call has started.)" });
@@ -169,26 +202,53 @@ export async function* runLlmNode(
     let input: number | undefined;
     let output: number | undefined;
     for (let round = 1; round <= maxRounds; round += 1) {
-      const splitter = new SentenceSplitter();
-      const stripper = new ThinkingStripper();
+      let splitter = new SentenceSplitter();
+      let stripper = new ThinkingStripper();
       let final: LlmStreamEvent | undefined;
-      for await (const ev of bounded.stream({
-        model: call.model.model,
-        system:
-          call.language && call.speak
-            ? `${call.system}\n\nReply in ${languageName(call.language)}.`
-            : call.system,
-        messages,
-        tools: specs,
-        temperature: 0.2,
-        maxOutputTokens: MAX_OUTPUT_TOKENS,
-        signal,
-      })) {
-        if (signal.aborted) break;
-        if (ev.type === "text_delta") {
-          for (const s of splitter.push(stripper.push(ev.text))) sentence(s);
-        } else {
-          final = ev;
+      let imageRetried = false;
+      for (;;) {
+        let textSeen = false;
+        try {
+          for await (const ev of bounded.stream({
+            model: call.model.model,
+            system:
+              call.language && call.speak
+                ? `${call.system}\n\nReply in ${languageName(call.language)}.`
+                : call.system,
+            messages,
+            tools: specs,
+            temperature: 0.2,
+            maxOutputTokens: MAX_OUTPUT_TOKENS,
+            signal,
+          })) {
+            if (signal.aborted) break;
+            if (ev.type === "text_delta") {
+              textSeen = true;
+              for (const s of splitter.push(stripper.push(ev.text)))
+                sentence(s);
+            } else {
+              final = ev;
+            }
+          }
+          break;
+        } catch (err) {
+          if (
+            imageRetried ||
+            textSeen ||
+            signal.aborted ||
+            !hasImages(messages) ||
+            !isImageRefusal(err)
+          )
+            throw err;
+          imageRetried = true;
+          dropImages(messages);
+          opts.log?.("warn", "flow_image_input_rejected", {
+            provider: provider.id,
+            status: (err as LlmProviderError).status ?? statusOfVendorCode(err),
+          });
+          splitter = new SentenceSplitter();
+          stripper = new ThinkingStripper();
+          final = undefined;
         }
       }
       if (signal.aborted) throw new LlmProviderError("LLM_ABORTED", "aborted");

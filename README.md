@@ -261,6 +261,30 @@ There is no contact id parameter: the runner uses the session's contact. `value`
 
 For a WhatsApp call, the start context (`onSessionStart`, or the first `onClientJoin` when you define it) has `ctx.whatsappCall = { callId, from }`. Later hooks do not carry it. By default `from` shows only the caller's last 4 digits; the full number is passed only when "Share the caller's number with your agent" is turned on in the project's WhatsApp connection settings (off by default). `ctx.channel` stays `"webrtc"` and the call is handled like any other. Treat the number as personal data and keep it out of logs. On any other session the field is absent. In a flow, `{{session.provider}}` is `whatsapp` on such a call and empty otherwise, and `{{session.caller_number}}` holds the same `from` value (empty otherwise).
 
+### Photos in messages
+
+A photo a customer sends on WhatsApp arrives in `onMessage` with `ctx.type === "media"`. The caption is `ctx.text`, the type is `ctx.media.mimeType` (`image/jpeg`, `image/png` or `image/webp`) and the bytes are `ctx.media.data`, a `Uint8Array` of at most 5 MB.
+
+```ts
+import { defineAgent } from "@voicethere/agent";
+import { toLlmImage } from "@voicethere/agent/llm";
+
+defineAgent({
+  async onMessage(ctx) {
+    if (ctx.type === "media" && ctx.media?.data) {
+      const image = toLlmImage(ctx.media); // undefined for other mime types
+      // pass `image` in `images` on a user message of `LlmProvider.stream`
+    }
+  },
+});
+```
+
+`ctx.media.data` is missing for voice notes, when the photo was refused (wrong type, over 5 MB, or its bytes do not match its type), when it could not be loaded, and when the runner is too old to pass it. The turn still arrives with the caption, so check for `data` before you use it. Treat the bytes as personal data and keep them out of logs.
+
+In a flow, the next `llm` node sees the photo. The customer's text is the caption, or `[Photo]` without one, and `{{last.messageType}}` is `media`. A flow keeps the photos of an open session in memory only: the newest 4, 10 MB in total. A snapshot holds the text (`[Photo] caption`) and never the bytes, so a session that ended or was restored no longer has the photo. With `send: "message"` the node attaches the photo of the current turn only. `route` classifiers read text only.
+
+Not every model reads images. When a provider refuses a request that carries a photo (HTTP 400, 404, 413, 415 or 422 before any text arrived), the `llm` node repeats the call once without the photo and adds `[This model cannot read the photo.]` to that message. It logs `flow_image_input_rejected` with the provider and status, and no message text. Auth errors, rate limits, timeouts and aborts never trigger the retry. Pick a model that accepts images if the photo matters.
+
 ### Phone calls
 
 `ctx.channel` is `"sip"` for a call that arrived over a SIP trunk and `"webrtc"` otherwise. For a call, `ctx.call` holds `{ callId, direction, from: { number, displayName? }, to: { number }, diversion?, assertedIdentity?, headers }`; `headers` has only the headers the trunk is configured to pass through. `onClientJoin` and `onClientLeave` also get `client: { clientId, kind: "browser" | "phone", call? }`; the platform sets `kind`, the client cannot. Treat numbers and headers as personal data and keep them out of logs.

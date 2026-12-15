@@ -281,4 +281,29 @@ describe("route node", () => {
       { role: "user", text: "something else" },
     ]);
   });
+
+  it("classifier history carries no photo bytes", async () => {
+    const d = routeFlow();
+    d.nodes[1].historyTurns = 1;
+    const h = makeHarness();
+    const calls: any[] = [];
+    h.effects.classify = async (req) => {
+      calls.push(req);
+      return { path: "none" };
+    };
+    const s = new FlowSession(compileFlow(d), h.effects, {
+      sessionId: "s1",
+      channel: "voice",
+    });
+    await s.start();
+    await s.onUserText("something else", {
+      photo: {
+        loaded: true,
+        image: { mimeType: "image/jpeg", data: new Uint8Array([1]) },
+      },
+    });
+    expect(calls[0].history).toEqual([
+      { role: "user", text: "[Photo] something else" },
+    ]);
+  });
 });

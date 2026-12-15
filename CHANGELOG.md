@@ -6,11 +6,18 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+### Added
+
+- Flow language switch on a voice session waits for the pools and says so. A `subflow` or `loop` node with `language` now prepares the target pools first; when that takes longer than 1.2 s the agent speaks one wait message in the language being left (`filler`, not interruptible; the project's `waitMessages` text, else the built-in text), and sends `setVoiceLanguage` only once the pools are ready. The whole wait is capped at `FLOW_LANGUAGE_SWITCH_TOTAL_MS` (45 s, provisional); past it the node raises `LANGUAGE_SWITCH_FAILED` and takes `onError`, and no switch request is sent that could land late. `waitMessageMode: "off"` turns the message off. A warm switch is silent. Logs: `language_switch_wait`.
+
+### Notes
+
+- A runner that sends no language-switch settings keeps the old path: `setVoiceLanguage` directly, no message, no cap.
+
 ## [0.59.0] - 2026-12-15
 
 ### Added
 
-- Flow language switch on a voice session waits for the pools and says so. A `subflow` or `loop` node with `language` now prepares the target pools first; when that takes longer than 1.2 s the agent speaks one wait message in the language being left (`filler`, not interruptible; the project's `waitMessages` text, else the built-in text), and sends `setVoiceLanguage` only once the pools are ready. The whole wait is capped at `FLOW_LANGUAGE_SWITCH_TOTAL_MS` (45 s, provisional); past it the node raises `LANGUAGE_SWITCH_FAILED` and takes `onError`, and no switch request is sent that could land late. `waitMessageMode: "off"` turns the message off. A warm switch is silent. Logs: `language_switch_wait`.
 - Photos on WhatsApp. `MessageContext.media` is a new `MessageMedia` (`mimeType`, `bytes`, `data?`): for a photo (JPEG, PNG or WebP, up to 5 MB), `data` holds the bytes. `MessagingMessage.media.data` carries them over the protocol.
 - Image input for the LLM adapters. `LlmMessage` user turns take `images: LlmImage[]`; the OpenAI-compatible, Anthropic and Gemini providers send them as `image_url`, `image` and `inlineData` parts. `toLlmImage` turns message media into an `LlmImage`. A request without images is unchanged.
 - The flow `llm` node sees photos. The photo's text is its caption, or `[Photo]`. The newest 4 photos (10 MB in total) stay in memory for the open session; snapshots, traces and classifiers get the text only. `send: "message"` attaches the photo of the current turn. If the model refuses the request, the node repeats it once without the photo, adds `[This model cannot read the photo.]` to the message and logs `flow_image_input_rejected`.
@@ -18,7 +25,6 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ### Notes
 
-- A runner that sends no language-switch settings keeps the old path: `setVoiceLanguage` directly, no message, no cap.
 - An older agent version gets the caption only, with `type: "media"` and no `data`. Redeploy the agent to read photos.
 
 ## [0.58.0] - 2026-12-10

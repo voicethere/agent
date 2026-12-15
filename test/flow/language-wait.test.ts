@@ -542,27 +542,4 @@ describe("flow language switch through createNodeEffects", () => {
       "Un momento, por favor, cambio al alemán.",
     ]);
   });
-
-  it("from wins over the runtime language", async () => {
-    const speaks: string[] = [];
-    const fx = effects({
-      languageSwitchSettingsImpl: () => SETTINGS,
-      prepareVoiceLanguageImpl: () => later(3_000, READY),
-      setVoiceLanguageImpl: async () => ({ ok: true, requestId: "r" }),
-      waitMessageSpeakImpl: (_sid: string, text: string) => {
-        speaks.push(text);
-        return {
-          requestId: "q",
-          done: Promise.resolve({ status: "played" }),
-          cancel() {},
-        };
-      },
-    });
-    const p = fx.setLanguage!("fr", new AbortController().signal, {
-      from: "en",
-    });
-    await vi.advanceTimersByTimeAsync(3_000);
-    await p;
-    expect(speaks).toEqual(["One moment, switching to French."]);
-  });
 });

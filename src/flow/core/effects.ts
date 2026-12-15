@@ -213,8 +213,12 @@ export interface FlowEffects {
   setLanguage?(
     language: string,
     signal: AbortSignal,
-    // Internal: no flow node passes it yet.
-    o?: { client?: string },
+    // Internal: no flow node passes `client` yet.
+    o?: {
+      client?: string;
+      /** The language being left (the flow's own `session.language`), when known. */
+      from?: string;
+    },
   ): Promise<{ ok: true; switched: boolean } | { ok: false; message: string }>;
   /**
    * One call per error event, when the interpreter handles or escalates it

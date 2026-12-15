@@ -1201,6 +1201,7 @@ export class FlowSession {
     to: string,
   ): Promise<{ k: "ok" } | { k: "failed" } | { k: "cancelled" }> {
     const fx = this.fx;
+    const from = this.language;
     if (fx.setLanguage) {
       // No timer of our own: the effect bounds the wait (voice sessions:
       // FLOW_LANGUAGE_SWITCH_TOTAL_MS). stop() still cancels through the signal.
@@ -1213,7 +1214,11 @@ export class FlowSession {
           resolve({ k: "cancelled" });
         };
         try {
-          fx.setLanguage!(to, ctl.signal).then(
+          fx.setLanguage!(
+            to,
+            ctl.signal,
+            from !== undefined ? { from } : undefined,
+          ).then(
             (v) => resolve({ k: "ok", ok: v.ok }),
             () => resolve({ k: "err" }),
           );

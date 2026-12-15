@@ -23,8 +23,12 @@ import type {
   VoiceLanguageSwitchSettings,
 } from "../protocol.js";
 
-/** Not ready after this long: speak the wait message. A warm switch stays silent. */
-export const FLOW_LANGUAGE_WAIT_MESSAGE_AFTER_MS = 700;
+/**
+ * Not ready after this long: speak the wait message. A warm switch stays
+ * silent: staging logs show ready pools taking up to 1018 ms in prepare (782 ms
+ * on a restore to English), and those switches must not be heard.
+ */
+export const FLOW_LANGUAGE_WAIT_MESSAGE_AFTER_MS = 1_200;
 
 /**
  * Longest wait for the pools of a flow language switch, all prepare attempts
@@ -37,8 +41,8 @@ export const FLOW_LANGUAGE_SWITCH_TOTAL_MS = 45_000;
 /** Two prepare attempts start at least this far apart (no tight loop on a runner that answers not-ready at once). */
 export const FLOW_LANGUAGE_PREPARE_MIN_GAP_MS = 1_000;
 
-/** Longest wait for the end of the wait message, so a lost ack cannot hang the flow. */
-export const FLOW_LANGUAGE_WAIT_MESSAGE_DONE_MS = 10_000;
+/** Longest wait for the end of the wait message (the runner's own bound for it; project texts may have 300 characters), so a lost ack cannot hang the flow. */
+export const FLOW_LANGUAGE_WAIT_MESSAGE_DONE_MS = 20_000;
 
 /** Built-in texts, the same nine as the runner's `DEFAULT_WAIT_MESSAGES`. Spoken in the language being left. */
 export const DEFAULT_WAIT_MESSAGES: Readonly<Record<string, string>> = {

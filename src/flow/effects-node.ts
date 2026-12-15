@@ -330,7 +330,7 @@ export function createNodeEffects(o: NodeEffectsOptions): FlowEffects {
             setVoiceLanguage: o.setVoiceLanguageImpl ?? setVoiceLanguage,
             speak: o.waitMessageSpeakImpl ?? speak,
             settings,
-            fromLanguage: getVoiceLanguage(sid, lo?.client),
+            fromLanguage: lo?.from ?? getVoiceLanguage(sid, lo?.client),
             log: (message, fields) => log("info", message, fields, sid),
             ...(o.languageSwitchTotalMs !== undefined
               ? { totalMs: o.languageSwitchTotalMs }

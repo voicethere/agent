@@ -311,7 +311,7 @@ describe("flow language switch wait message", () => {
   });
 
   it("abort while waiting for the end of the message sends no switch", async () => {
-    const r = rig(() => later(1_000, READY));
+    const r = rig(() => later(1_500, READY));
     const ctl = new AbortController();
     const p = switchWithWaitMessage(r.deps, "es", ctl.signal);
     await vi.advanceTimersByTimeAsync(2_000);
@@ -496,5 +496,73 @@ describe("flow language switch through createNodeEffects", () => {
       }),
     ]);
     expect(set).not.toHaveBeenCalled();
+  });
+  it("a flow with base language de speaks the German text", async () => {
+    const speaks: string[] = [];
+    const fx = effects({
+      languageSwitchSettingsImpl: () => SETTINGS,
+      prepareVoiceLanguageImpl: () => later(3_000, READY),
+      setVoiceLanguageImpl: async () => ({ ok: true, requestId: "r" }),
+      waitMessageSpeakImpl: (_sid: string, text: string) => {
+        speaks.push(text);
+        return {
+          requestId: "q",
+          done: Promise.resolve({ status: "played" }),
+          cancel() {},
+        };
+      },
+    });
+    const h = makeHarness();
+    const d: any = {
+      version: 1,
+      start: "c",
+      language: "de",
+      models: {},
+      subflows: {
+        es: {
+          start: "x",
+          nodes: [{ id: "x", type: "exit" }],
+        },
+      },
+      nodes: [
+        { id: "c", type: "subflow", flow: "es", language: "es", next: "end" },
+        { id: "end", type: "end", reason: "fine" },
+      ],
+    };
+    const s = new FlowSession(
+      compileFlow(d),
+      { ...h.effects, setLanguage: fx.setLanguage! } as any,
+      { sessionId: "s1", channel: "voice", language: "de" },
+    );
+    const started = s.start();
+    await vi.advanceTimersByTimeAsync(10_000);
+    await started;
+    expect(speaks).toEqual([
+      "Einen Moment bitte, ich wechsle auf Spanisch.",
+      "Un momento, por favor, cambio al alemán.",
+    ]);
+  });
+
+  it("from wins over the runtime language", async () => {
+    const speaks: string[] = [];
+    const fx = effects({
+      languageSwitchSettingsImpl: () => SETTINGS,
+      prepareVoiceLanguageImpl: () => later(3_000, READY),
+      setVoiceLanguageImpl: async () => ({ ok: true, requestId: "r" }),
+      waitMessageSpeakImpl: (_sid: string, text: string) => {
+        speaks.push(text);
+        return {
+          requestId: "q",
+          done: Promise.resolve({ status: "played" }),
+          cancel() {},
+        };
+      },
+    });
+    const p = fx.setLanguage!("fr", new AbortController().signal, {
+      from: "en",
+    });
+    await vi.advanceTimersByTimeAsync(3_000);
+    await p;
+    expect(speaks).toEqual(["One moment, switching to French."]);
   });
 });

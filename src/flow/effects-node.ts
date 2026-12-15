@@ -11,7 +11,9 @@ import {
   reportFlowError,
   sendToClient,
   getVoiceLanguage,
+  getVoiceLanguageSwitchSettings,
   getClientVoice,
+  prepareVoiceLanguage,
   setVoiceLanguage,
   speak,
 } from "../runtime.js";
@@ -25,6 +27,7 @@ import type {
 } from "./core/effects.js";
 import type { FlowTraceEvent } from "./core/trace.js";
 import type { FlowModel } from "./core/types.js";
+import { switchWithWaitMessage } from "./language-wait.js";
 import { runLlmNode } from "./llm-node.js";
 
 export const HTTP_MAX_RESPONSE_BYTES = 64 * 1024;
@@ -51,6 +54,14 @@ export interface NodeEffectsOptions {
   voiceLanguageSwitchAvailable?: boolean;
   /** Test injection: replaces the runtime `setVoiceLanguage`. */
   setVoiceLanguageImpl?: typeof setVoiceLanguage;
+  /** Test injection: replaces the runtime `prepareVoiceLanguage`. */
+  prepareVoiceLanguageImpl?: typeof prepareVoiceLanguage;
+  /** Test injection: replaces the runtime `getVoiceLanguageSwitchSettings`. */
+  languageSwitchSettingsImpl?: typeof getVoiceLanguageSwitchSettings;
+  /** Test injection: replaces the runtime `speak` for the language wait message. */
+  waitMessageSpeakImpl?: typeof speak;
+  /** Test injection: the total wait of a language switch (default `FLOW_LANGUAGE_SWITCH_TOTAL_MS`). */
+  languageSwitchTotalMs?: number;
 }
 
 function coded(code: string, message: string): Error {
@@ -302,11 +313,33 @@ export function createNodeEffects(o: NodeEffectsOptions): FlowEffects {
     ...(o.voiceLanguageSwitchAvailable !== undefined
       ? { voiceLanguageSwitchAvailable: o.voiceLanguageSwitchAvailable }
       : {}),
-    async setLanguage(language, _signal, lo) {
+    async setLanguage(language, signal, lo) {
       if (o.voiceLanguageSwitchAvailable !== true) {
         log("info", "language_switch_skipped", { language }, sid);
         return { ok: true, switched: false };
       }
+      const settings = (
+        o.languageSwitchSettingsImpl ?? getVoiceLanguageSwitchSettings
+      )(sid);
+      // A runner without switch settings never answers a prepare: switch directly.
+      if (settings !== undefined)
+        return switchWithWaitMessage(
+          {
+            sessionId: sid,
+            prepare: o.prepareVoiceLanguageImpl ?? prepareVoiceLanguage,
+            setVoiceLanguage: o.setVoiceLanguageImpl ?? setVoiceLanguage,
+            speak: o.waitMessageSpeakImpl ?? speak,
+            settings,
+            fromLanguage: getVoiceLanguage(sid, lo?.client),
+            log: (message, fields) => log("info", message, fields, sid),
+            ...(o.languageSwitchTotalMs !== undefined
+              ? { totalMs: o.languageSwitchTotalMs }
+              : {}),
+          },
+          language,
+          signal,
+          lo?.client,
+        );
       const r = await (o.setVoiceLanguageImpl ?? setVoiceLanguage)(sid, {
         language,
         scope: "both",

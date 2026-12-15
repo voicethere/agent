@@ -1202,8 +1202,8 @@ export class FlowSession {
   ): Promise<{ k: "ok" } | { k: "failed" } | { k: "cancelled" }> {
     const fx = this.fx;
     if (fx.setLanguage) {
-      // No timer of our own: the runtime bounds the wait, and a cold pool can
-      // take minutes. stop() still cancels through the signal.
+      // No timer of our own: the effect bounds the wait (voice sessions:
+      // FLOW_LANGUAGE_SWITCH_TOTAL_MS). stop() still cancels through the signal.
       const ctl = new AbortController();
       const r = await new Promise<
         { k: "ok"; ok: boolean } | { k: "err" } | { k: "cancelled" }

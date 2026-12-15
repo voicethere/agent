@@ -15,10 +15,20 @@ export interface FlowHttpResponse {
   body: unknown;
 }
 
+/** A photo a message carried: JPEG, PNG or WebP bytes. Lives in memory only. */
+export interface FlowImage {
+  mimeType: string;
+  data: Uint8Array;
+}
+
 export interface FlowLlmCall {
   model: FlowModel;
   system: string;
-  messages: { role: "user" | "assistant"; text: string }[];
+  messages: {
+    role: "user" | "assistant";
+    text: string;
+    images?: FlowImage[];
+  }[];
   /** Tool names offered, or "all" / "none". */
   tools: "none" | "all" | string[];
   speak: boolean;

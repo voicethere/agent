@@ -15,6 +15,7 @@ import type {
   LlmToolCall,
 } from "./types.js";
 import { lazy, loadPeerSdk } from "./peer-sdk.js";
+import { imageBase64 } from "./image.js";
 
 export interface AnthropicConfig {
   apiKey: string;
@@ -25,7 +26,24 @@ function toMessages(messages: LlmMessage[]): MessageParam[] {
   const out: MessageParam[] = [];
   for (const m of messages) {
     if (m.role === "user") {
-      out.push({ role: "user", content: m.text });
+      if (m.images && m.images.length > 0) {
+        out.push({
+          role: "user",
+          content: [
+            ...m.images.map((img) => ({
+              type: "image" as const,
+              source: {
+                type: "base64" as const,
+                media_type: img.mimeType,
+                data: imageBase64(img),
+              },
+            })),
+            ...(m.text ? [{ type: "text" as const, text: m.text }] : []),
+          ],
+        });
+      } else {
+        out.push({ role: "user", content: m.text });
+      }
     } else if (m.role === "assistant") {
       if (m.providerState !== undefined) {
         out.push({

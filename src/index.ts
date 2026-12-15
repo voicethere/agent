@@ -262,6 +262,7 @@ export {
   MessagingError,
   type ChannelLimits,
   type MessageContext,
+  type MessageMedia,
   type MessageTrigger,
   type MessagingButton,
   type MessagingChannel,

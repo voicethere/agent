@@ -21,6 +21,7 @@ import type { MessageContext } from "../messaging.js";
 import type { CallInfo } from "../protocol.js";
 import { LLM_AGENT_CONFIG_DEFAULTS } from "../llm/agent/config.js";
 import { buildToolRegistry } from "../llm/agent/build-tool-registry.js";
+import { toLlmImage } from "../llm/image.js";
 import { createLlmProvider } from "../llm/providers.js";
 import type { McpToolSource } from "../llm/mcp/mcp-tool-source.js";
 import type { McpToolSourceOptions } from "../llm/mcp/mcp-tool-source.js";
@@ -34,6 +35,7 @@ import {
   flowEntryIndex,
   isFlowSnapshotV1,
   type FlowTriggerTurn,
+  type UserInputOptions,
 } from "./core/interpreter.js";
 import { migrateFlow } from "./core/migrate.js";
 import { createMockEffects } from "./core/mock-effects.js";
@@ -423,7 +425,20 @@ export function createFlowAgent(opts: CreateFlowAgentOptions): AgentHandlers {
   async function runMessage(ctx: MessageContext): Promise<void> {
     const sessionId = ctx.sessionId;
     const channel: FlowChannel = ctx.channel;
-    const text = (ctx.text ?? ctx.transcript ?? "").trim();
+    const caption = (ctx.text ?? ctx.transcript ?? "").trim();
+    const isPhoto =
+      ctx.type === "media" &&
+      (ctx.media === undefined || ctx.media.mimeType.startsWith("image/"));
+    const llmImage = isPhoto ? toLlmImage(ctx.media) : undefined;
+    const photo: UserInputOptions["photo"] | undefined = isPhoto
+      ? {
+          loaded: llmImage !== undefined,
+          ...(llmImage
+            ? { image: { mimeType: llmImage.mimeType, data: llmImage.data } }
+            : {}),
+        }
+      : undefined;
+    const text = isPhoto && caption === "" ? "[Photo]" : caption;
     // A trigger turn (an automation's "Run flow") starts at the named entry
     // and carries the message itself; it does not feed the message to a listen node.
     const turn: FlowTriggerTurn | undefined = ctx.trigger
@@ -437,6 +452,7 @@ export function createFlowAgent(opts: CreateFlowAgentOptions): AgentHandlers {
             ...(ctx.interactiveReplyId !== undefined
               ? { buttonId: ctx.interactiveReplyId }
               : {}),
+            ...(photo ? { photo } : {}),
           },
         }
       : undefined;
@@ -546,6 +562,7 @@ export function createFlowAgent(opts: CreateFlowAgentOptions): AgentHandlers {
         ...(ctx.interactiveReplyId !== undefined
           ? { buttonId: ctx.interactiveReplyId }
           : {}),
+        ...(photo ? { photo } : {}),
       });
     }
     lastSnapshot.set(sessionId, s.snapshot());

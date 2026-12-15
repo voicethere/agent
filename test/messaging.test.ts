@@ -107,6 +107,42 @@ describe("messaging runtime", () => {
     },
   );
 
+  it("passes photo bytes as ctx.media.data, and nothing for a bad data field or a voice note", async () => {
+    const onMessage = vi.fn();
+    defineAgent({ onMessage });
+    const bytes = Buffer.from([9, 8, 7]);
+    capture.emit(
+      inbound({
+        messageId: "p1",
+        kind: "media",
+        text: "caption",
+        media: { mimeType: "image/png", bytes: 3, data: bytes },
+      }),
+    );
+    capture.emit(
+      inbound({
+        messageId: "p2",
+        kind: "media",
+        media: { mimeType: "image/png", bytes: 3, data: { 0: 9 } },
+      }),
+    );
+    capture.emit(
+      inbound({
+        messageId: "p3",
+        kind: "audio",
+        media: { mimeType: "audio/ogg", bytes: 3 },
+      }),
+    );
+    await vi.waitFor(() =>
+      expect(sentOf("messaging_turn_done")).toHaveLength(3),
+    );
+    const media = (i: number) => onMessage.mock.calls[i]![0].media;
+    expect(Array.from(media(0).data)).toEqual([9, 8, 7]);
+    expect(media(0).mimeType).toBe("image/png");
+    expect(media(1)).toEqual({ mimeType: "image/png", bytes: 3 });
+    expect("data" in media(2)).toBe(false);
+  });
+
   it("maps messaging_message to onMessage and ends the turn once", async () => {
     const onMessage = vi.fn();
     defineAgent({ onMessage });

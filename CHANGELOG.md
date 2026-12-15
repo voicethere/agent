@@ -6,6 +6,17 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+### Added
+
+- Photos on WhatsApp. `MessageContext.media` is a new `MessageMedia` (`mimeType`, `bytes`, `data?`): for a photo (JPEG, PNG or WebP, up to 5 MB), `data` holds the bytes. `MessagingMessage.media.data` carries them over the protocol.
+- Image input for the LLM adapters. `LlmMessage` user turns take `images: LlmImage[]`; the OpenAI-compatible, Anthropic and Gemini providers send them as `image_url`, `image` and `inlineData` parts. `toLlmImage` turns message media into an `LlmImage`. A request without images is unchanged.
+- The flow `llm` node sees photos. The photo's text is its caption, or `[Photo]`. The newest 4 photos (10 MB in total) stay in memory for the open session; snapshots, traces and classifiers get the text only. `send: "message"` attaches the photo of the current turn. If the model refuses the request, the node repeats it once without the photo, adds `[This model cannot read the photo.]` to the message and logs `flow_image_input_rejected`.
+- `FlowImage` and `FlowLlmCall.messages[].images` in `@voicethere/agent/flow`; `UserInputOptions.photo`.
+
+### Notes
+
+- An older agent version gets the caption only, with `type: "media"` and no `data`. Redeploy the agent to read photos.
+
 ## [0.58.0] - 2026-12-10
 
 ### Added

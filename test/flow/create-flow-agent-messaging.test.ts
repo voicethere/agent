@@ -5,7 +5,7 @@ import {
   FLOW_SESSION_END_TURN_WAIT_MS,
 } from "../../src/flow/create-flow-agent.js";
 import { FlowSession } from "../../src/flow/core/index.js";
-import type { FlowEffects } from "../../src/flow/core/index.js";
+import type { FlowEffects, FlowLlmCall } from "../../src/flow/core/index.js";
 import {
   defineAgent,
   resetAgentIpcStateForTests,
@@ -85,10 +85,17 @@ describe("flow agent on a messaging channel", () => {
   /** When set, sendText waits on this gate. */
   let sendGate: Promise<void> | undefined;
   const flowLogs: { message: string; fields: Record<string, unknown> }[] = [];
+  const llmCalls: FlowLlmCall[] = [];
   const effectsFactory = (): FlowEffects => {
     if (failEffects) throw new Error("effects failed");
     return {
       ...makeHarness().effects,
+      llm: (req) => {
+        llmCalls.push(structuredClone(req));
+        return (async function* () {
+          yield { type: "done", text: "ok" } as const;
+        })();
+      },
       log: (_level, message, fields) => {
         flowLogs.push({ message, fields });
       },
@@ -129,6 +136,7 @@ describe("flow agent on a messaging channel", () => {
     capture = installProcessMessageCapture();
     sentTexts.length = 0;
     flowLogs.length = 0;
+    llmCalls.length = 0;
     failEffects = false;
     sendGate = undefined;
   });
@@ -184,6 +192,29 @@ describe("flow agent on a messaging channel", () => {
       "[welcome|message.received|whatsapp|auto-1|hello]",
     ]);
     expect(sentOf("messaging_turn_done")[0]!.error).toBeUndefined();
+  });
+
+  it("a trigger turn carries the photo", async () => {
+    const flow = triggerFlow();
+    flow.nodes = flow.nodes.filter((n: any) => n.id !== "greet");
+    flow.nodes.find((n: any) => n.id === "t").next = "think";
+    flow.nodes.push({
+      id: "think",
+      type: "llm",
+      instructions: "Help.",
+      send: "conversation",
+      speak: false,
+      next: "ask",
+      onError: "bye",
+    });
+    boot(flow);
+    capture.emit(photoMsg({ text: "hi", trigger: trig() }));
+    const done = await turnDone(1);
+    expect(done.error).toBeUndefined();
+    expect(llmCalls).toHaveLength(1);
+    const m = llmCalls[0]!.messages.find((x) => x.images)!;
+    expect(m.text).toBe("[Photo] hi");
+    expect(m.images).toHaveLength(1);
   });
 
   it("a trigger turn with an unknown entry ends the turn with FLOW_TRIGGER_ENTRY_MISSING", async () => {
@@ -432,6 +463,89 @@ describe("flow agent on a messaging channel", () => {
     const second = await turnDone(2);
     expect(sentTexts.at(-1)).toBe("You said pasta");
     expect(second.flowState).toMatchObject({ vars: { answer: "pasta" } });
+  });
+
+  /** waFlow with an llm node between the listen and the echo. */
+  function photoFlow(): any {
+    const flow = waFlow();
+    flow.nodes.splice(
+      flow.nodes.findIndex((n: any) => n.id === "waAsk") + 1,
+      0,
+      {
+        id: "think",
+        type: "llm",
+        instructions: "Help.",
+        send: "conversation",
+        speak: false,
+        saveAs: "answer",
+        next: "waEcho",
+        onError: "bye",
+      },
+    );
+    flow.nodes.find((n: any) => n.id === "waAsk").next = "think";
+    return flow;
+  }
+  const photoMsg = (over: Record<string, unknown> = {}) =>
+    inbound({
+      kind: "media",
+      text: "what is this?",
+      media: { mimeType: "image/jpeg", bytes: 3, data: Buffer.from([9, 8, 7]) },
+      ...over,
+    });
+  const userTexts = (): string[] =>
+    llmCalls[0]!.messages.filter((m) => m.role === "user").map((m) => m.text);
+
+  it("a WhatsApp photo reaches the llm node with its bytes and caption", async () => {
+    boot(photoFlow());
+    capture.emit(photoMsg());
+    const done = await turnDone(1);
+    expect(done.error).toBeUndefined();
+    expect(llmCalls).toHaveLength(1);
+    const m = llmCalls[0]!.messages.find((x) => x.images)!;
+    expect(m.text).toBe("[Photo] what is this?");
+    expect(Array.from(m.images![0]!.data)).toEqual([9, 8, 7]);
+    expect(m.images![0]!.mimeType).toBe("image/jpeg");
+    const state = JSON.stringify(done.flowState);
+    expect(state).not.toContain('"image"');
+    expect(state).not.toContain('"data"');
+  });
+
+  it("a captionless photo still runs a turn", async () => {
+    boot(photoFlow());
+    capture.emit(photoMsg({ text: undefined }));
+    const done = await turnDone(1);
+    expect(done.error).toBeUndefined();
+    expect(llmCalls).toHaveLength(1);
+    expect(llmCalls[0]!.messages.find((x) => x.images)!.text).toBe("[Photo]");
+  });
+
+  const placeholderCase = async (media: unknown): Promise<void> => {
+    boot(photoFlow());
+    capture.emit(photoMsg({ media }));
+    await turnDone(1);
+    expect(userTexts()).toContain(
+      "[Photo that could not be loaded] what is this?",
+    );
+    expect(llmCalls[0]!.messages.some((m) => m.images)).toBe(false);
+  };
+
+  it("a photo without bytes reaches the llm node as a placeholder", () =>
+    placeholderCase({ mimeType: "image/jpeg", bytes: 3 }));
+
+  it("a photo with no media field reaches the llm node as a placeholder", () =>
+    placeholderCase(undefined));
+
+  it("media that is not an image is not treated as a photo", async () => {
+    boot(photoFlow());
+    capture.emit(
+      photoMsg({
+        text: "hi",
+        media: { mimeType: "application/pdf", bytes: 3 },
+      }),
+    );
+    await turnDone(1);
+    expect(userTexts()).toContain("hi");
+    expect(llmCalls[0]!.messages.some((m) => m.images)).toBe(false);
   });
 
   it("restores from the inbound flowState", async () => {

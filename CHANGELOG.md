@@ -8,7 +8,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ### Added
 
-- `setLanguageId(sessionId, { enabled, clientId? })` switches language ID on or off for a live session, or for one client. It resolves `{ ok: true, enabled, loadMs }` or `{ ok: false, reason }` (`not_available`, `load_failed`, `timeout`, `invalid`, `session_ended`) and applies from the next utterance. `getLanguageId(sessionId)` returns `{ available, enabled? }`. Both resolve `not_available` on runners that cannot switch language ID, without sending anything.
+- `setLanguageId(sessionId, { enabled, clientId? })` switches language ID on or off for a live session, or for one client. It resolves `{ ok: true, enabled, loadMs }` or `{ ok: false, reason }` (`not_available`, `load_failed`, `timeout`, `invalid`, `session_ended`) and applies from the next utterance. `getLanguageId(sessionId)` returns `{ available, enabled? }`. `SessionContext.languageId` reports availability and the starting state. On runners that cannot switch language ID, `setLanguageId` resolves `not_available` without sending anything and `getLanguageId` returns `{ available: false }`.
 
 ## [0.60.0] - 2026-12-15
 

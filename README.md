@@ -541,7 +541,7 @@ if (!lid.ok)
   );
 ```
 
-The change applies from the next utterance. Language ID needs speech-to-text on to produce a language. The first switch on waits for the model to load, and `loadMs` in the result says how long that took (0 when it was already loaded, or when you switch it off). Pass `clientId` to switch it for one client only; that leaves the session state unchanged.
+The change applies from the next utterance. Language ID needs speech-to-text on to produce a language. The first switch on waits for the model to load, and `loadMs` in the result says how long that took (0 when it was already loaded, or when you switch it off). Read `ctx.languageId?.available` in `onSessionStart` to find out up front. Pass `clientId` to switch it for one client only; that leaves the session state unchanged.
 
 `setLanguageId` resolves `{ ok: true, enabled, loadMs }` or `{ ok: false, reason }` with `reason` `not_available` (older runner, or a session without language ID; nothing is sent), `load_failed`, `timeout` (no answer in 25 seconds), `invalid` (`enabled` is not a boolean) or `session_ended`. `getLanguageId(sessionId)` returns `{ available, enabled? }`. The runner can also switch language ID on by itself when speech-to-text is switched on later, so read `getLanguageId` instead of keeping your own copy. If you send two switches in a row, the state follows the one you sent last, whatever order the answers arrive in.
 

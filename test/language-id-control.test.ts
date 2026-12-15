@@ -348,3 +348,259 @@ describe("language id control", () => {
     });
   });
 });
+
+describe("language id control: session lifecycle and context", () => {
+  const childBundleEnv = process.env.__CHILD_BUNDLE_PATH__;
+
+  afterEach(() => {
+    vi.useRealTimers();
+    resetAgentIpcStateForTests();
+    if (childBundleEnv === undefined) delete process.env.__CHILD_BUNDLE_PATH__;
+    else process.env.__CHILD_BUNDLE_PATH__ = childBundleEnv;
+  });
+
+  function setup(handlers: Parameters<typeof defineAgent>[0] = {}): Capture {
+    process.env.__CHILD_BUNDLE_PATH__ = "/tmp/agent.js";
+    const capture = installProcessMessageCapture();
+    defineAgent(handlers);
+    return capture;
+  }
+
+  function ackCount(capture: Capture): number {
+    return capture.send.mock.calls.filter(
+      (c) => c[0].type === "session_start_ack",
+    ).length;
+  }
+
+  async function acks(capture: Capture, above: number): Promise<void> {
+    await vi.waitFor(() => expect(ackCount(capture)).toBeGreaterThan(above));
+  }
+
+  function answer(
+    capture: Capture,
+    request: Record<string, unknown> | undefined,
+    enabled: boolean,
+  ): void {
+    capture.emit({
+      type: "setLanguageIdResult",
+      requestId: request?.requestId,
+      ok: true,
+      enabled,
+      loadMs: 0,
+    });
+  }
+
+  it("a repeated session_start does not let an older answer win (newer request answered first)", async () => {
+    const capture = setup();
+    await startSession(capture, { available: true, enabled: true });
+    const a = setLanguageId(SESSION, { enabled: false });
+    const b = setLanguageId(SESSION, { enabled: true });
+    await vi.waitFor(() => expect(sentSwitches(capture)).toHaveLength(2));
+    const [, reqB] = sentSwitches(capture);
+    const base = ackCount(capture);
+    capture.emit({
+      type: "session_start",
+      sessionId: SESSION,
+      env: {},
+      languageId: { available: true, enabled: true },
+    });
+    await acks(capture, base);
+    const c = setLanguageId(SESSION, { enabled: false });
+    await vi.waitFor(() => expect(sentSwitches(capture)).toHaveLength(3));
+    const reqC = sentSwitches(capture)[2];
+    answer(capture, reqC, false);
+    await c;
+    answer(capture, reqB, true);
+    await b;
+    expect(getLanguageId(SESSION)).toEqual({ available: true, enabled: false });
+    void a;
+  });
+
+  it("a repeated session_start does not let an older answer win (answer after the restart)", async () => {
+    const capture = setup();
+    await startSession(capture, { available: true, enabled: false });
+    const a = setLanguageId(SESSION, { enabled: true });
+    const b = setLanguageId(SESSION, { enabled: false });
+    await vi.waitFor(() => expect(sentSwitches(capture)).toHaveLength(2));
+    const [reqA, reqB] = sentSwitches(capture);
+    answer(capture, reqB, false);
+    await b;
+    const base = ackCount(capture);
+    capture.emit({
+      type: "session_start",
+      sessionId: SESSION,
+      env: {},
+      languageId: { available: true, enabled: false },
+    });
+    await acks(capture, base);
+    answer(capture, reqA, true);
+    await a;
+    expect(getLanguageId(SESSION)).toEqual({ available: true, enabled: false });
+  });
+
+  it("session_end followed at once by session_start with the same id", async () => {
+    const capture = setup();
+    await startSession(capture, { available: true, enabled: false });
+    const pending = setLanguageId(SESSION, { enabled: true });
+    await vi.waitFor(() => expect(sentSwitches(capture)).toHaveLength(1));
+    const req = sentSwitches(capture)[0];
+    const base = ackCount(capture);
+    let result: unknown;
+    void pending.then((r) => {
+      result = r;
+    });
+    capture.emit({ type: "session_end", sessionId: SESSION });
+    capture.emit({
+      type: "session_start",
+      sessionId: SESSION,
+      env: {},
+      languageId: { available: true, enabled: false },
+    });
+    await vi.waitFor(() =>
+      expect(result).toEqual({ ok: false, reason: "session_ended" }),
+    );
+    await acks(capture, base);
+    answer(capture, req, true);
+    await Promise.resolve();
+    expect(getLanguageId(SESSION)).toEqual({ available: true, enabled: false });
+  });
+
+  it("session_end settles only the ended session", async () => {
+    const capture = setup();
+    await startSession(capture, { available: true, enabled: false }, "s-a");
+    await startSession(capture, { available: true, enabled: false }, "s-b");
+    const a = setLanguageId("s-a", { enabled: true });
+    const b = setLanguageId("s-b", { enabled: true });
+    await vi.waitFor(() => expect(sentSwitches(capture)).toHaveLength(2));
+    const reqB = sentSwitches(capture).find((m) => m.sessionId === "s-b");
+    capture.emit({ type: "session_end", sessionId: "s-a" });
+    expect(await a).toEqual({ ok: false, reason: "session_ended" });
+    let settled = false;
+    void b.then(() => {
+      settled = true;
+    });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    answer(capture, reqB, true);
+    expect(await b).toEqual({ ok: true, enabled: true, loadMs: 0 });
+  });
+
+  it("applies a languageIdState that arrives before session_start is processed", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const capture = setup({ onAgentStart: () => gate });
+    capture.emit({
+      type: "session_start",
+      sessionId: SESSION,
+      env: {},
+      languageId: { available: true, enabled: false },
+    });
+    capture.emit({
+      type: "languageIdState",
+      sessionId: SESSION,
+      enabled: true,
+    });
+    release();
+    await acks(capture, 0);
+    expect(getLanguageId(SESSION)).toEqual({ available: true, enabled: true });
+  });
+
+  it("an early languageIdState is used once", async () => {
+    const capture = setup();
+    capture.emit({
+      type: "languageIdState",
+      sessionId: SESSION,
+      enabled: true,
+    });
+    await startSession(capture, { available: true, enabled: false });
+    expect(getLanguageId(SESSION)).toEqual({ available: true, enabled: true });
+    capture.emit({ type: "session_end", sessionId: SESSION });
+    await startSession(capture, { available: true, enabled: false });
+    expect(getLanguageId(SESSION)).toEqual({ available: true, enabled: false });
+  });
+
+  it("an early languageIdState does not make an unavailable session available", async () => {
+    const capture = setup();
+    capture.emit({
+      type: "languageIdState",
+      sessionId: SESSION,
+      enabled: true,
+    });
+    await startSession(capture, { available: false });
+    expect(getLanguageId(SESSION)).toEqual({ available: false });
+  });
+
+  it("ignores a languageIdState with a non-boolean enabled", async () => {
+    const capture = setup();
+    await startSession(capture, { available: true, enabled: false });
+    capture.emit({
+      type: "languageIdState",
+      sessionId: SESSION,
+      enabled: "yes",
+    });
+    capture.emit({ type: "languageIdState", sessionId: SESSION });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(getLanguageId(SESSION)).toEqual({ available: true, enabled: false });
+  });
+
+  it("exposes languageId on the session context", async () => {
+    const seen: Record<string, Record<string, unknown>> = {};
+    const capture = setup({
+      onUserIdentified: (ctx) => void (seen.identified = { ...ctx }),
+      onClientJoin: (ctx) =>
+        void (seen[seen.start ? "join" : "start"] = { ...ctx }),
+    });
+    await startSession(capture, { available: true, enabled: false });
+    capture.emit({
+      type: "user_identified",
+      sessionId: SESSION,
+      endUser: { id: "u1", verified: true },
+    });
+    capture.emit({
+      type: "client_join",
+      sessionId: SESSION,
+      client: { clientId: "c2", kind: "phone" },
+    });
+    await vi.waitFor(() => {
+      expect(seen.start).toBeDefined();
+      expect(seen.identified).toBeDefined();
+      expect(seen.join).toBeDefined();
+    });
+    for (const ctx of Object.values(seen)) {
+      expect(ctx.languageId).toEqual({ available: true, enabled: false });
+    }
+  });
+
+  it.each([undefined, { available: false }])(
+    "leaves languageId off the session context when not available (%j)",
+    async (languageId) => {
+      const seen: Record<string, Record<string, unknown>> = {};
+      const capture = setup({
+        onUserIdentified: (ctx) => void (seen.identified = { ...ctx }),
+        onClientJoin: (ctx) =>
+          void (seen[seen.start ? "join" : "start"] = { ...ctx }),
+      });
+      await startSession(capture, languageId);
+      capture.emit({
+        type: "user_identified",
+        sessionId: SESSION,
+        endUser: { id: "u1", verified: true },
+      });
+      capture.emit({
+        type: "client_join",
+        sessionId: SESSION,
+        client: { clientId: "c2", kind: "phone" },
+      });
+      await vi.waitFor(() => {
+        expect(seen.start).toBeDefined();
+        expect(seen.identified).toBeDefined();
+        expect(seen.join).toBeDefined();
+      });
+      for (const ctx of Object.values(seen)) {
+        expect(ctx).not.toHaveProperty("languageId");
+      }
+    },
+  );
+});

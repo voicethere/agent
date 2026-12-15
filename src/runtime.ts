@@ -183,6 +183,13 @@ export interface SessionContext {
   /** `true` when runner {@link setVoiceLanguage} IPC is available for this session. */
   voiceLanguageSwitchAvailable: boolean;
   /**
+   * Language ID of the session. Present only when the runner can switch it with
+   * {@link setLanguageId} (`available` is then `true`); `enabled` is whether it
+   * was on at that point. Absent on older runners. Use {@link getLanguageId} for
+   * the current state after a switch.
+   */
+  languageId?: LanguageIdInfo;
+  /**
    * Caller speaker gate of the session. Present only when the runner can switch
    * it with {@link setSpeakerGate} (`available` is then `true`); `mode` is the
    * mode it started in. Absent on older runners and on nodes without the speaker model. Use {@link getSpeakerGate} for the current mode after a switch.
@@ -984,8 +991,16 @@ const pendingLanguageIdAcks = new Map<
     timer: ReturnType<typeof setTimeout>;
   }
 >();
-/** Number of the last session-wide switch sent, per session. */
-const languageIdSentSeqBySessionId = new Map<string, number>();
+/** Number of the last session-wide switch sent. Never reset, so numbers stay ordered across a repeated `session_start`. */
+let languageIdSeq = 0;
+/**
+ * A `languageIdState` that arrived before the child processed `session_start`.
+ * Applied once when `session_start` caches its `languageId`, dropped on `session_end`.
+ */
+const pendingLanguageIdStateBySessionId = new Map<
+  string,
+  LanguageIdStateMessage
+>();
 /** Number of the last session-wide switch whose answer was applied, per session. */
 const languageIdAppliedSeqBySessionId = new Map<string, number>();
 const pendingSpeakerResets = new Map<
@@ -1692,7 +1707,11 @@ function handleSetLanguageIdResult(message: SetLanguageIdResultMessage): void {
 function handleLanguageIdState(message: LanguageIdStateMessage): void {
   if (endedSessionIds.has(message.sessionId)) return;
   const prev = languageIdBySessionId.get(message.sessionId);
-  if (!prev?.available) return;
+  if (!prev) {
+    pendingLanguageIdStateBySessionId.set(message.sessionId, message);
+    return;
+  }
+  if (!prev.available) return;
   languageIdBySessionId.set(message.sessionId, {
     available: true,
     enabled: message.enabled,
@@ -2538,6 +2557,12 @@ async function handleWebhookMessage(
   }
 }
 
+/** `{ languageId }` for a session context, or nothing when language ID is not available. */
+function languageIdOf(sessionId: string): { languageId?: LanguageIdInfo } {
+  const info = languageIdBySessionId.get(sessionId);
+  return info?.available ? { languageId: info } : {};
+}
+
 /** `{ speakerGate }` for a session context, or nothing when the gate is not available. */
 function speakerGateOf(sessionId: string): { speakerGate?: SpeakerGateInfo } {
   const gate = speakerGateBySessionId.get(sessionId);
@@ -2689,14 +2714,20 @@ async function handleParentMessage(
             : initial,
         );
       }
-      languageIdBySessionId.set(
-        message.sessionId,
-        message.languageId?.available === true
-          ? message.languageId
-          : { available: false },
-      );
-      languageIdSentSeqBySessionId.delete(message.sessionId);
-      languageIdAppliedSeqBySessionId.delete(message.sessionId);
+      {
+        const earlyLanguageId = pendingLanguageIdStateBySessionId.get(
+          message.sessionId,
+        );
+        pendingLanguageIdStateBySessionId.delete(message.sessionId);
+        languageIdBySessionId.set(
+          message.sessionId,
+          message.languageId?.available === true
+            ? earlyLanguageId
+              ? { available: true, enabled: earlyLanguageId.enabled }
+              : message.languageId
+            : { available: false },
+        );
+      }
       if (message.voiceLanguageSwitch) {
         voiceLanguageSwitchSettingsBySessionId.set(
           message.sessionId,
@@ -2730,6 +2761,7 @@ async function handleParentMessage(
         voiceLanguageSwitchAvailable:
           message.voiceLanguageSwitchAvailable ?? false,
         ...speakerGateOf(message.sessionId),
+        ...languageIdOf(message.sessionId),
         ttsPoseAvailable: message.ttsPoseAvailable ?? false,
         speakControlAvailable: message.speakControlAvailable ?? false,
         sessionTimeLimitAvailable: message.sessionTimeLimitAvailable ?? false,
@@ -2777,6 +2809,7 @@ async function handleParentMessage(
           voiceLanguageSwitchAvailableBySessionId.get(message.sessionId) ??
           false,
         ...speakerGateOf(message.sessionId),
+        ...languageIdOf(message.sessionId),
         ttsPoseAvailable:
           ttsPoseAvailableBySessionId.get(message.sessionId) ?? false,
         speakControlAvailable:
@@ -2972,7 +3005,7 @@ async function handleParentMessage(
       pendingSpeakerGateStateBySessionId.delete(message.sessionId);
       clearPendingSpeakerRequestsForSession(message.sessionId, "session_ended");
       languageIdBySessionId.delete(message.sessionId);
-      languageIdSentSeqBySessionId.delete(message.sessionId);
+      pendingLanguageIdStateBySessionId.delete(message.sessionId);
       languageIdAppliedSeqBySessionId.delete(message.sessionId);
       clearPendingLanguageIdAcks("session_ended", message.sessionId);
       voiceLanguageSwitchSettingsBySessionId.delete(message.sessionId);
@@ -3044,6 +3077,7 @@ async function handleParentMessage(
           voiceLanguageSwitchAvailableBySessionId.get(message.sessionId) ??
           false,
         ...speakerGateOf(message.sessionId),
+        ...languageIdOf(message.sessionId),
         ttsPoseAvailable:
           ttsPoseAvailableBySessionId.get(message.sessionId) ?? false,
         speakControlAvailable:
@@ -3259,6 +3293,9 @@ export function defineAgent(handlers: AgentHandlers): void {
       endedSessionIds.add(message.sessionId);
       pendingSpeakerGateStateBySessionId.delete(message.sessionId);
       clearPendingSpeakerRequestsForSession(message.sessionId, "session_ended");
+      languageIdBySessionId.delete(message.sessionId);
+      pendingLanguageIdStateBySessionId.delete(message.sessionId);
+      clearPendingLanguageIdAcks("session_ended", message.sessionId);
       clearPendingSpeakForSession(message.sessionId, "session_ended");
       clearPendingRecordingAcksForSession(message.sessionId, "session_ended");
       clearPendingTelephonyAcksForSession(message.sessionId, "session_ended");
@@ -3681,7 +3718,8 @@ export function resetAgentIpcStateForTests(): void {
   speakerGateBySessionId.clear();
   pendingSpeakerGateStateBySessionId.clear();
   languageIdBySessionId.clear();
-  languageIdSentSeqBySessionId.clear();
+  pendingLanguageIdStateBySessionId.clear();
+  languageIdSeq = 0;
   languageIdAppliedSeqBySessionId.clear();
   voiceLanguageSwitchSettingsBySessionId.clear();
   lastVoiceLanguageBySessionId.clear();
@@ -4793,8 +4831,7 @@ export function setLanguageId(
   const sessionWide = clientId === undefined;
   let seq = 0;
   if (sessionWide) {
-    seq = (languageIdSentSeqBySessionId.get(sessionId) ?? 0) + 1;
-    languageIdSentSeqBySessionId.set(sessionId, seq);
+    seq = ++languageIdSeq;
   }
   return new Promise<SetLanguageIdResult>((resolve) => {
     const timer = setTimeout(() => {

@@ -522,6 +522,69 @@ describe("speaker gate events", () => {
       expect(seen[1]?.mode).toBe("manual");
     });
 
+    describe("while onAgentStart is pending", () => {
+      const tick = () => new Promise((r) => setTimeout(r, 0));
+      const startMsg = {
+        type: "session_start",
+        sessionId: SESSION,
+        env: {},
+        speakerGate: { available: true, mode: "manual", bargeIn: "anyone" },
+      };
+
+      async function heldStart() {
+        process.env.__CHILD_BUNDLE_PATH__ = "/tmp/agent.js";
+        let release!: () => void;
+        const gate = new Promise<void>((r) => {
+          release = r;
+        });
+        const capture = installProcessMessageCapture();
+        const seen: Array<{ mode?: string } | undefined> = [];
+        defineAgent({
+          onAgentStart: () => gate,
+          onSessionStart(ctx) {
+            seen.push(ctx.speakerGate);
+          },
+        });
+        return { capture, release, seen };
+      }
+
+      async function finish(
+        capture: Capture,
+        release: () => void,
+        seen: Array<{ mode?: string } | undefined>,
+      ): Promise<void> {
+        release();
+        await vi.waitFor(() => expect(seen.length).toBeGreaterThan(0));
+        await new Promise((r) => setTimeout(r, 20));
+        expect(getSpeakerGate(SESSION).mode).toBe("disabled");
+        expect(seen[seen.length - 1]?.mode).toBe("disabled");
+      }
+
+      it("a repeated session_start keeps a later speaker_gate_state", async () => {
+        const { capture, release, seen } = await heldStart();
+        capture.emit(startMsg);
+        await tick();
+        capture.emit(startMsg);
+        await tick();
+        capture.emit(stateMessage);
+        await tick();
+        await finish(capture, release, seen);
+      });
+
+      it("a restart keeps a later speaker_gate_state", async () => {
+        const { capture, release, seen } = await heldStart();
+        capture.emit(startMsg);
+        await tick();
+        capture.emit({ type: "session_end", sessionId: SESSION });
+        await tick();
+        capture.emit(startMsg);
+        await tick();
+        capture.emit(stateMessage);
+        await tick();
+        await finish(capture, release, seen);
+      });
+    });
+
     it("ignores a speaker_gate_state with an unknown mode or barge-in policy", async () => {
       process.env.__CHILD_BUNDLE_PATH__ = "/tmp/agent.js";
       const capture = installProcessMessageCapture();

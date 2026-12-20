@@ -40,6 +40,13 @@ interface RunOpts {
   /** Effect `getLanguage` answer (runtime language, may drift). */
   getLanguage?: () => string | undefined;
   voiceLanguageSwitchAvailable?: boolean;
+  /**
+   * Language the voice really runs in (`getAppliedLanguage`). A switch that
+   * the fake `setLanguage` performs updates it.
+   */
+  applied?: { v: string | undefined };
+  /** Effect `projectVoiceLanguage`: the voice language the project starts in. */
+  projectVoice?: string;
   /** Test hook: capture the signal and never resolve the switch. */
   hang?: { signal?: AbortSignal };
 }
@@ -92,6 +99,21 @@ async function run(d: any, o: RunOpts = {}) {
       }
       return { ok: true, switched: true };
     };
+  }
+  if (o.projectVoice !== undefined) {
+    const pv = o.projectVoice;
+    effects.projectVoiceLanguage = () => pv;
+  }
+  if (o.applied) {
+    const ap = o.applied;
+    effects.getAppliedLanguage = () => ap.v;
+    const inner = effects.setLanguage;
+    if (inner)
+      effects.setLanguage = async (lang: string, ...rest: any[]) => {
+        const r = await inner(lang, ...rest);
+        if (r.ok && r.switched !== false) ap.v = lang;
+        return r;
+      };
   }
   if (o.hang)
     effects.setLanguage = (_l: string, signal: AbortSignal) => {
@@ -514,6 +536,164 @@ describe("sub-flow language", () => {
     expect(r.h.speaks).toEqual([]);
     expect(r.h.ends).toEqual([]);
     expect(r.s.ended).toBe(true);
+  });
+});
+
+describe("flow switch compares with the running voice", () => {
+  const afterListen = (language: string, extra: Record<string, unknown> = {}) =>
+    doc(
+      {
+        language: "en",
+        subflows: { say: { start: "hi", nodes: greet() } },
+        ...extra,
+      },
+      [
+        { id: "l", type: "listen", next: "c", onNoInput: "l" },
+        call(language),
+        { id: "after", type: "speak", text: "Back", next: "fin" },
+        { id: "fin", type: "end", reason: "done" },
+      ],
+    );
+
+  it("detection does not count as a switch", async () => {
+    let detected = "en";
+    const applied = { v: "en" as string | undefined };
+    const r = await run(afterListen("es"), {
+      getLanguage: () => detected,
+      voiceLanguageSwitchAvailable: true,
+      applied,
+    });
+    detected = "es";
+    await r.s.onUserText("hola");
+    await flush();
+    expect(r.switches).toEqual(["es", "en"]);
+    expect(r.h.speaks.map((x) => x.text)).toEqual(["Hola", "Back"]);
+  });
+
+  it("a finished auto-switch needs no second switch", async () => {
+    const applied = { v: "es" as string | undefined };
+    const r = await run(afterListen("es"), {
+      getLanguage: () => "es",
+      voiceLanguageSwitchAvailable: true,
+      applied,
+    });
+    await r.s.onUserText("hola");
+    await flush();
+    expect(r.switches).toEqual([]);
+    expect(r.h.speaks.map((x) => x.text)).toEqual(["Hola", "Back"]);
+  });
+
+  it("voice already there, detection says otherwise", async () => {
+    const applied = { v: "es" as string | undefined };
+    const d = afterListen("es", {
+      subflows: {
+        say: {
+          start: "hi",
+          nodes: [
+            {
+              id: "hi",
+              type: "speak",
+              text: "{{session.language}}",
+              next: "back",
+            },
+            { id: "back", type: "exit" },
+          ],
+        },
+      },
+    });
+    const r = await run(d, {
+      getLanguage: () => "en",
+      voiceLanguageSwitchAvailable: true,
+      applied,
+    });
+    await r.s.onUserText("hola");
+    await flush();
+    expect(r.switches).toEqual([]);
+    expect(r.h.speaks.map((x) => x.text)).toEqual(["es", "Back"]);
+  });
+
+  it("applied unknown falls back to the flow language", async () => {
+    let detected = "en";
+    const applied = { v: undefined as string | undefined };
+    const r = await run(afterListen("es"), {
+      getLanguage: () => detected,
+      voiceLanguageSwitchAvailable: true,
+      applied,
+    });
+    detected = "es";
+    await r.s.onUserText("hola");
+    await flush();
+    expect(r.switches).toEqual(["es", "en"]);
+  });
+  it("a one-sided switch never counts as already switched", async () => {
+    const applied = { v: "" as string | undefined };
+    const r = await run(afterListen("es"), {
+      getLanguage: () => "es",
+      voiceLanguageSwitchAvailable: true,
+      applied,
+    });
+    await r.s.onUserText("hola");
+    await flush();
+    expect(r.switches).toEqual(["es"]);
+    expect(r.h.speaks.map((x) => x.text)).toEqual(["Hola", "Back"]);
+  });
+
+  it("flow language differs from the project voice: the flow language is the start voice", async () => {
+    const applied = { v: undefined as string | undefined };
+    const d = afterListen("en", {
+      subflows: {
+        say: {
+          start: "hi",
+          nodes: [
+            {
+              id: "hi",
+              type: "speak",
+              text: "{{session.language}}",
+              next: "back",
+            },
+            { id: "back", type: "exit" },
+          ],
+        },
+      },
+    });
+    const r = await run(d, {
+      voiceLanguageSwitchAvailable: true,
+      applied,
+      projectVoice: "de",
+    });
+    await r.s.onUserText("hallo");
+    await flush();
+    expect(r.switches).toEqual([]);
+    expect(r.h.speaks.map((x) => x.text)).toEqual(["en", "Back"]);
+  });
+
+  it("flow language equals the project voice, nothing applied: no switch", async () => {
+    const applied = { v: undefined as string | undefined };
+    const r = await run(afterListen("en"), {
+      voiceLanguageSwitchAvailable: true,
+      applied,
+      projectVoice: "en",
+    });
+    await r.s.onUserText("hello");
+    await flush();
+    expect(r.switches).toEqual([]);
+  });
+
+  it("flow without a language uses the project voice as the start voice", async () => {
+    let detected: string | undefined;
+    const applied = { v: undefined as string | undefined };
+    const d = afterListen("es", { language: undefined });
+    delete d.language;
+    const r = await run(d, {
+      getLanguage: () => detected,
+      voiceLanguageSwitchAvailable: true,
+      applied,
+      projectVoice: "en",
+    });
+    detected = "es";
+    await r.s.onUserText("hola");
+    await flush();
+    expect(r.switches).toEqual(["es", "en"]);
   });
 });
 

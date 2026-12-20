@@ -1843,7 +1843,9 @@ export type LanguageIdInfo = {
 
 /**
  * Ask the runner to switch language ID on or off for a live session, or for one
- * client of it when `clientId` is set. Applies from the next utterance.
+ * client of it when `clientId` is set. Applies from the next utterance. For one
+ * client the session state stays as it was, unless that client is the first
+ * client of the session: the runner reports that one.
  */
 export interface SetLanguageIdMessage {
   type: "setLanguageId";
@@ -1875,9 +1877,12 @@ export type SetLanguageIdResultMessage =
     };
 
 /**
- * The runner changed the session-wide language ID state without being asked, so
- * the cached state returned by {@link getLanguageId} follows it. Sent when
- * language ID is switched on because speech-to-text was switched on later.
+ * The session-wide language ID state changed on the runner, so the cached state
+ * returned by {@link getLanguageId} follows it. The state is that of the
+ * session's first client. Sent, for example, when a {@link setLanguageId} with
+ * the `clientId` of that client switched it, or when speech-to-text was switched
+ * on later and `languageId.enabled` is on in the project settings. It does not
+ * start automatic language switching.
  */
 export interface LanguageIdStateMessage {
   type: "languageIdState";

@@ -10,6 +10,8 @@ import {
   stopRecording,
   reportFlowError,
   sendToClient,
+  getAppliedVoiceLanguage,
+  getProjectVoiceLanguage,
   getVoiceLanguage,
   getVoiceLanguageSwitchSettings,
   getClientVoice,
@@ -306,6 +308,8 @@ export function createNodeEffects(o: NodeEffectsOptions): FlowEffects {
       return createClassifier(o.providerFor(req.model))(req, signal);
     },
     getLanguage: () => getVoiceLanguage(sid),
+    getAppliedLanguage: () => getAppliedVoiceLanguage(sid),
+    projectVoiceLanguage: () => getProjectVoiceLanguage(sid),
     clientLanguage: (clientId) => {
       const tts = getClientVoice(sid, clientId)?.tts?.language;
       return tts ?? getVoiceLanguage(sid, clientId);

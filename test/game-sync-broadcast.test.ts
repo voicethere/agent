@@ -165,7 +165,9 @@ describe("game-sync 60 Hz sim, 30 Hz broadcast", () => {
   });
 
   it("broadcast frames track the sim: dequantized x moves with velocity", async () => {
-    const pod = await startPod(1);
+    // Spawn in the middle of the board: near a wall the object can bounce between the two frames.
+    const random = vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const pod = await startPod(1).finally(() => random.mockRestore());
     await vi.advanceTimersByTimeAsync(4 * SIM_INTERVAL_MS);
     const frames = binaryFrames();
     expect(frames.length).toBeGreaterThanOrEqual(2);

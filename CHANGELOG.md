@@ -6,9 +6,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+## [0.61.2] - 2026-12-20
+
 ### Fixed
 
-- A flow `subflow` or `loop` node with `language` no longer skips its switch after a change that reached only speech recognition or only the voice. This happened when `setVoiceLanguage` got a `language` with only `stt`, `sttVendor`, `voice` or `ttsVendor`, no `scope`, and the client was not connected yet; when the event of a voice-only change was handled after its result; and when a client's state was reported again after a recognition-only switch.
+- Fixed three cases where a flow `subflow` or `loop` node with `language` skipped its switch although only speech recognition or only the voice had changed: `setVoiceLanguage` got a `language` with only `stt`, `sttVendor`, `voice` or `ttsVendor`, no `scope`, and the client was not connected yet; the event of a voice-only change was handled after its result; speech recognition switched on its own and the voice stayed (with an in-house voice at once, with a cloud voice after the client's state was reported again).
 
 ### Documentation
 

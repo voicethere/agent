@@ -44,17 +44,25 @@ async function bootOutput(token: string): Promise<string> {
   });
   let out = "";
   child.stdout.on("data", (d) => (out += d));
-  const exited = new Promise<number | null>((r) => child.on("exit", r));
+  const closed = new Promise<void>((r) => child.on("close", () => r()));
   try {
     const deadline = Date.now() + 15_000;
-    while (Date.now() < deadline && !/"event":"listening"/.test(out)) {
-      await new Promise((r) => setTimeout(r, 100));
+    let port = 0;
+    while (Date.now() < deadline && !port) {
+      const m = /"event":"listening","port":(\d+)/.exec(out);
+      if (m) port = Number(m[1]);
+      else if (child.exitCode !== null) break;
+      else await new Promise((r) => setTimeout(r, 100));
     }
-    await new Promise((r) => setTimeout(r, 200));
+    expect(port, `server did not start; stdout:\n${out}`).toBeGreaterThan(0);
+    // Both start lines are written in one tick: a response proves it is over.
+    const res = await fetch(`http://127.0.0.1:${port}/healthz`);
+    await res.text();
+    child.kill("SIGTERM");
+    // "close" fires after stdout is drained.
+    await Promise.race([closed, new Promise((r) => setTimeout(r, 5_000))]);
     return out;
   } finally {
-    child.kill("SIGTERM");
-    await Promise.race([exited, new Promise((r) => setTimeout(r, 5_000))]);
     child.kill("SIGKILL");
   }
 }

@@ -10,6 +10,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 - A flow `subflow` or `loop` node with `language` no longer skips its switch after a change that reached only speech recognition or only the voice. This happened when `setVoiceLanguage` got a `language` with only `stt`, `sttVendor`, `voice` or `ttsVendor`, no `scope`, and the client was not connected yet; when the event of a voice-only change was handled after its result; and when a client's state was reported again after a recognition-only switch.
 
+### Documentation
+
+- README: photos in messages arrive from Telegram as well as WhatsApp.
+
 ## [0.61.1] - 2026-12-20
 
 ### Changed

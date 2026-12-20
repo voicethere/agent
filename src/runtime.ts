@@ -911,6 +911,12 @@ const mixAvailableBySessionId = new Map<string, boolean>();
 const voiceLanguageSwitchAvailableBySessionId = new Map<string, boolean>();
 /** Last known ISO 639-1 per session (setVoiceLanguage ack or speech events). */
 const lastVoiceLanguageBySessionId = new Map<string, string>();
+/**
+ * Language the voice was really switched to (ok ack, `voice_language_changed`),
+ * never a detected one. `""` after an ack for one side only: the two sides may
+ * differ, so nothing counts as already switched.
+ */
+const appliedVoiceLanguageBySessionId = new Map<string, string>();
 /** Last known language per participant, from `user_language`, `voice_language_changed` and acks that name a `clientId`. */
 const lastVoiceLanguageByClient = new Map<string, Map<string, string>>();
 const clientVoiceAvailableBySessionId = new Map<string, boolean>();
@@ -943,6 +949,20 @@ function updateSessionLanguage(
     (clientsBySessionId.get(sessionId)?.size ?? 0) <= 1
   ) {
     lastVoiceLanguageBySessionId.set(sessionId, language);
+  }
+}
+
+/** Same one-participant condition as {@link updateSessionLanguage}. */
+function updateAppliedVoiceLanguage(
+  sessionId: string,
+  clientId: string | undefined,
+  language: string,
+): void {
+  if (
+    clientId === undefined ||
+    (clientsBySessionId.get(sessionId)?.size ?? 0) <= 1
+  ) {
+    appliedVoiceLanguageBySessionId.set(sessionId, language);
   }
 }
 
@@ -1611,6 +1631,13 @@ function handleVoiceLanguageControlAck(
       setClientLanguage(message.sessionId, clientId, message.language.trim());
     }
     updateSessionLanguage(message.sessionId, clientId, message.language.trim());
+    updateAppliedVoiceLanguage(
+      message.sessionId,
+      clientId,
+      message.scope === "stt" || message.scope === "tts"
+        ? ""
+        : message.language.trim(),
+    );
   }
   const text =
     message.message ??
@@ -2931,6 +2958,11 @@ async function handleParentMessage(
             }
           }
           updateSessionLanguage(message.sessionId, changedClientId, language);
+          updateAppliedVoiceLanguage(
+            message.sessionId,
+            changedClientId,
+            language,
+          );
           await handlers.onVoiceLanguageChanged?.({
             sessionId: message.sessionId,
             ...(changedClientId ? { clientId: changedClientId } : {}),
@@ -2992,6 +3024,7 @@ async function handleParentMessage(
       clearPendingSpeakerRequestsForSession(message.sessionId, "session_ended");
       voiceLanguageSwitchSettingsBySessionId.delete(message.sessionId);
       lastVoiceLanguageBySessionId.delete(message.sessionId);
+      appliedVoiceLanguageBySessionId.delete(message.sessionId);
       ttsPoseAvailableBySessionId.delete(message.sessionId);
       speakControlAvailableBySessionId.delete(message.sessionId);
       chatReplyRecordAvailableBySessionId.delete(message.sessionId);
@@ -3720,6 +3753,7 @@ export function resetAgentIpcStateForTests(): void {
   languageIdAppliedSeqBySessionId.clear();
   voiceLanguageSwitchSettingsBySessionId.clear();
   lastVoiceLanguageBySessionId.clear();
+  appliedVoiceLanguageBySessionId.clear();
   lastVoiceLanguageByClient.clear();
   clientVoiceAvailableBySessionId.clear();
   clientVoiceWarnedSessionIds.clear();
@@ -4297,6 +4331,20 @@ export function isMixAvailable(ctx: SessionContext): boolean {
 /** True when {@link SessionStartMessage.voiceLanguageSwitchAvailable} was set for the session. */
 export function isVoiceLanguageSwitchAvailable(ctx: SessionContext): boolean {
   return ctx.voiceLanguageSwitchAvailable;
+}
+
+/**
+ * Language the voice really runs in: set by an ok switch ack and
+ * `voice_language_changed`, never by a detected `user_language`. Falls back to
+ * the connected client's TTS language. `""` = unknown (one-sided switch).
+ *
+ * @internal
+ */
+export function getAppliedVoiceLanguage(sessionId: string): string | undefined {
+  return (
+    appliedVoiceLanguageBySessionId.get(sessionId) ??
+    clientBySessionId.get(sessionId)?.voice?.tts?.language
+  );
 }
 
 /**

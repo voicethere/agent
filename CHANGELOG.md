@@ -6,6 +6,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+### Fixed
+
+- A flow `subflow` or `loop` node with `language` now switches the voice when only the detected language matched. Before, a language that language ID had detected counted as already switched, so the voice stayed in the old language. The node now compares with the language the voice really runs in.
+
 ## [0.61.0] - 2026-12-16
 
 ### Added

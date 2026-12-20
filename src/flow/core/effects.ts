@@ -198,6 +198,12 @@ export interface FlowEffects {
   /** The session's current voice language (it can drift through LID auto-switch). */
   getLanguage?(): string | undefined;
   /**
+   * Language the voice was really switched to (never a detected one), when
+   * the runtime knows it. Flow language switches compare with this, not with
+   * `getLanguage`.
+   */
+  getAppliedLanguage?(): string | undefined;
+  /**
    * Speaking language (ISO 639-1) of one participant, when it differs per
    * participant. `speak` translations follow it; absent or `undefined` falls back
    * to the flow language.

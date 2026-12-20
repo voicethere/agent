@@ -247,6 +247,8 @@ export class FlowSession {
     | { to: string | undefined; callNode: number; from: string | undefined }
     | undefined;
   private warnedRestoreUnknown = false;
+  /** Language the voice starts in: the session option, else the flow's. */
+  private readonly startVoiceLanguage: string | undefined;
 
   constructor(
     compiled: CompiledFlow,
@@ -269,6 +271,7 @@ export class FlowSession {
         "session.via": opts.via ?? "",
       },
     );
+    this.startVoiceLanguage = opts.language ?? compiled.language;
     const startLang =
       opts.language ?? this.fx.getLanguage?.() ?? compiled.language;
     if (startLang !== undefined) this.vars["session.language"] = startLang;
@@ -1194,6 +1197,20 @@ export class FlowSession {
   }
 
   /**
+   * Language the voice runs in, as opposed to `session.language` (what the
+   * caller speaks, detected languages included). Without the voice switch or
+   * the effect, both are the same.
+   */
+  private get voiceLanguage(): string | undefined {
+    if (
+      !this.fx.getAppliedLanguage ||
+      this.fx.voiceLanguageSwitchAvailable !== true
+    )
+      return this.language;
+    return this.fx.getAppliedLanguage() ?? this.startVoiceLanguage;
+  }
+
+  /**
    * Switches the session language through the effect (state applied before the
    * consumer runs). Updates `session.language` on success.
    */
@@ -1201,7 +1218,7 @@ export class FlowSession {
     to: string,
   ): Promise<{ k: "ok" } | { k: "failed" } | { k: "cancelled" }> {
     const fx = this.fx;
-    const from = this.language;
+    const from = this.voiceLanguage || this.language;
     if (fx.setLanguage) {
       // No timer of our own: the effect bounds the wait (voice sessions:
       // FLOW_LANGUAGE_SWITCH_TOTAL_MS). stop() still cancels through the signal.
@@ -1257,7 +1274,10 @@ export class FlowSession {
       }
       return { k: "ok" };
     }
-    if (to === from) return { k: "ok" };
+    if (to === this.voiceLanguage) {
+      this.vars["session.language"] = to;
+      return { k: "ok" };
+    }
     const r = await this.switchLanguage(to);
     if (r.k === "ok")
       this.emit(node, "exit", {
@@ -1292,8 +1312,11 @@ export class FlowSession {
     if (to === "") return { k: "ok", trace: {} };
     if (!isIsoLanguage(to))
       return { k: "failed", code: "FLOW_LANGUAGE_INVALID" };
-    const from = this.language;
-    if (to === from) return { k: "ok", trace: {} };
+    const from = this.voiceLanguage || this.language;
+    if (to === from) {
+      if (this.language !== to) this.vars["session.language"] = to;
+      return { k: "ok", trace: {} };
+    }
     const r = await this.switchLanguage(to);
     if (this.stale(seq)) return { k: "stale" };
     if (r.k !== "ok") return { k: "failed", code: "LANGUAGE_SWITCH_FAILED" };

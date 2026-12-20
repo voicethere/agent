@@ -263,7 +263,7 @@ For a WhatsApp call, the start context (`onSessionStart`, or the first `onClient
 
 ### Photos in messages
 
-A photo a customer sends on WhatsApp arrives in `onMessage` with `ctx.type === "media"`. The caption is `ctx.text`, the type is `ctx.media.mimeType` (`image/jpeg`, `image/png` or `image/webp`) and the bytes are `ctx.media.data`, a `Uint8Array` of at most 5 MB.
+A photo a customer sends on WhatsApp or Telegram arrives in `onMessage` with `ctx.type === "media"`. The caption is `ctx.text`, the type is `ctx.media.mimeType` (`image/jpeg`, `image/png` or `image/webp`) and the bytes are `ctx.media.data`, a `Uint8Array` of at most 5 MB.
 
 ```ts
 import { defineAgent } from "@voicethere/agent";

@@ -2969,8 +2969,10 @@ async function handleParentMessage(
               : clientBySessionId.get(message.sessionId)
           )?.voice?.tts;
           const sameVoiceNewLanguage =
-            tts?.voice !== undefined &&
-            recordTts?.voice !== undefined &&
+            tts !== undefined &&
+            recordTts !== undefined &&
+            tts.provider === recordTts.provider &&
+            tts.model === recordTts.model &&
             tts.voice === recordTts.voice &&
             recordTts.language !== undefined &&
             recordTts.language !== language;

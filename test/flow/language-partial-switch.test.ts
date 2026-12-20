@@ -45,21 +45,24 @@ afterEach(() => {
   delete process.env.__CHILD_BUNDLE_PATH__;
 });
 
-const sides = (voice: string, language: string) => ({
+/** An in-house side has a `model` and no `voice`; a cloud voice has `voice`. */
+const sides = (model: string, language: string) => ({
   stt: { provider: "voicethere", language },
-  tts: { provider: "voicethere", voice, language },
+  tts: model.startsWith("cloud-")
+    ? { provider: "elevenlabs", voice: model, language }
+    : { provider: "voicethere", model, language },
 });
-const client = (id: string) => ({
+const client = (id: string, model = "v-en") => ({
   clientId: id,
   kind: "browser",
-  voice: sides("v-en", "en"),
+  voice: sides(model, "en"),
 });
-const start = async () => {
+const start = async (model?: string) => {
   capture.emit({
     type: "session_start",
     sessionId: SID,
     env: { SESSION_ID: SID },
-    client: client("c1"),
+    client: client("c1", model),
     clientVoiceAvailable: true,
   } as never);
   await vi.waitFor(() => expect(getClientVoice(SID, "c1")).toBeDefined());
@@ -213,13 +216,18 @@ describe("a partial switch never counts as already switched", () => {
     expect(await flowSwitches("es")).toContain("es");
   });
 
-  it("case 3: recognition-only auto-switch, then a repeated event", async () => {
-    await start();
-    changed("c1", "v-en", "es", "en");
-    changed("c1", "v-en", "es");
-    await handledCount(2);
-    expect(await flowSwitches("es")).toContain("es");
-  });
+  it.each(["v-en", "cloud-en"])(
+    "case 3: recognition-only auto-switch with voice %s, alone and then repeated",
+    async (voice) => {
+      await start(voice);
+      changed("c1", voice, "es", "en");
+      await handledCount(1);
+      expect(await flowSwitches("es")).toContain("es");
+      changed("c1", voice, "es");
+      await handledCount(2);
+      expect(await flowSwitches("es")).toContain("es");
+    },
+  );
 
   it("case 3: recognition-only auto-switch of a client that becomes the speaker", async () => {
     await start();

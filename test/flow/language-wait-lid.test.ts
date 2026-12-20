@@ -277,3 +277,31 @@ it("two clients: a change for one stores an empty value, a session-wide ack stor
   await p;
   expect(getAppliedVoiceLanguage("s7")).toBe("de");
 });
+
+it("the client voice is the project voice, not an applied one", async () => {
+  defineAgent({});
+  emitStart("s8", voiceClient("c1", "v-de", "de"));
+  const fx = createNodeEffects({
+    sessionId: "s8",
+    env: {},
+    providerFor: () => {
+      throw new Error("unused");
+    },
+    log: () => {},
+    voiceLanguageSwitchAvailable: true,
+  });
+  await vi.waitFor(() => expect(fx.projectVoiceLanguage!()).toBe("de"));
+  expect(fx.getAppliedLanguage!()).toBeUndefined();
+  capture.emit({
+    type: "speech_event",
+    sessionId: "s8",
+    clientId: "c1",
+    event: {
+      type: "voice_language_changed",
+      language: "es",
+      stt: { provider: "voicethere", language: "es" },
+      tts: { provider: "voicethere", voice: "v-es", language: "es" },
+    },
+  } as never);
+  await vi.waitFor(() => expect(fx.getAppliedLanguage!()).toBe("es"));
+});

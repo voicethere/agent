@@ -6,6 +6,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+### Documentation
+
+- README: photos in messages arrive from Telegram as well as WhatsApp.
+
 ## [0.61.1] - 2026-12-20
 
 ### Changed

@@ -952,18 +952,23 @@ function updateSessionLanguage(
   }
 }
 
-/** Same one-participant condition as {@link updateSessionLanguage}. */
+/**
+ * A session-wide change stores its language. A change that names a client
+ * while more than one client is connected stores `""`: the clients may now
+ * differ, so nothing counts as already switched.
+ */
 function updateAppliedVoiceLanguage(
   sessionId: string,
   clientId: string | undefined,
   language: string,
 ): void {
-  if (
+  appliedVoiceLanguageBySessionId.set(
+    sessionId,
     clientId === undefined ||
-    (clientsBySessionId.get(sessionId)?.size ?? 0) <= 1
-  ) {
-    appliedVoiceLanguageBySessionId.set(sessionId, language);
-  }
+      (clientsBySessionId.get(sessionId)?.size ?? 0) <= 1
+      ? language
+      : "",
+  );
 }
 
 function isVoiceSide(value: unknown): value is VoiceSide {
@@ -1339,6 +1344,8 @@ const VOICE_LANGUAGE_CONTROL_ACK_TIMEOUT_MS = 660_000;
 type PendingVoiceLanguageAck = {
   sessionId?: string;
   clientId?: string;
+  /** Requested scope: the runner's deferred ack carries none. */
+  scope?: VoiceControlScope;
   resolve: (result: VoiceLanguageResult) => void;
   timer: ReturnType<typeof setTimeout>;
 };
@@ -1634,7 +1641,8 @@ function handleVoiceLanguageControlAck(
     updateAppliedVoiceLanguage(
       message.sessionId,
       clientId,
-      message.scope === "stt" || message.scope === "tts"
+      (message.scope ?? pending.scope) === "stt" ||
+        (message.scope ?? pending.scope) === "tts"
         ? ""
         : message.language.trim(),
     );
@@ -2933,6 +2941,19 @@ async function handleParentMessage(
           const rawEvent = message.event as { stt?: unknown; tts?: unknown };
           const stt = isVoiceSide(rawEvent.stt) ? rawEvent.stt : undefined;
           const tts = isVoiceSide(rawEvent.tts) ? rawEvent.tts : undefined;
+          // Recognition-only auto-switch: the event names the new language on
+          // both sides, but the TTS voice stays.
+          const recordTts = (
+            changedClientId
+              ? clientsBySessionId.get(message.sessionId)?.get(changedClientId)
+              : clientBySessionId.get(message.sessionId)
+          )?.voice?.tts;
+          const sameVoiceNewLanguage =
+            tts?.voice !== undefined &&
+            recordTts?.voice !== undefined &&
+            tts.voice === recordTts.voice &&
+            recordTts.language !== undefined &&
+            recordTts.language !== language;
           if (changedClientId) {
             setClientLanguage(message.sessionId, changedClientId, language);
             const record = clientsBySessionId
@@ -2961,7 +2982,7 @@ async function handleParentMessage(
           updateAppliedVoiceLanguage(
             message.sessionId,
             changedClientId,
-            language,
+            sameVoiceNewLanguage ? "" : language,
           );
           await handlers.onVoiceLanguageChanged?.({
             sessionId: message.sessionId,
@@ -4335,16 +4356,23 @@ export function isVoiceLanguageSwitchAvailable(ctx: SessionContext): boolean {
 
 /**
  * Language the voice really runs in: set by an ok switch ack and
- * `voice_language_changed`, never by a detected `user_language`. Falls back to
- * the connected client's TTS language. `""` = unknown (one-sided switch).
+ * `voice_language_changed`, never by a detected `user_language`. `""` = the
+ * sides or clients may differ; `undefined` = nothing applied yet.
  *
  * @internal
  */
 export function getAppliedVoiceLanguage(sessionId: string): string | undefined {
-  return (
-    appliedVoiceLanguageBySessionId.get(sessionId) ??
-    clientBySessionId.get(sessionId)?.voice?.tts?.language
-  );
+  return appliedVoiceLanguageBySessionId.get(sessionId);
+}
+
+/**
+ * TTS language of the session's first client at session start (the project's
+ * voice), when the runner reports client voices.
+ *
+ * @internal
+ */
+export function getProjectVoiceLanguage(sessionId: string): string | undefined {
+  return clientBySessionId.get(sessionId)?.voice?.tts?.language;
 }
 
 /**
@@ -4769,6 +4797,7 @@ export function setVoiceLanguage(
     pendingVoiceLanguageAcks.set(requestId, {
       sessionId,
       ...(clientId !== undefined ? { clientId } : {}),
+      ...(scope ? { scope } : {}),
       resolve,
       timer,
     });

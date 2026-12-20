@@ -204,6 +204,11 @@ export interface FlowEffects {
    */
   getAppliedLanguage?(): string | undefined;
   /**
+   * The voice language the project starts sessions in, when the runtime knows
+   * it. Start voice of a flow without a language.
+   */
+  projectVoiceLanguage?(): string | undefined;
+  /**
    * Speaking language (ISO 639-1) of one participant, when it differs per
    * participant. `speak` translations follow it; absent or `undefined` falls back
    * to the flow language.

@@ -153,3 +153,127 @@ it("an ok ack stores the language; a one-sided ack stores an empty value", async
   );
   expect(getAppliedVoiceLanguage("s3")).toBe("");
 });
+
+const emitStart = (sid: string, client?: Record<string, unknown>) =>
+  capture.emit({
+    type: "session_start",
+    sessionId: sid,
+    env: { SESSION_ID: sid },
+    ...(client ? { client } : {}),
+  } as never);
+
+const voiceClient = (id: string, ttsVoice: string, lang: string) => ({
+  clientId: id,
+  kind: "browser",
+  voice: {
+    stt: { provider: "voicethere", language: lang },
+    tts: { provider: "voicethere", voice: ttsVoice, language: lang },
+  },
+});
+
+it("an ack without scope for an stt request stores an empty value", async () => {
+  defineAgent({});
+  emitStart("s4");
+  const p = setVoiceLanguage("s4", {
+    scope: "stt",
+    sttVendor: { provider: "deepgram", model: "nova-3", language: "de" },
+  });
+  await vi.waitFor(() =>
+    expect(
+      capture.send.mock.calls.some(
+        (c) => (c[0] as { type: string }).type === "voice_language_control",
+      ),
+    ).toBe(true),
+  );
+  const sent = capture.send.mock.calls
+    .map((c) => c[0] as { type: string; requestId: string })
+    .find((m) => m.type === "voice_language_control")!;
+  capture.emit({
+    type: "voice_language_control_ack",
+    requestId: sent.requestId,
+    sessionId: "s4",
+    ok: true,
+    reason: "applied",
+    language: "de",
+  } as never);
+  await p;
+  expect(getAppliedVoiceLanguage("s4")).toBe("");
+});
+
+it("a changed event with the same TTS voice and a new language stores an empty value", async () => {
+  defineAgent({});
+  emitStart("s5", voiceClient("c1", "v-en", "en"));
+  capture.emit({
+    type: "speech_event",
+    sessionId: "s5",
+    clientId: "c1",
+    event: {
+      type: "voice_language_changed",
+      language: "es",
+      stt: { provider: "voicethere", language: "es" },
+      tts: { provider: "voicethere", voice: "v-en", language: "es" },
+    },
+  } as never);
+  await vi.waitFor(() => expect(getAppliedVoiceLanguage("s5")).toBe(""));
+});
+
+it("a changed event with a new TTS voice stores the language", async () => {
+  defineAgent({});
+  emitStart("s6", voiceClient("c1", "v-en", "en"));
+  capture.emit({
+    type: "speech_event",
+    sessionId: "s6",
+    clientId: "c1",
+    event: {
+      type: "voice_language_changed",
+      language: "es",
+      stt: { provider: "voicethere", language: "es" },
+      tts: { provider: "voicethere", voice: "v-es", language: "es" },
+    },
+  } as never);
+  await vi.waitFor(() => expect(getAppliedVoiceLanguage("s6")).toBe("es"));
+});
+
+it("two clients: a change for one stores an empty value, a session-wide ack stores its language", async () => {
+  defineAgent({});
+  emitStart("s7", voiceClient("c1", "v-en", "en"));
+  capture.emit({
+    type: "client_join",
+    sessionId: "s7",
+    client: voiceClient("c2", "v-en", "en"),
+  } as never);
+  capture.emit({
+    type: "speech_event",
+    sessionId: "s7",
+    clientId: "c2",
+    event: {
+      type: "voice_language_changed",
+      language: "es",
+      stt: { provider: "voicethere", language: "es" },
+      tts: { provider: "voicethere", voice: "v-es", language: "es" },
+    },
+  } as never);
+  await vi.waitFor(() => expect(getAppliedVoiceLanguage("s7")).toBe(""));
+
+  const p = setVoiceLanguage("s7", { language: "de" });
+  await vi.waitFor(() =>
+    expect(
+      capture.send.mock.calls.some(
+        (c) => (c[0] as { type: string }).type === "voice_language_control",
+      ),
+    ).toBe(true),
+  );
+  const sent = capture.send.mock.calls
+    .map((c) => c[0] as { type: string; requestId: string })
+    .find((m) => m.type === "voice_language_control")!;
+  capture.emit({
+    type: "voice_language_control_ack",
+    requestId: sent.requestId,
+    sessionId: "s7",
+    ok: true,
+    reason: "applied",
+    language: "de",
+  } as never);
+  await p;
+  expect(getAppliedVoiceLanguage("s7")).toBe("de");
+});

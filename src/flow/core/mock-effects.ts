@@ -13,6 +13,7 @@ export type MockBaseEffects = Pick<
       | "beforeNode"
       | "getLanguage"
       | "getAppliedLanguage"
+      | "projectVoiceLanguage"
       | "clientLanguage"
       | "voiceLanguageSwitchAvailable"
       | "sendText"
@@ -147,6 +148,9 @@ export function createMockEffects(
       : {}),
     ...(base.voiceLanguageSwitchAvailable !== undefined
       ? { voiceLanguageSwitchAvailable: base.voiceLanguageSwitchAvailable }
+      : {}),
+    ...(base.projectVoiceLanguage
+      ? { projectVoiceLanguage: () => base.projectVoiceLanguage!() }
       : {}),
     ...(base.beforeNode
       ? { beforeNode: (id: string) => base.beforeNode!(id) }

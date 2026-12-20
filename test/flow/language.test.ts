@@ -45,6 +45,8 @@ interface RunOpts {
    * the fake `setLanguage` performs updates it.
    */
   applied?: { v: string | undefined };
+  /** Effect `projectVoiceLanguage`: the voice language the project starts in. */
+  projectVoice?: string;
   /** Test hook: capture the signal and never resolve the switch. */
   hang?: { signal?: AbortSignal };
 }
@@ -97,6 +99,10 @@ async function run(d: any, o: RunOpts = {}) {
       }
       return { ok: true, switched: true };
     };
+  }
+  if (o.projectVoice !== undefined) {
+    const pv = o.projectVoice;
+    effects.projectVoiceLanguage = () => pv;
   }
   if (o.applied) {
     const ap = o.applied;
@@ -617,7 +623,77 @@ describe("flow switch compares with the running voice", () => {
     detected = "es";
     await r.s.onUserText("hola");
     await flush();
-    expect(r.switches.slice(0, 1)).toEqual(["es"]);
+    expect(r.switches).toEqual(["es", "en"]);
+  });
+  it("a one-sided switch never counts as already switched", async () => {
+    const applied = { v: "" as string | undefined };
+    const r = await run(afterListen("es"), {
+      getLanguage: () => "es",
+      voiceLanguageSwitchAvailable: true,
+      applied,
+    });
+    await r.s.onUserText("hola");
+    await flush();
+    expect(r.switches).toEqual(["es"]);
+    expect(r.h.speaks.map((x) => x.text)).toEqual(["Hola", "Back"]);
+  });
+
+  it("flow language differs from the project voice: the flow language is the start voice", async () => {
+    const applied = { v: undefined as string | undefined };
+    const d = afterListen("en", {
+      subflows: {
+        say: {
+          start: "hi",
+          nodes: [
+            {
+              id: "hi",
+              type: "speak",
+              text: "{{session.language}}",
+              next: "back",
+            },
+            { id: "back", type: "exit" },
+          ],
+        },
+      },
+    });
+    const r = await run(d, {
+      voiceLanguageSwitchAvailable: true,
+      applied,
+      projectVoice: "de",
+    });
+    await r.s.onUserText("hallo");
+    await flush();
+    expect(r.switches).toEqual([]);
+    expect(r.h.speaks.map((x) => x.text)).toEqual(["en", "Back"]);
+  });
+
+  it("flow language equals the project voice, nothing applied: no switch", async () => {
+    const applied = { v: undefined as string | undefined };
+    const r = await run(afterListen("en"), {
+      voiceLanguageSwitchAvailable: true,
+      applied,
+      projectVoice: "en",
+    });
+    await r.s.onUserText("hello");
+    await flush();
+    expect(r.switches).toEqual([]);
+  });
+
+  it("flow without a language uses the project voice as the start voice", async () => {
+    let detected: string | undefined;
+    const applied = { v: undefined as string | undefined };
+    const d = afterListen("es", { language: undefined });
+    delete d.language;
+    const r = await run(d, {
+      getLanguage: () => detected,
+      voiceLanguageSwitchAvailable: true,
+      applied,
+      projectVoice: "en",
+    });
+    detected = "es";
+    await r.s.onUserText("hola");
+    await flush();
+    expect(r.switches).toEqual(["es", "en"]);
   });
 });
 

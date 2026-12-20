@@ -247,7 +247,7 @@ export class FlowSession {
     | { to: string | undefined; callNode: number; from: string | undefined }
     | undefined;
   private warnedRestoreUnknown = false;
-  /** Language the voice starts in: the session option, else the flow's. */
+  /** Language the voice starts in: the session option, the flow's, else the project voice. */
   private readonly startVoiceLanguage: string | undefined;
 
   constructor(
@@ -271,7 +271,8 @@ export class FlowSession {
         "session.via": opts.via ?? "",
       },
     );
-    this.startVoiceLanguage = opts.language ?? compiled.language;
+    this.startVoiceLanguage =
+      opts.language ?? compiled.language ?? this.fx.projectVoiceLanguage?.();
     const startLang =
       opts.language ?? this.fx.getLanguage?.() ?? compiled.language;
     if (startLang !== undefined) this.vars["session.language"] = startLang;
@@ -1312,11 +1313,12 @@ export class FlowSession {
     if (to === "") return { k: "ok", trace: {} };
     if (!isIsoLanguage(to))
       return { k: "failed", code: "FLOW_LANGUAGE_INVALID" };
-    const from = this.voiceLanguage || this.language;
-    if (to === from) {
+    const voice = this.voiceLanguage;
+    if (to === voice) {
       if (this.language !== to) this.vars["session.language"] = to;
       return { k: "ok", trace: {} };
     }
+    const from = voice || this.language;
     const r = await this.switchLanguage(to);
     if (this.stale(seq)) return { k: "stale" };
     if (r.k !== "ok") return { k: "failed", code: "LANGUAGE_SWITCH_FAILED" };

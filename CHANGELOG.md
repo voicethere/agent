@@ -9,6 +9,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 ### Fixed
 
 - A flow `subflow` or `loop` node with `language` now switches the voice when only the detected language matched. Before, a language that language ID had detected counted as already switched, so the voice stayed in the old language. The node now compares with the language the voice really runs in.
+- A `speaker_gate_state` that arrives while `onAgentStart` is still running is no longer lost when `session_start` is repeated or the session restarts in that time. The gate state is now set when `session_start` arrives, like the language ID state, so `getSpeakerGate` and `ctx.speakerGate` in `onSessionStart` show the state the runner sent.
+
+### Documentation
+
+- README and JSDoc for `setLanguageId`, `getLanguageId` and `LanguageIdStateMessage` now say when the session state changes with a `clientId`, that the runner switches language ID on by itself only with `languageId.enabled` in the project settings, which cases answer `not_available`, the 20 s runner and 25 s agent timeouts, and that switching it on does not start automatic language switching.
 
 ## [0.61.0] - 2026-12-16
 

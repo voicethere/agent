@@ -979,7 +979,7 @@ function isVoiceSide(value: unknown): value is VoiceSide {
     (value as { provider: string }).provider !== ""
   );
 }
-/** Cached from `session_start.speakerGate`, updated by a successful switch, until `session_end`. */
+/** Cached when `session_start` arrives (not when its queued task runs), updated by a `speaker_gate_state` and a successful switch, until `session_end`. */
 const speakerGateBySessionId = new Map<string, SpeakerGateInfo>();
 /** The runner answers within a model load at most; an older one never answers. */
 const SPEAKER_GATE_ACK_TIMEOUT_MS = 10_000;
@@ -993,7 +993,7 @@ const pendingSpeakerGateAcks = new Map<
 >();
 /**
  * A `speaker_gate_state` that arrived before `session_start` cached the session.
- * Applied once when `session_start` caches its `speakerGate`, dropped on `session_end`.
+ * Applied once when `session_start` arrives and caches its `speakerGate`, dropped on `session_end`.
  * The SDK has no logger, so nothing is logged here; the runner's
  * `speaker_gate_state_sent` log records the hand-off.
  */
@@ -2735,20 +2735,6 @@ async function handleParentMessage(
         message.sessionId,
         message.sessionTimeLimitAvailable ?? false,
       );
-      {
-        const initial: SpeakerGateInfo =
-          message.speakerGate?.available === true
-            ? message.speakerGate
-            : { available: false };
-        const early = pendingSpeakerGateStateBySessionId.get(message.sessionId);
-        pendingSpeakerGateStateBySessionId.delete(message.sessionId);
-        speakerGateBySessionId.set(
-          message.sessionId,
-          early && initial.available
-            ? applySpeakerGateState(initial, early)
-            : initial,
-        );
-      }
       if (message.voiceLanguageSwitch) {
         voiceLanguageSwitchSettingsBySessionId.set(
           message.sessionId,
@@ -3040,7 +3026,6 @@ async function handleParentMessage(
       clientVoiceAvailableBySessionId.delete(message.sessionId);
       clientVoiceWarnedSessionIds.delete(message.sessionId);
       lastVoiceLanguageByClient.delete(message.sessionId);
-      speakerGateBySessionId.delete(message.sessionId);
       pendingSpeakerGateStateBySessionId.delete(message.sessionId);
       clearPendingSpeakerRequestsForSession(message.sessionId, "session_ended");
       voiceLanguageSwitchSettingsBySessionId.delete(message.sessionId);
@@ -3327,6 +3312,7 @@ export function defineAgent(handlers: AgentHandlers): void {
     // the leave hook only.
     if (message.type === "session_end") {
       endedSessionIds.add(message.sessionId);
+      speakerGateBySessionId.delete(message.sessionId);
       pendingSpeakerGateStateBySessionId.delete(message.sessionId);
       clearPendingSpeakerRequestsForSession(message.sessionId, "session_ended");
       languageIdBySessionId.delete(message.sessionId);
@@ -3377,6 +3363,20 @@ export function defineAgent(handlers: AgentHandlers): void {
               ? { available: true, enabled: earlyLanguageId.enabled }
               : message.languageId
             : { available: false },
+        );
+      }
+      {
+        const initial: SpeakerGateInfo =
+          message.speakerGate?.available === true
+            ? message.speakerGate
+            : { available: false };
+        const early = pendingSpeakerGateStateBySessionId.get(message.sessionId);
+        pendingSpeakerGateStateBySessionId.delete(message.sessionId);
+        speakerGateBySessionId.set(
+          message.sessionId,
+          early && initial.available
+            ? applySpeakerGateState(initial, early)
+            : initial,
         );
       }
     }
@@ -4871,9 +4871,12 @@ export function setSpeakerGate(
 /**
  * Language ID state of the session: `available` and whether it is `enabled`.
  * After a successful session-wide {@link setLanguageId} it holds the state the
- * runner confirmed; the runner can also change it itself (switching
- * speech-to-text on can switch language ID on). `{ available: false }` on older
- * runners and for unknown sessions.
+ * runner confirmed. A {@link setLanguageId} with a `clientId` leaves it as it
+ * was, unless that client is the first client of the session: the runner
+ * reports that one. The runner can also switch it on itself when
+ * speech-to-text is switched on later, but only if `languageId.enabled` is on
+ * in the project settings. `{ available: false }` on older runners and for
+ * unknown sessions.
  */
 export function getLanguageId(sessionId: string): LanguageIdInfo {
   return languageIdBySessionId.get(sessionId) ?? { available: false };
@@ -4884,11 +4887,19 @@ export function getLanguageId(sessionId: string): LanguageIdInfo {
  * with `clientId`. It applies from the next utterance and needs speech-to-text
  * on to produce a language. Switching on waits for the model to load, which is
  * why the answer can take a while: `loadMs` says how long. Resolves
- * `{ ok: false, reason }` with `"not_available"` (older runner, or the session
- * has no language ID; nothing is sent), `"load_failed"`, `"timeout"` (the runner
- * does not answer within 25 seconds), `"invalid"` (`enabled` is not a boolean)
- * or `"session_ended"`. The session state follows the request sent last, not
- * the answer that arrives last; a switch for one client leaves it unchanged.
+ * `{ ok: false, reason }` with `"not_available"` (an older runner or a session
+ * without language ID means nothing was sent; it also comes for speech-to-text
+ * from a cloud vendor, for a `clientId` that is not in the session, and when
+ * the native switch fails), `"load_failed"`, `"timeout"` (the runner answers
+ * `timeout` itself after 20 seconds; 25 seconds is the agent's own limit),
+ * `"invalid"` (`enabled` is not a boolean) or `"session_ended"`. The session
+ * state follows the request sent last, not the answer that arrives last; a
+ * switch for one client leaves it unchanged, unless that client is the first
+ * client of the session.
+ *
+ * Switching language ID on does not start automatic language switching, which
+ * is fixed when the runner boots. Handle `onUserLanguage` and call
+ * {@link setVoiceLanguage}.
  */
 export function setLanguageId(
   sessionId: string,

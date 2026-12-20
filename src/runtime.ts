@@ -917,6 +917,33 @@ const lastVoiceLanguageBySessionId = new Map<string, string>();
  * differ, so nothing counts as already switched.
  */
 const appliedVoiceLanguageBySessionId = new Map<string, string>();
+/**
+ * Whether the last change of a client (`""` = the whole session) reached one
+ * side only. A `voice_language_changed` without `from` repeats the current
+ * state with one language for both sides, so it cannot tell.
+ */
+const partialVoiceChangeBySessionId = new Map<string, Map<string, boolean>>();
+
+function setPartialVoiceChange(
+  sessionId: string,
+  clientId: string | undefined,
+  partial: boolean,
+): void {
+  let m = partialVoiceChangeBySessionId.get(sessionId);
+  if (!m || clientId === undefined) {
+    m = new Map();
+    partialVoiceChangeBySessionId.set(sessionId, m);
+  }
+  m.set(clientId ?? "", partial);
+}
+
+function isPartialVoiceChange(
+  sessionId: string,
+  clientId: string | undefined,
+): boolean {
+  const m = partialVoiceChangeBySessionId.get(sessionId);
+  return m?.get(clientId ?? "") ?? m?.get("") ?? false;
+}
 /** Last known language per participant, from `user_language`, `voice_language_changed` and acks that name a `clientId`. */
 const lastVoiceLanguageByClient = new Map<string, Map<string, string>>();
 const clientVoiceAvailableBySessionId = new Map<string, boolean>();
@@ -953,19 +980,22 @@ function updateSessionLanguage(
 }
 
 /**
- * A session-wide change stores its language. A change that names a client
- * while more than one client is connected stores `""`: the clients may now
- * differ, so nothing counts as already switched.
+ * A session-wide change of both sides stores its language. A partial change, or
+ * one that names a client while more than one client is connected, stores `""`:
+ * the sides or clients may now differ, so nothing counts as already switched.
  */
 function updateAppliedVoiceLanguage(
   sessionId: string,
   clientId: string | undefined,
   language: string,
+  partial: boolean,
 ): void {
+  setPartialVoiceChange(sessionId, clientId, partial);
   appliedVoiceLanguageBySessionId.set(
     sessionId,
-    clientId === undefined ||
-      (clientsBySessionId.get(sessionId)?.size ?? 0) <= 1
+    !partial &&
+      (clientId === undefined ||
+        (clientsBySessionId.get(sessionId)?.size ?? 0) <= 1)
       ? language
       : "",
   );
@@ -1344,8 +1374,8 @@ const VOICE_LANGUAGE_CONTROL_ACK_TIMEOUT_MS = 660_000;
 type PendingVoiceLanguageAck = {
   sessionId?: string;
   clientId?: string;
-  /** Requested scope: the runner's deferred ack carries none. */
-  scope?: VoiceControlScope;
+  /** Scope the runner applies: its deferred ack carries none. */
+  scope: VoiceControlScope;
   resolve: (result: VoiceLanguageResult) => void;
   timer: ReturnType<typeof setTimeout>;
 };
@@ -1641,10 +1671,8 @@ function handleVoiceLanguageControlAck(
     updateAppliedVoiceLanguage(
       message.sessionId,
       clientId,
-      (message.scope ?? pending.scope) === "stt" ||
-        (message.scope ?? pending.scope) === "tts"
-        ? ""
-        : message.language.trim(),
+      message.language.trim(),
+      (message.scope ?? pending.scope) !== "both",
     );
   }
   const text =
@@ -2924,7 +2952,13 @@ async function handleParentMessage(
             typeof message.clientId === "string" && message.clientId
               ? message.clientId
               : undefined;
-          const rawEvent = message.event as { stt?: unknown; tts?: unknown };
+          const rawEvent = message.event as {
+            from?: unknown;
+            stt?: unknown;
+            tts?: unknown;
+          };
+          // Only a finished auto-switch names the language it came from.
+          const isSwitch = typeof rawEvent.from === "string";
           const stt = isVoiceSide(rawEvent.stt) ? rawEvent.stt : undefined;
           const tts = isVoiceSide(rawEvent.tts) ? rawEvent.tts : undefined;
           // Recognition-only auto-switch: the event names the new language on
@@ -2935,8 +2969,10 @@ async function handleParentMessage(
               : clientBySessionId.get(message.sessionId)
           )?.voice?.tts;
           const sameVoiceNewLanguage =
-            tts?.voice !== undefined &&
-            recordTts?.voice !== undefined &&
+            tts !== undefined &&
+            recordTts !== undefined &&
+            tts.provider === recordTts.provider &&
+            tts.model === recordTts.model &&
             tts.voice === recordTts.voice &&
             recordTts.language !== undefined &&
             recordTts.language !== language;
@@ -2968,7 +3004,10 @@ async function handleParentMessage(
           updateAppliedVoiceLanguage(
             message.sessionId,
             changedClientId,
-            sameVoiceNewLanguage ? "" : language,
+            language,
+            sameVoiceNewLanguage ||
+              (!isSwitch &&
+                isPartialVoiceChange(message.sessionId, changedClientId)),
           );
           await handlers.onVoiceLanguageChanged?.({
             sessionId: message.sessionId,
@@ -3031,6 +3070,7 @@ async function handleParentMessage(
       voiceLanguageSwitchSettingsBySessionId.delete(message.sessionId);
       lastVoiceLanguageBySessionId.delete(message.sessionId);
       appliedVoiceLanguageBySessionId.delete(message.sessionId);
+      partialVoiceChangeBySessionId.delete(message.sessionId);
       ttsPoseAvailableBySessionId.delete(message.sessionId);
       speakControlAvailableBySessionId.delete(message.sessionId);
       chatReplyRecordAvailableBySessionId.delete(message.sessionId);
@@ -3122,6 +3162,9 @@ async function handleParentMessage(
       if (!left) break;
       known?.delete(message.clientId);
       lastVoiceLanguageByClient
+        .get(message.sessionId)
+        ?.delete(message.clientId);
+      partialVoiceChangeBySessionId
         .get(message.sessionId)
         ?.delete(message.clientId);
       if (
@@ -3775,6 +3818,7 @@ export function resetAgentIpcStateForTests(): void {
   voiceLanguageSwitchSettingsBySessionId.clear();
   lastVoiceLanguageBySessionId.clear();
   appliedVoiceLanguageBySessionId.clear();
+  partialVoiceChangeBySessionId.clear();
   lastVoiceLanguageByClient.clear();
   clientVoiceAvailableBySessionId.clear();
   clientVoiceWarnedSessionIds.clear();
@@ -4728,6 +4772,18 @@ function cleanVendor(
   };
 }
 
+/** Scope of a request that names none, by the runner's rule. */
+function inferVoiceScope(options: SetVoiceLanguageOptions): VoiceControlScope {
+  const stt = Boolean(
+    options.stt?.trim() || options.sttVendor?.provider?.trim(),
+  );
+  const tts = Boolean(
+    options.voice?.trim() || options.ttsVendor?.provider?.trim(),
+  );
+  if (stt === tts) return "both";
+  return stt ? "stt" : "tts";
+}
+
 /**
  * Change STT, TTS, or the vendor for one live session. Detection
  * (`onUserLanguage`) does not change either side until agent code calls this.
@@ -4797,7 +4853,7 @@ export function setVoiceLanguage(
     pendingVoiceLanguageAcks.set(requestId, {
       sessionId,
       ...(clientId !== undefined ? { clientId } : {}),
-      ...(scope ? { scope } : {}),
+      scope: scope || inferVoiceScope(options),
       resolve,
       timer,
     });

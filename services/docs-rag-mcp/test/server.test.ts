@@ -13,6 +13,7 @@ import {
   type DocsRagHandle,
   MAX_SEARCH_CHARS,
   formatHits,
+  logAuthOff,
   startDocsRagServer,
   toolNames,
 } from "../src/server.ts";
@@ -92,6 +93,21 @@ describe("node entry point (type stripping, as in the image)", () => {
     });
     expect(r.status).toBe(1);
     expect(r.stdout).toContain("DOCS_RAG_INDEX_MISSING");
+  });
+});
+
+describe("logAuthOff", () => {
+  it("logs one auth_off line when there is no token", () => {
+    const lines: Array<Record<string, unknown>> = [];
+    logAuthOff(undefined, (l) => lines.push(l));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]?.event).toBe("auth_off");
+  });
+
+  it("logs nothing when a token is set and never prints it", () => {
+    const lines: Array<Record<string, unknown>> = [];
+    logAuthOff("s3cret-token-value", (l) => lines.push(l));
+    expect(lines).toHaveLength(0);
   });
 });
 

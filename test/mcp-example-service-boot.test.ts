@@ -36,3 +36,39 @@ it("boots with plain node (strip-only type stripping) and answers /healthz", asy
     child.kill("SIGKILL");
   }
 }, 30_000);
+
+async function bootOutput(token: string): Promise<string> {
+  const child = spawn(process.execPath, [server], {
+    env: { ...process.env, PORT: "0", MCP_TOKEN: token },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let out = "";
+  child.stdout.on("data", (d) => (out += d));
+  const exited = new Promise<number | null>((r) => child.on("exit", r));
+  try {
+    const deadline = Date.now() + 15_000;
+    while (Date.now() < deadline && !/"event":"listening"/.test(out)) {
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    await new Promise((r) => setTimeout(r, 200));
+    return out;
+  } finally {
+    child.kill("SIGTERM");
+    await Promise.race([exited, new Promise((r) => setTimeout(r, 5_000))]);
+    child.kill("SIGKILL");
+  }
+}
+
+it("logs one auth_off line after listening when MCP_TOKEN is not set", async () => {
+  const out = await bootOutput("");
+  const lines = out.split("\n").filter((l) => l.includes('"auth_off"'));
+  expect(lines).toHaveLength(1);
+  expect(out.indexOf('"listening"')).toBeLessThan(out.indexOf('"auth_off"'));
+}, 30_000);
+
+it("logs no auth_off line when MCP_TOKEN is set, and never prints the token", async () => {
+  const out = await bootOutput("s3cret-token-value");
+  expect(out).toContain('"auth":true');
+  expect(out).not.toContain("auth_off");
+  expect(out).not.toContain("s3cret-token-value");
+}, 30_000);

@@ -6,6 +6,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+### Changed
+
+- `mcp-example` and `docs-rag-mcp` log one `auth_off` line at start when `MCP_TOKEN` is not set. They start as before.
+
 ## [0.61.0] - 2026-12-16
 
 ### Added

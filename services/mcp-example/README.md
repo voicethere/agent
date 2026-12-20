@@ -28,3 +28,5 @@ Node 26 runs the TypeScript file directly. Set `MCP_TOKEN` to require `Authoriza
 docker build -t mcp-example-service .
 docker run --rm -p 8080:8080 mcp-example-service
 ```
+
+A port that others can reach needs `MCP_TOKEN`; without it the service logs an `auth_off` line at start.

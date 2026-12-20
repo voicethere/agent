@@ -321,6 +321,12 @@ export async function startMcpExample(
   };
 }
 
+const AUTH_OFF_LINE = JSON.stringify({
+  event: "auth_off",
+  message:
+    "MCP_TOKEN is not set: /mcp accepts every request. Fine behind a project service; set MCP_TOKEN when you expose the port yourself.",
+});
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT ?? "8080");
   const token = process.env.MCP_TOKEN?.trim() || undefined;
@@ -333,6 +339,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   console.log(
     JSON.stringify({ event: "listening", port: handle.port, auth: !!token }),
   );
+  if (!token) console.log(AUTH_OFF_LINE);
   const stop = () => {
     void handle.stop().then(() => process.exit(0));
     setTimeout(() => process.exit(0), 3_000).unref();

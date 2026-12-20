@@ -382,6 +382,19 @@ export async function startDocsRagServer(
   };
 }
 
+/** One startup line when `/mcp` is open (no token). Never includes the token. */
+export function logAuthOff(
+  token: string | undefined,
+  out: (line: Record<string, unknown>) => void,
+): void {
+  if (token) return;
+  out({
+    event: "auth_off",
+    message:
+      "MCP_TOKEN is not set: /mcp accepts every request. Fine behind a project service; set MCP_TOKEN when you expose the port yourself.",
+  });
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const out = (line: Record<string, unknown>) =>
     console.log(JSON.stringify(line));
@@ -408,6 +421,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       log: out,
     });
     out({ event: "listening", port: handle.port, auth: !!token });
+    logAuthOff(token, out);
     handle.ready.catch(() => process.exit(1));
     const stop = () => {
       void handle.stop().then(() => process.exit(0));

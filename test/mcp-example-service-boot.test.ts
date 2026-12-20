@@ -46,9 +46,8 @@ async function bootOutput(token: string): Promise<string> {
   child.stdout.on("data", (d) => (out += d));
   const closed = new Promise<void>((r) => child.on("close", () => r()));
   try {
-    const deadline = Date.now() + 15_000;
     let port = 0;
-    while (Date.now() < deadline && !port) {
+    for (let attempt = 0; attempt < 150 && !port; attempt++) {
       const m = /"event":"listening","port":(\d+)/.exec(out);
       if (m) port = Number(m[1]);
       else if (child.exitCode !== null) break;

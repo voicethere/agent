@@ -107,6 +107,70 @@ describe("messaging runtime", () => {
     },
   );
 
+  describe("trigger payload", () => {
+    const base = {
+      entry: "welcome",
+      type: "schedule.tick",
+      provider: "telegram",
+      automationId: "a1",
+      text: "",
+    };
+    const run = async (trigger: unknown) => {
+      const onMessage = vi.fn();
+      defineAgent({ onMessage });
+      capture.emit(inbound({ text: "", trigger }));
+      await vi.waitFor(() =>
+        expect(sentOf("messaging_turn_done")).toHaveLength(1),
+      );
+      return onMessage;
+    };
+
+    it("passes the payload to ctx.trigger.payload as a frozen copy", async () => {
+      const payload = {
+        order: { id: "o-1", lines: [1, 2] },
+        ok: true,
+        n: null,
+      };
+      const onMessage = await run({ ...base, payload });
+      const t = onMessage.mock.calls[0]![0].trigger;
+      expect(t).toEqual({ ...base, payload });
+      expect(Object.isFrozen(t.payload)).toBe(true);
+      expect(Object.isFrozen(t.payload.order)).toBe(true);
+      expect(Object.isFrozen(t.payload.order.lines)).toBe(true);
+    });
+
+    it("a trigger without payload has no payload key (old shape unchanged)", async () => {
+      const onMessage = await run(base);
+      const t = onMessage.mock.calls[0]![0].trigger;
+      expect(t).toEqual(base);
+      expect("payload" in t).toBe(false);
+    });
+
+    it("a payload over 16 KiB drops the trigger", async () => {
+      const onMessage = await run({
+        ...base,
+        payload: { blob: "x".repeat(16 * 1024) },
+      });
+      expect("trigger" in onMessage.mock.calls[0]![0]).toBe(false);
+    });
+
+    it.each([
+      ["a string", "text"],
+      ["an array", [1, 2]],
+      ["a number", 5],
+    ])("a payload that is %s drops the trigger", async (_n, payload) => {
+      const onMessage = await run({ ...base, payload });
+      expect("trigger" in onMessage.mock.calls[0]![0]).toBe(false);
+    });
+
+    it("an unknown key beside the payload is not carried", async () => {
+      const onMessage = await run({ ...base, payload: { a: 1 }, extra: "x" });
+      const t = onMessage.mock.calls[0]![0].trigger;
+      expect(t).toEqual({ ...base, payload: { a: 1 } });
+      expect("extra" in t).toBe(false);
+    });
+  });
+
   it("passes photo bytes as ctx.media.data, and nothing for a bad data field or a voice note", async () => {
     const onMessage = vi.fn();
     defineAgent({ onMessage });

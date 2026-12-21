@@ -252,6 +252,42 @@ describe("trigger_entry: interpreter", () => {
     expect(snap.nodeId).toBe("waAsk");
   });
 
+  it("trigger.payload reads in templates, is replaced per turn and cannot be changed", async () => {
+    const d = flow();
+    d.nodes.find((n: any) => n.id === "tSend").text =
+      "[{{trigger.payload.order.id}}|{{trigger.payload.who}}]";
+    const { sent, make } = run(d);
+    const s = make();
+    await s.start(
+      turn(trig({ payload: { order: { id: "o-7" }, who: "Ann" } })),
+    );
+    expect(sent).toEqual(["[o-7|Ann]"]);
+    const payload = s.variables["trigger.payload"] as any;
+    expect(Object.isFrozen(payload)).toBe(true);
+    expect(Object.isFrozen(payload.order)).toBe(true);
+    expect(() => {
+      "use strict";
+      payload.who = "Bob";
+    }).toThrow();
+    sent.length = 0;
+    // A trigger turn without payload does not keep the earlier payload.
+    await s.onTrigger(turn(trig()));
+    expect(sent).toEqual(["[|]"]);
+    expect(s.variables["trigger.payload"]).toEqual({});
+  });
+
+  it("a flow cannot write trigger.payload", () => {
+    const d = flow();
+    d.nodes.push({
+      id: "bad",
+      type: "set",
+      assign: { "trigger.payload": "x" },
+      next: "bye",
+    });
+    const v = validateFlow(d);
+    expect(codes(v)).toContain("FLOW_VARIABLE_RESERVED");
+  });
+
   it("no trigger continues the parked flow", async () => {
     const { sent, make } = run();
     const s = make();

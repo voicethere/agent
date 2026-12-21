@@ -924,6 +924,16 @@ const appliedVoiceLanguageBySessionId = new Map<string, string>();
  * state with one language for both sides, so it cannot tell.
  */
 const partialVoiceChangeBySessionId = new Map<string, Map<string, boolean>>();
+/**
+ * Number of `setVoiceLanguage` acks that wrote the applied language, per
+ * session, counted when they arrive. Acks are handled on arrival and
+ * `voice_language_changed` in the queued handler, and the runner announces an
+ * apply before its ack: an event that arrived before a later ack is older than
+ * what that ack wrote.
+ */
+const voiceAckCountBySessionId = new Map<string, number>();
+/** {@link voiceAckCountBySessionId} when a `voice_language_changed` arrived. */
+const voiceEventAckCount = new WeakMap<object, number>();
 
 function setPartialVoiceChange(
   sessionId: string,
@@ -1669,6 +1679,10 @@ function handleVoiceLanguageControlAck(
       setClientLanguage(message.sessionId, clientId, message.language.trim());
     }
     updateSessionLanguage(message.sessionId, clientId, message.language.trim());
+    voiceAckCountBySessionId.set(
+      message.sessionId,
+      (voiceAckCountBySessionId.get(message.sessionId) ?? 0) + 1,
+    );
     updateAppliedVoiceLanguage(
       message.sessionId,
       clientId,
@@ -2957,9 +2971,23 @@ async function handleParentMessage(
             from?: unknown;
             stt?: unknown;
             tts?: unknown;
+            scope?: unknown;
           };
           // Only a finished auto-switch names the language it came from.
           const isSwitch = typeof rawEvent.from === "string";
+          // A runner that sends `scope` names the sides it switched; an older
+          // runner and a speaker handover report do not.
+          const scope =
+            rawEvent.scope === "stt" ||
+            rawEvent.scope === "tts" ||
+            rawEvent.scope === "both"
+              ? rawEvent.scope
+              : undefined;
+          const arrivedAckCount = voiceEventAckCount.get(message);
+          const supersededByAck =
+            arrivedAckCount !== undefined &&
+            (voiceAckCountBySessionId.get(message.sessionId) ?? 0) >
+              arrivedAckCount;
           const stt = isVoiceSide(rawEvent.stt) ? rawEvent.stt : undefined;
           const tts = isVoiceSide(rawEvent.tts) ? rawEvent.tts : undefined;
           // Recognition-only auto-switch: the event names the new language on
@@ -3002,14 +3030,19 @@ async function handleParentMessage(
             }
           }
           updateSessionLanguage(message.sessionId, changedClientId, language);
-          updateAppliedVoiceLanguage(
-            message.sessionId,
-            changedClientId,
-            language,
-            sameVoiceNewLanguage ||
-              (!isSwitch &&
-                isPartialVoiceChange(message.sessionId, changedClientId)),
-          );
+          // An ack that arrived after this event already wrote a newer state.
+          if (!supersededByAck) {
+            updateAppliedVoiceLanguage(
+              message.sessionId,
+              changedClientId,
+              language,
+              scope !== undefined
+                ? scope !== "both"
+                : sameVoiceNewLanguage ||
+                    (!isSwitch &&
+                      isPartialVoiceChange(message.sessionId, changedClientId)),
+            );
+          }
           await handlers.onVoiceLanguageChanged?.({
             sessionId: message.sessionId,
             ...(changedClientId ? { clientId: changedClientId } : {}),
@@ -3072,6 +3105,7 @@ async function handleParentMessage(
       lastVoiceLanguageBySessionId.delete(message.sessionId);
       appliedVoiceLanguageBySessionId.delete(message.sessionId);
       partialVoiceChangeBySessionId.delete(message.sessionId);
+      voiceAckCountBySessionId.delete(message.sessionId);
       ttsPoseAvailableBySessionId.delete(message.sessionId);
       speakControlAvailableBySessionId.delete(message.sessionId);
       chatReplyRecordAvailableBySessionId.delete(message.sessionId);
@@ -3425,6 +3459,15 @@ export function defineAgent(handlers: AgentHandlers): void {
       }
     }
 
+    if (
+      message.type === "speech_event" &&
+      (message.event.type as string) === "voice_language_changed"
+    ) {
+      voiceEventAckCount.set(
+        message,
+        voiceAckCountBySessionId.get(message.sessionId) ?? 0,
+      );
+    }
     inboundBySession.enqueue(message.sessionId, async (_signal, context) => {
       await agentStartReady;
       try {
@@ -3825,6 +3868,7 @@ export function resetAgentIpcStateForTests(): void {
   lastVoiceLanguageBySessionId.clear();
   appliedVoiceLanguageBySessionId.clear();
   partialVoiceChangeBySessionId.clear();
+  voiceAckCountBySessionId.clear();
   lastVoiceLanguageByClient.clear();
   clientVoiceAvailableBySessionId.clear();
   clientVoiceWarnedSessionIds.clear();

@@ -134,7 +134,9 @@ const TRIGGER_ENTRY_NAME: JsonSchema = {
   pattern: "^[a-z0-9][a-z0-9_-]{0,63}$",
 };
 
-const CHANNEL: JsonSchema = { enum: ["voice", "chat", "whatsapp", "telegram"] };
+const CHANNEL: JsonSchema = {
+  enum: ["voice", "chat", "whatsapp", "telegram", "instagram"],
+};
 
 export const FLOW_NODE_SCHEMAS: Record<string, JsonSchema> = {
   channel_entry: {

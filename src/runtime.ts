@@ -2453,6 +2453,12 @@ export async function sendVoice(
   text: string,
   options: { voice?: string } = {},
 ): Promise<MessagingSendResult> {
+  if (messagingChannelBySessionId.get(sessionId) === "instagram") {
+    throw new MessagingError(
+      "MSG_UNSUPPORTED_ON_CHANNEL",
+      "voice messages are not available on Instagram",
+    );
+  }
   validateText(text);
   return sendMessagingRequest(sessionId, "audio", {
     text,
@@ -2545,6 +2551,12 @@ export async function sendMedia(
     filename?: string;
   },
 ): Promise<MessagingSendResult> {
+  if (messagingChannelBySessionId.get(sessionId) === "instagram") {
+    throw new MessagingError(
+      "MSG_UNSUPPORTED_ON_CHANNEL",
+      "media messages are not available on Instagram",
+    );
+  }
   validateMedia(options);
   return sendMessagingRequest(sessionId, "media", { ...options });
 }
@@ -2559,10 +2571,12 @@ export async function reply(
   options: { mode?: MessagingReplyMode } = {},
 ): Promise<MessagingSendResult> {
   const mode = options.mode ?? "match";
+  // Instagram has no voice messages: every reply there is text.
   const voice =
-    mode === "voice" ||
-    (mode === "match" &&
-      messagingLastKindBySessionId.get(sessionId) === "audio");
+    messagingChannelBySessionId.get(sessionId) !== "instagram" &&
+    (mode === "voice" ||
+      (mode === "match" &&
+        messagingLastKindBySessionId.get(sessionId) === "audio"));
   return voice ? sendVoice(sessionId, text) : sendText(sessionId, text);
 }
 
@@ -2701,7 +2715,11 @@ async function handleParentMessage(
       endedSessionIds.delete(message.sessionId);
       // Messaging is detected on `channel` only; the transport never makes a
       // session a messaging one.
-      if (message.channel === "whatsapp" || message.channel === "telegram") {
+      if (
+        message.channel === "whatsapp" ||
+        message.channel === "telegram" ||
+        message.channel === "instagram"
+      ) {
         messagingChannelBySessionId.set(message.sessionId, message.channel);
       }
       peerEnvBySessionId.set(message.sessionId, message.env);
@@ -2727,7 +2745,9 @@ async function handleParentMessage(
       // `transport` first, then legacy 0.50.0 `channel: "sip"`, else webrtc.
       channelBySessionId.set(
         message.sessionId,
-        message.channel === "whatsapp" || message.channel === "telegram"
+        message.channel === "whatsapp" ||
+          message.channel === "telegram" ||
+          message.channel === "instagram"
           ? message.channel
           : message.transport === "sip" || message.channel === "sip"
             ? "sip"

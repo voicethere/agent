@@ -287,13 +287,15 @@ export interface FlowLoopNode extends FlowNodeBase {
 }
 
 /** A channel a flow can serve. */
-export type FlowChannel = "voice" | "chat" | "whatsapp" | "telegram";
+export type FlowChannel =
+  "voice" | "chat" | "whatsapp" | "telegram" | "instagram";
 
 export const FLOW_CHANNELS: readonly FlowChannel[] = [
   "voice",
   "chat",
   "whatsapp",
   "telegram",
+  "instagram",
 ];
 
 /** Channels the `start` entry serves when the document has no `channels`. */

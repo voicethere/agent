@@ -295,6 +295,7 @@ export const FLOW_CHANNELS: readonly FlowChannel[] = [
   "chat",
   "whatsapp",
   "telegram",
+  "instagram",
 ];
 
 /** Channels the `start` entry serves when the document has no `channels`. */

@@ -15,7 +15,7 @@
     "channels": {
       "type": "array",
       "items": {
-        "enum": ["voice", "chat", "whatsapp", "telegram"]
+        "enum": ["voice", "chat", "whatsapp", "telegram", "instagram"]
       }
     },
     "models": {
@@ -204,7 +204,13 @@
                     "type": "string"
                   },
                   "channel": {
-                    "enum": ["voice", "chat", "whatsapp", "telegram"]
+                    "enum": [
+                      "voice",
+                      "chat",
+                      "whatsapp",
+                      "telegram",
+                      "instagram"
+                    ]
                   },
                   "next": {
                     "type": "string"
@@ -227,7 +233,13 @@
                     "type": "string"
                   },
                   "channel": {
-                    "enum": ["voice", "chat", "whatsapp", "telegram"]
+                    "enum": [
+                      "voice",
+                      "chat",
+                      "whatsapp",
+                      "telegram",
+                      "instagram"
+                    ]
                   },
                   "subflow": {
                     "type": "string"
@@ -1502,7 +1514,13 @@
                           "type": "string"
                         },
                         "channel": {
-                          "enum": ["voice", "chat", "whatsapp", "telegram"]
+                          "enum": [
+                            "voice",
+                            "chat",
+                            "whatsapp",
+                            "telegram",
+                            "instagram"
+                          ]
                         },
                         "next": {
                           "type": "string"
@@ -1525,7 +1543,13 @@
                           "type": "string"
                         },
                         "channel": {
-                          "enum": ["voice", "chat", "whatsapp", "telegram"]
+                          "enum": [
+                            "voice",
+                            "chat",
+                            "whatsapp",
+                            "telegram",
+                            "instagram"
+                          ]
                         },
                         "subflow": {
                           "type": "string"

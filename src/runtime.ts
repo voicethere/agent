@@ -112,6 +112,7 @@ import {
 } from "./protocol.js";
 import { DIAL_NUMBER_RE } from "./flow/core/dial.js";
 import { SessionSerialQueue } from "./session-serial-queue.js";
+import { parseTriggerPayload } from "./flow/core/trigger-payload.js";
 import {
   MessagingError,
   validateButtons,
@@ -3572,7 +3573,8 @@ const MESSAGE_TRIGGER_MAX = {
 
 /**
  * Reads the trigger of an inbound message. Anything but an object with the
- * five string fields within their lengths drops the trigger (the turn is then
+ * five string fields within their lengths, and a `payload` (when present) that
+ * is a plain JSON object up to 16 KiB, drops the trigger (the turn is then
  * a plain message); the warning names the reason, never the content.
  */
 function parseMessageTrigger(
@@ -3595,7 +3597,11 @@ function parseMessageTrigger(
     if (k === "entry" && f === "") return drop("entry is empty");
     out[k] = f;
   }
-  return out as unknown as MessageTrigger;
+  const trigger = out as unknown as MessageTrigger;
+  if (v.payload === undefined || v.payload === null) return trigger;
+  const p = parseTriggerPayload(v.payload);
+  if (!p.ok) return drop(p.reason);
+  return { ...trigger, payload: p.payload };
 }
 
 function parseContactInfo(value: unknown): ContactInfo | undefined {

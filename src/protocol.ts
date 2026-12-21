@@ -1796,6 +1796,8 @@ export interface MessagingMessage {
     provider: string;
     automationId: string;
     text: string;
+    /** Plain JSON object up to 16 KiB; set by schedule, webhook and event triggers. */
+    payload?: Record<string, unknown>;
   };
   flowState?: unknown | null;
 }

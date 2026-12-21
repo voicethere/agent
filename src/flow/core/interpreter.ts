@@ -3,6 +3,7 @@ import {
   isMessagingChannel,
 } from "./channel-support.js";
 import { renderValue } from "./compile.js";
+import { deepFreezeCopy } from "./trigger-payload.js";
 import { cancelReason } from "./abort.js";
 import type { CompiledFlow, CompiledNode } from "./compile.js";
 import type {
@@ -133,6 +134,8 @@ export interface FlowTriggerInput {
   automationId: string;
   /** The message text, or "". */
   text: string;
+  /** Data the trigger carries (plain JSON object). Readable as `trigger.payload`, read-only. */
+  payload?: Record<string, unknown>;
 }
 
 /** A trigger turn: the trigger, and the message that carries it (applied like a user input). */
@@ -354,6 +357,9 @@ export class FlowSession {
     this.vars["trigger.automationId"] = t.automationId;
     this.vars["trigger.text"] = t.text;
     this.vars["trigger.entry"] = t.entry;
+    // A new frozen copy per trigger turn; without a payload the value is {}
+    // so the payload of an earlier trigger turn never shows through.
+    this.vars["trigger.payload"] = deepFreezeCopy(t.payload ?? {});
     this.turnImage = undefined;
     if (turn.input && turn.input.text !== "") {
       const { text, ...o } = turn.input;

@@ -23,6 +23,12 @@ export interface MessageTrigger {
   automationId: string;
   /** The message text, or "". */
   text: string;
+  /**
+   * Data the trigger carries (a webhook body, a schedule tick, a session
+   * event): a plain JSON object up to 16 KiB. Read-only (frozen). Absent when
+   * the trigger has none. In a flow it reads as `trigger.payload`.
+   */
+  payload?: Readonly<Record<string, unknown>>;
 }
 
 /**

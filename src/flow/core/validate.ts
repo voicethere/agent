@@ -72,6 +72,7 @@ const BUILTINS = new Set([
   "trigger.automationId",
   "trigger.text",
   "trigger.entry",
+  "trigger.payload",
   "lastError.code",
   "lastError.node",
 ]);
@@ -1218,6 +1219,8 @@ export function validateFlow(
     const written = writtenOf(sc);
     const known = (name: string): boolean => {
       if (BUILTINS.has(name) || written.has(name)) return true;
+      // Fields of the trigger's payload; an absent field renders empty.
+      if (name.startsWith("trigger.payload.")) return true;
       const dot = name.indexOf(".");
       if (dot > 0) {
         const head = name.slice(0, dot);

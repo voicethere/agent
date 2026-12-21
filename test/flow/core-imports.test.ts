@@ -75,6 +75,7 @@ describe("src/flow/core stays portable", () => {
       "schema.ts",
       "template.ts",
       "trace.ts",
+      "trigger-payload.ts",
       "types.ts",
       "validate.ts",
     ]);

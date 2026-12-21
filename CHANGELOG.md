@@ -6,6 +6,15 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+### Added
+
+- A trigger can carry a `payload`: a plain JSON object up to 16 KiB (values `null`, booleans, finite numbers, strings, arrays and plain objects, nested at most 16 deep). `MessagingMessage.trigger.payload` and `MessageTrigger.payload` carry it, and a code agent's `onMessage` reads it as `ctx.trigger.payload`, a frozen copy. `text` of a trigger may be empty. A payload that is too large or not plain JSON drops the whole trigger, and the turn runs as a plain message, as with any other invalid trigger field. The warning names the reason, never the content.
+- Flow built-in `trigger.payload` (also `FlowTriggerInput.payload`): the payload of a trigger turn, read-only. Fields read as `{{trigger.payload.order.id}}` in templates and conditions. A trigger turn without a payload sets it to `{}`, so a payload from an earlier trigger turn never shows through. The validator accepts `trigger.payload` and `trigger.payload.<path>` as known names.
+
+### Notes
+
+- An older agent version ignores the `payload` and runs the trigger turn without it. Redeploy the agent to use payloads.
+
 ## [0.61.2] - 2026-12-20
 
 ### Fixed

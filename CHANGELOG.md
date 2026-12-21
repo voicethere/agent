@@ -6,6 +6,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+## [0.62.0] - 2026-12-21
+
 ### Added
 
 - A trigger can carry a `payload`: a plain JSON object up to 16 KiB (values `null`, booleans, finite numbers, strings, arrays and plain objects, nested at most 16 deep). `MessagingMessage.trigger.payload` and `MessageTrigger.payload` carry it, and a code agent's `onMessage` reads it as `ctx.trigger.payload`, a frozen copy. `text` of a trigger may be empty. A payload that is too large or not plain JSON drops the whole trigger, and the turn runs as a plain message, as with any other invalid trigger field. The warning names the reason, never the content.

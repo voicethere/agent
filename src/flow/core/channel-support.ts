@@ -1,16 +1,29 @@
 import type { FlowChannel, FlowNodeType } from "./types.js";
 
-const ALL: readonly FlowChannel[] = ["voice", "chat", "whatsapp", "telegram"];
+const ALL: readonly FlowChannel[] = [
+  "voice",
+  "chat",
+  "whatsapp",
+  "telegram",
+  "instagram",
+];
 const VOICE_CHAT: readonly FlowChannel[] = ["voice", "chat"];
-const MESSAGING: readonly FlowChannel[] = ["chat", "whatsapp", "telegram"];
+const MESSAGING: readonly FlowChannel[] = [
+  "chat",
+  "whatsapp",
+  "telegram",
+  "instagram",
+];
 const TELEGRAM_ONLY: readonly FlowChannel[] = ["telegram"];
 /** Messaging channels that are not the in-app chat (voice notes, buttons, media). */
 const WA_TG: readonly FlowChannel[] = ["whatsapp", "telegram"];
 const WA_ONLY: readonly FlowChannel[] = ["whatsapp"];
 
-/** True for a channel that exchanges text messages: WhatsApp or Telegram. */
+/** True for a channel that exchanges text messages: WhatsApp, Telegram or Instagram. */
 export function isMessagingChannel(channel: FlowChannel): boolean {
-  return channel === "whatsapp" || channel === "telegram";
+  return (
+    channel === "whatsapp" || channel === "telegram" || channel === "instagram"
+  );
 }
 
 /**

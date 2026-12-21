@@ -124,7 +124,7 @@ export interface SessionStartMessage {
    * not set it on a phone call. A 0.50.0 runner sent `sip` here; it is still
    * read as `transport: "sip"`.
    */
-  channel?: "whatsapp" | "telegram" | SessionTransport;
+  channel?: "whatsapp" | "telegram" | "instagram" | SessionTransport;
   /**
    * How a voice session is carried: `sip` for a phone call, `webrtc` otherwise.
    * Runners send it on voice sessions only, never on messaging sessions. Absent
@@ -758,7 +758,8 @@ export type SessionTransport = "webrtc" | "sip";
  * The channel of a session as `ctx.channel` reports it: the transport of a voice
  * session (`webrtc` or `sip`), or the messaging channel (`whatsapp`, `telegram`).
  */
-export type SessionChannel = SessionTransport | "whatsapp" | "telegram";
+export type SessionChannel =
+  SessionTransport | "whatsapp" | "telegram" | "instagram";
 
 /**
  * One side (listening or speaking) of a participant's voice. `provider` is the
@@ -1778,7 +1779,7 @@ export interface MessagingMessage {
   type: "messaging_message";
   sessionId: string;
   conversationId: string;
-  channel: "whatsapp" | "telegram";
+  channel: "whatsapp" | "telegram" | "instagram";
   messageId: string;
   kind: "text" | "audio" | "interactive" | "media";
   text?: string;

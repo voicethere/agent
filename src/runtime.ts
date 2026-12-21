@@ -2701,7 +2701,11 @@ async function handleParentMessage(
       endedSessionIds.delete(message.sessionId);
       // Messaging is detected on `channel` only; the transport never makes a
       // session a messaging one.
-      if (message.channel === "whatsapp" || message.channel === "telegram") {
+      if (
+        message.channel === "whatsapp" ||
+        message.channel === "telegram" ||
+        message.channel === "instagram"
+      ) {
         messagingChannelBySessionId.set(message.sessionId, message.channel);
       }
       peerEnvBySessionId.set(message.sessionId, message.env);
@@ -2727,7 +2731,9 @@ async function handleParentMessage(
       // `transport` first, then legacy 0.50.0 `channel: "sip"`, else webrtc.
       channelBySessionId.set(
         message.sessionId,
-        message.channel === "whatsapp" || message.channel === "telegram"
+        message.channel === "whatsapp" ||
+          message.channel === "telegram" ||
+          message.channel === "instagram"
           ? message.channel
           : message.transport === "sip" || message.channel === "sip"
             ? "sip"

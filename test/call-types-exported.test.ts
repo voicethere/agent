@@ -12,7 +12,7 @@ describe("call types", () => {
   it("call types are exported from the package root", () => {
     expectTypeOf<SessionTransport>().toEqualTypeOf<"webrtc" | "sip">();
     expectTypeOf<SessionChannel>().toEqualTypeOf<
-      "webrtc" | "sip" | "whatsapp" | "telegram"
+      "webrtc" | "sip" | "whatsapp" | "telegram" | "instagram"
     >();
     expectTypeOf<CallParty>().toMatchTypeOf<{
       number: string;

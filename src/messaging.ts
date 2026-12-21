@@ -5,7 +5,7 @@
 
 import type { ContactInfo } from "./protocol.js";
 
-export type MessagingChannel = "whatsapp" | "telegram";
+export type MessagingChannel = "whatsapp" | "telegram" | "instagram";
 
 export type MessagingMessageType = "text" | "audio" | "interactive" | "media";
 
@@ -147,6 +147,23 @@ export const CHANNEL_LIMITS: Record<MessagingChannel, ChannelLimits> = {
     buttonTitle: 64,
     buttonId: 64,
     buttonBody: 4096,
+    listBody: 0,
+    listButtonText: 0,
+    listRows: 0,
+    listRowTitle: 0,
+    listRowId: 0,
+    listRowDescription: 0,
+    listSectionTitle: 0,
+    supportsTemplates: false,
+    supportsLists: false,
+  },
+  // Instagram turns are text only for now: the gateway's Instagram outbound sends
+  // text (and splits it), so buttons, lists and templates are off (0 / false).
+  instagram: {
+    maxButtons: 0,
+    buttonTitle: 0,
+    buttonId: 0,
+    buttonBody: 0,
     listBody: 0,
     listButtonText: 0,
     listRows: 0,

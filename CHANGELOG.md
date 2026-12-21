@@ -6,6 +6,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+## [0.63.0] - 2026-12-22
+
+### Added
+
+- `instagram` is a messaging session channel and a flow channel. A flow can list `instagram` in `channels`, and an agent's `onMessage` runs for Instagram conversations. Instagram is text only. Buttons, lists, media and voice messages are refused with `MSG_UNSUPPORTED_ON_CHANNEL` or `MSG_INVALID_MESSAGE` before anything is sent. `reply` answers a voice note with text.
+
 ## [0.62.1] - 2026-12-21
 
 ### Fixed

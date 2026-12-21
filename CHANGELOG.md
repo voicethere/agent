@@ -6,6 +6,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+## [0.62.1] - 2026-12-21
+
 ### Fixed
 
 - A flow `subflow` or `loop` node with `language` now switches the voice after a switch that changed only speech recognition or only the voice, and after an older switch's event arrives late. Before, the node could count the language as already switched and keep speaking in the old one. With a runner that reports which sides a switch changed, the agent reads that instead of guessing.

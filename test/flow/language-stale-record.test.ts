@@ -4,6 +4,7 @@ import { createNodeEffects } from "../../src/flow/effects-node.js";
 import {
   SESSION_START_INIT_DELAY_ENABLED_ENV,
   defineAgent,
+  getAppliedVoiceLanguage,
   getClientVoice,
   getVoiceLanguage,
   resetAgentIpcStateForTests,
@@ -241,6 +242,24 @@ describe.each(SHAPES)("%s runner", (s) => {
       open();
       await handledCount(1);
       expect(await flowSwitches("es")).toEqual(SWITCHES[2]![s]);
+    });
+
+    it("case 2b: session-wide switch on two clients, one client auto-switches before the ack", async () => {
+      await start();
+      capture.emit({
+        type: "client_join",
+        sessionId: SID,
+        client: { clientId: "c2", kind: "browser", voice: sides("v-en", "en") },
+      } as never);
+      await vi.waitFor(() => expect(getClientVoice(SID, "c2")).toBeDefined());
+      const r = await request({ language: "es" });
+      changed("c1", "v-es", "es", { scope: "both" });
+      changed("c1", "v-fr", "fr", { from: "es", scope: "both" });
+      changed("c2", "v-es", "es", { scope: "both" });
+      await r.ack({ scope: "both", language: "es" });
+      await handledCount(3);
+      expect(getAppliedVoiceLanguage(SID)).toBe("");
+      expect(await flowSwitches("es")).toEqual(["es"]);
     });
 
     it("case 3: voice-only request times out in the agent, then its event arrives", async () => {

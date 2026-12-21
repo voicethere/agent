@@ -3030,17 +3030,32 @@ async function handleParentMessage(
             }
           }
           updateSessionLanguage(message.sessionId, changedClientId, language);
-          // An ack that arrived after this event already wrote a newer state.
+          const partial =
+            scope !== undefined
+              ? scope !== "both"
+              : sameVoiceNewLanguage ||
+                (!isSwitch &&
+                  isPartialVoiceChange(message.sessionId, changedClientId));
           if (!supersededByAck) {
             updateAppliedVoiceLanguage(
               message.sessionId,
               changedClientId,
               language,
-              scope !== undefined
-                ? scope !== "both"
-                : sameVoiceNewLanguage ||
-                    (!isSwitch &&
-                      isPartialVoiceChange(message.sessionId, changedClientId)),
+              partial,
+            );
+          } else if (
+            partial ||
+            language !== appliedVoiceLanguageBySessionId.get(message.sessionId)
+          ) {
+            // An ack that arrived after this event wrote a newer state. An
+            // event that agrees with it adds nothing; one that does not (a
+            // client switched again before a session-wide ack) leaves the
+            // applied state unknown.
+            updateAppliedVoiceLanguage(
+              message.sessionId,
+              changedClientId,
+              language,
+              true,
             );
           }
           await handlers.onVoiceLanguageChanged?.({

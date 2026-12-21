@@ -163,6 +163,25 @@ describe("messaging runtime", () => {
       expect("trigger" in onMessage.mock.calls[0]![0]).toBe(false);
     });
 
+    it("a __proto__ key stays an own key", async () => {
+      const onMessage = await run({
+        ...base,
+        payload: JSON.parse('{"__proto__":{"x":1},"a":2}'),
+      });
+      const t = onMessage.mock.calls[0]![0].trigger;
+      expect(Object.keys(t.payload)).toEqual(["__proto__", "a"]);
+      expect(Object.getPrototypeOf(t.payload)).toBe(Object.prototype);
+      expect(t.payload.x).toBeUndefined();
+    });
+
+    it("a payload of exactly 16384 bytes of JSON is accepted", async () => {
+      const filler = "x".repeat(16 * 1024 - '{"b":""}'.length);
+      const payload = { b: filler };
+      expect(Buffer.byteLength(JSON.stringify(payload), "utf8")).toBe(16384);
+      const onMessage = await run({ ...base, payload });
+      expect(onMessage.mock.calls[0]![0].trigger.payload).toEqual(payload);
+    });
+
     it("an unknown key beside the payload is not carried", async () => {
       const onMessage = await run({ ...base, payload: { a: 1 }, extra: "x" });
       const t = onMessage.mock.calls[0]![0].trigger;

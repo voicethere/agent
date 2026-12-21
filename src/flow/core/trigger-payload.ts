@@ -36,7 +36,15 @@ export function deepFreezeCopy<T>(value: T): T {
     return Object.freeze(value.map((x) => deepFreezeCopy(x))) as T;
   if (typeof value === "object" && value !== null) {
     const out: Record<string, unknown> = {};
-    for (const [k, x] of Object.entries(value)) out[k] = deepFreezeCopy(x);
+    for (const [k, x] of Object.entries(value)) {
+      // defineProperty: a "__proto__" key must stay an own key, not hit the prototype setter.
+      Object.defineProperty(out, k, {
+        value: deepFreezeCopy(x),
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    }
     return Object.freeze(out) as T;
   }
   return value;

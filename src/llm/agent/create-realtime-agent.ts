@@ -5,8 +5,9 @@ import type {
   RealtimeToolCallContext,
   RealtimeToolResult,
 } from "../../runtime.js";
-import { ToolRegistry } from "../mcp/tool-registry.js";
 import type { CustomTool } from "../mcp/tool-registry.js";
+import { buildToolRegistry } from "./build-tool-registry.js";
+import type { ToolCallLogMode } from "./redact.js";
 
 /** Optional hooks of a realtime agent. A hook that throws is logged and ignored. */
 export interface RealtimeAgentHooks {
@@ -37,6 +38,8 @@ export interface CreateRealtimeAgentOptions {
   hooks?: RealtimeAgentHooks;
   /** Per-call tool timeout in ms (default 15000). */
   toolTimeoutMs?: number;
+  /** What the `llm tool call` log line holds: `redacted` (default), `full` or `off`. */
+  toolCallLogs?: ToolCallLogMode;
 }
 
 const DEFAULT_TOOL_TIMEOUT_MS = 15_000;
@@ -54,10 +57,20 @@ export function createRealtimeAgent(
   opts: CreateRealtimeAgentOptions,
 ): AgentHandlers {
   const timeoutMs = opts.toolTimeoutMs ?? DEFAULT_TOOL_TIMEOUT_MS;
-  const registry = new ToolRegistry({
-    log: (level, message, fields) => agentLog(level, message, fields ?? {}),
+  const { registry } = buildToolRegistry({
+    env: process.env,
+    toolSources: [],
+    customTools: opts.tools ?? [],
+    secretNames: ["AGENT_SERVICE_TOKEN"],
+    toolCallLogs: opts.toolCallLogs ?? "redacted",
+    servicePath: "/mcp",
   });
-  for (const tool of opts.tools ?? []) registry.addCustomTool(tool);
+  // One controller per live session; aborted when the session ends or closes.
+  const controllers = new Map<string, AbortController>();
+  function abortSession(sessionId: string): void {
+    controllers.get(sessionId)?.abort();
+    controllers.delete(sessionId);
+  }
   const hooks = opts.hooks ?? {};
 
   async function safe(
@@ -87,6 +100,10 @@ export function createRealtimeAgent(
       })),
     }),
 
+    onSessionEnd({ sessionId }) {
+      abortSession(sessionId);
+    },
+
     async onRealtimeToolCall(
       call: RealtimeToolCallContext,
     ): Promise<RealtimeToolResult> {
@@ -100,7 +117,13 @@ export function createRealtimeAgent(
       }
       try {
         const user = getSessionUser(call.sessionId);
+        let ac = controllers.get(call.sessionId);
+        if (!ac) {
+          ac = new AbortController();
+          controllers.set(call.sessionId, ac);
+        }
         const r = await registry.call(call.name, args, {
+          signal: ac.signal,
           timeoutMs,
           sessionId: call.sessionId,
           callId: call.callId,
@@ -117,6 +140,7 @@ export function createRealtimeAgent(
 
     async onRealtimeEvent(e: RealtimeEventContext): Promise<void> {
       const ctx = { sessionId: e.sessionId };
+      if (e.kind === "closed") abortSession(e.sessionId);
       switch (e.kind) {
         case "user_transcript_final":
           if (hooks.onUserTranscript)

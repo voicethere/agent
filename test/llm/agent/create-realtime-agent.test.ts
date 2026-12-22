@@ -212,4 +212,98 @@ describe("createRealtimeAgent", () => {
     });
     await vi.waitFor(() => expect(onInterrupted).toHaveBeenCalled());
   });
+
+  it("logs one llm tool call line per call", async () => {
+    const logLines = () =>
+      capture.send.mock.calls
+        .map((c) => c[0] as Msg)
+        .filter((m) => m.type === "log" && m.message === "llm tool call");
+    await boot({ instructions: "x", tools: tools() });
+    await callTool("c1", "echo", '{"text":"hi"}');
+    expect(logLines()).toHaveLength(1);
+    expect(logLines()[0].fields).toMatchObject({ tool: "echo", callId: "c1" });
+  });
+
+  it("writes no log line with toolCallLogs off", async () => {
+    await boot({ instructions: "x", tools: tools(), toolCallLogs: "off" });
+    await callTool("c1", "echo", '{"text":"hi"}');
+    const lines = capture.send.mock.calls
+      .map((c) => c[0] as Msg)
+      .filter((m) => m.type === "log" && m.message === "llm tool call");
+    expect(lines).toHaveLength(0);
+  });
+
+  it("aborts a running tool at session end and sends no result", async () => {
+    let aborted = false;
+    const waiting = defineTool({
+      name: "wait",
+      description: "Waits.",
+      inputSchema: { type: "object" },
+      handler: (_a, ctx) =>
+        new Promise<string>((_resolve, reject) => {
+          ctx.signal?.addEventListener("abort", () => {
+            aborted = true;
+            reject(new Error("aborted"));
+          });
+        }),
+    });
+    await boot({ instructions: "x", tools: [waiting] });
+    capture.emit({
+      type: "realtime_tool_call",
+      sessionId: SESSION,
+      callId: "c9",
+      name: "wait",
+      arguments: "{}",
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    capture.emit({ type: "session_end", sessionId: SESSION });
+    await vi.waitFor(() => expect(aborted).toBe(true));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(sent("realtime_tool_result").some((m) => m.callId === "c9")).toBe(
+      false,
+    );
+  });
+
+  it("a slow tool does not hold back realtime events", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const slow = defineTool({
+      name: "slow",
+      description: "Slow.",
+      inputSchema: { type: "object" },
+      handler: async () => {
+        await gate;
+        return "done";
+      },
+    });
+    const onUserTranscript = vi.fn();
+    await boot({
+      instructions: "x",
+      tools: [slow],
+      hooks: { onUserTranscript },
+    });
+    capture.emit({
+      type: "realtime_tool_call",
+      sessionId: SESSION,
+      callId: "c10",
+      name: "slow",
+      arguments: "{}",
+    });
+    capture.emit({
+      type: "realtime_event",
+      sessionId: SESSION,
+      kind: "user_transcript_final",
+      text: "hello",
+    });
+    await vi.waitFor(() => expect(onUserTranscript).toHaveBeenCalled());
+    expect(sent("realtime_tool_result")).toHaveLength(0);
+    release();
+    await vi.waitFor(() =>
+      expect(sent("realtime_tool_result")[0]).toMatchObject({
+        callId: "c10",
+        output: "done",
+        isError: false,
+      }),
+    );
+  });
 });

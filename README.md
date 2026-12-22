@@ -705,7 +705,8 @@ defineAgent(
 ```
 
 - A tool handler returns a string; return `JSON.stringify(...)` for structured data. A handler that throws, an unknown tool name and arguments that are not valid JSON all come back to the model as an error result, so it can tell the caller.
-- Handlers get the same context as LLM tools (`sessionId`, `callId`, `user`, `timeoutMs`). `requiresVerifiedUser` works too: the tool is offered only if the user is verified when the session starts, and every call is checked again.
+- Handlers get the same context object as LLM tools: `sessionId`, `callId`, `user`, `timeoutMs` and an abort `signal` that fires when the session ends or closes (`turnId` is not set). A result that arrives after the session ended is dropped. `requiresVerifiedUser` works too: the tool is offered only if the user is verified when the session starts, and every call is checked again.
+- Every call writes one `llm tool call` log line, like the LLM agent. `toolCallLogs` sets what it holds: `"redacted"` (default), `"full"` or `"off"`.
 - The tool list is sent once per session. `toolTimeoutMs` (default 15000) bounds one tool call.
 - Hooks, all optional: `onUserTranscript(text, ctx)`, `onAgentTranscript(text, ctx)`, `onInterrupted(ctx)`, `onError({ code, message }, ctx)`. A hook that throws is logged and ignored.
 - The `realtime-agent` template is a working starting point.

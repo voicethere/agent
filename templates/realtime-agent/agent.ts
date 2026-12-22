@@ -38,8 +38,9 @@ defineAgent(
       "When asked for the time or date, call get_time.",
     tools: [getTime],
     hooks: {
+      // Log metadata only, never the caller's words.
       onUserTranscript: (text, { sessionId }) => {
-        console.log(`[${sessionId}] caller: ${text}`);
+        console.log(`[${sessionId}] caller turn, ${text.length} characters`);
       },
     },
   }),

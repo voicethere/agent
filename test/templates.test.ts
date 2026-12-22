@@ -238,7 +238,6 @@ describe("seed template bundles", () => {
         "llm-store-support",
         "llm-support-sticky-user",
         "positional-tts",
-        "realtime-agent",
         "spatial-showcase",
         "speaker-gate",
         "recording-consent",

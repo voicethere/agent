@@ -57,7 +57,9 @@ export type ParentToChildMessage =
   | AgentInterruptedMessage
   | WebhookMessage
   | MessagingMessage
-  | MessagingSendResultMessage;
+  | MessagingSendResultMessage
+  | RealtimeToolCallMessage
+  | RealtimeEventMessage;
 
 /**
  * Messages the customer child may send back to the runner parent.
@@ -66,6 +68,8 @@ export type ParentToChildMessage =
  */
 export type ChildToParentMessage =
   | SessionStartAckMessage
+  | RealtimeSessionConfigMessage
+  | RealtimeToolResultMessage
   | FlowErrorMessage
   | SpeakMessage
   | SpeakCancelMessage
@@ -299,6 +303,72 @@ export interface SessionStartAckMessage {
   flow?: true;
   /** The agent's declared contact access ({@link ContactAccess}). Absent: no declaration. */
   contactAccess?: ContactAccess;
+}
+
+/** One tool the vendor realtime model may call. */
+export interface RealtimeToolSpec {
+  name: string;
+  description: string;
+  /** JSON schema object of the tool arguments. */
+  inputSchema: Record<string, unknown>;
+}
+
+/**
+ * Speech-to-speech agents only. The runner runs the vendor realtime voice model;
+ * the agent supplies its instructions and tools. Sent once per session, right
+ * before {@link SessionStartAckMessage}, and only by a realtime agent
+ * (`createRealtimeAgent`). A separate message, not an ack field: the ack stays
+ * small and flag-only (like `flow`), and a runner without realtime support
+ * ignores an unknown message type instead of misreading the ack.
+ */
+export interface RealtimeSessionConfigMessage {
+  type: "realtime_session_config";
+  sessionId: string;
+  instructions: string;
+  tools: RealtimeToolSpec[];
+}
+
+/** The realtime model called a tool. The runner forwards it; answer with {@link RealtimeToolResultMessage}. */
+export interface RealtimeToolCallMessage {
+  type: "realtime_tool_call";
+  sessionId: string;
+  /** Vendor call id; echoed back in the result. */
+  callId: string;
+  name: string;
+  /** Tool arguments as the model wrote them: a JSON string. */
+  arguments: string;
+}
+
+/** Answer to one {@link RealtimeToolCallMessage}. */
+export interface RealtimeToolResultMessage {
+  type: "realtime_tool_result";
+  sessionId: string;
+  callId: string;
+  output: string;
+  isError: boolean;
+}
+
+/** What happened in a realtime session, for agent hooks. */
+export type RealtimeEventKind =
+  | "user_transcript_final"
+  | "agent_transcript_final"
+  | "interrupted"
+  | "agent_speaking_start"
+  | "agent_speaking_end"
+  | "error"
+  | "closed";
+
+/** A realtime session event, forwarded by the runner. */
+export interface RealtimeEventMessage {
+  type: "realtime_event";
+  sessionId: string;
+  kind: RealtimeEventKind;
+  /** The transcript, for the two `*_transcript_final` kinds. */
+  text?: string;
+  /** Error code, for `error`. */
+  code?: string;
+  /** Error text, for `error`. */
+  message?: string;
 }
 
 /**

@@ -129,6 +129,12 @@ export {
   CONTACT_LINK_PROPOSAL_KINDS,
   CONTACT_LINK_PROPOSAL_MAX_VALUE,
   CONTACT_LINK_PROPOSAL_MAX_REASON,
+  type RealtimeEventKind,
+  type RealtimeEventMessage,
+  type RealtimeSessionConfigMessage,
+  type RealtimeToolCallMessage,
+  type RealtimeToolResultMessage,
+  type RealtimeToolSpec,
 } from "./protocol.js";
 
 export {
@@ -257,6 +263,10 @@ export {
   type SpeakHandle,
   type BargeInResult,
   type AgentInterruptedContext,
+  type RealtimeSessionConfig,
+  type RealtimeToolCallContext,
+  type RealtimeToolResult,
+  type RealtimeEventContext,
   PLAY_BYTES_MAX_DECODED_LENGTH,
 } from "./runtime.js";
 export { toPublicProviderId, toWireProviderId } from "./voice-provider-id.js";

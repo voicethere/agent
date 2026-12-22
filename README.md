@@ -678,6 +678,38 @@ defineAgent({
 
 Elapsed time counts from the start of the session. Enabling a limit that is already past closes the session at once. `minutes` is an integer from 1 to 1440, `reason` is trimmed, at most 200 characters, without control characters; `reason: null` goes back to the project reason. The tier limits bound the project setting only; the agent is your own code and controls the session. Results are `{ ok: true, state }` or `{ ok: false, error }`; runners without support return `unsupported`.
 
+## Speech to speech (`createRealtimeAgent`)
+
+In a speech-to-speech session the runner runs a vendor realtime voice model that hears and speaks directly, with no separate speech-to-text, LLM and text-to-speech steps. Your agent supplies the instructions and the tools, and runs the tool calls the model makes.
+
+```ts
+import { defineAgent } from "@voicethere/agent";
+import { createRealtimeAgent, defineTool } from "@voicethere/agent/llm";
+
+const getTime = defineTool({
+  name: "get_time",
+  description: "Current date and time in UTC.",
+  inputSchema: { type: "object", properties: {} },
+  handler: () => new Date().toISOString(),
+});
+
+defineAgent(
+  createRealtimeAgent({
+    instructions: "You are a friendly voice assistant. Keep answers short.",
+    tools: [getTime],
+    hooks: {
+      onUserTranscript: (text, { sessionId }) => console.log(sessionId, text),
+    },
+  }),
+);
+```
+
+- A tool handler returns a string; return `JSON.stringify(...)` for structured data. A handler that throws, an unknown tool name and arguments that are not valid JSON all come back to the model as an error result, so it can tell the caller.
+- Handlers get the same context as LLM tools (`sessionId`, `callId`, `user`, `timeoutMs`). `requiresVerifiedUser` works too: the tool is offered only if the user is verified when the session starts, and every call is checked again.
+- The tool list is sent once per session. `toolTimeoutMs` (default 15000) bounds one tool call.
+- Hooks, all optional: `onUserTranscript(text, ctx)`, `onAgentTranscript(text, ctx)`, `onInterrupted(ctx)`, `onError({ code, message }, ctx)`. A hook that throws is logged and ignored.
+- The `realtime-agent` template is a working starting point.
+
 ## Embeddings (`@voicethere/agent/llm`)
 
 `createLlmEmbedder` returns an embedder for providers that publish an embeddings API: `openai`, `openrouter` and `gemini`. `anthropic` throws `LLM_EMBEDDINGS_UNSUPPORTED` (Anthropic has no embeddings API). Calls are bounded: 15 s per attempt, two retries on rate limits, 5xx and timeouts, 96 inputs per request. Returned vectors are L2-normalized (unit length) for every provider, so cosine similarity and inner product give the same ranking. Error messages never contain the input text.

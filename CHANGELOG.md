@@ -6,6 +6,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+### Added
+
+- `createRealtimeAgent({ instructions, tools, hooks })` from `@voicethere/agent/llm` for speech-to-speech sessions. The runner runs the vendor realtime voice model; the agent supplies instructions and tools and runs the tool calls the runner forwards. New IPC messages: `realtime_session_config` (agent to runner, sent once before `session_start_ack`), `realtime_tool_call` and `realtime_event` (runner to agent), `realtime_tool_result` (agent to runner). Hooks: `onUserTranscript`, `onAgentTranscript`, `onInterrupted`, `onError`.
+- Template `realtime-agent` with one example tool, `get_time`.
+
 ## [0.63.0] - 2026-12-22
 
 ### Added

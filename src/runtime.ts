@@ -121,6 +121,7 @@ import {
   validateButtons,
   validateList,
   validateCallButton,
+  validatePrivateReply,
   validateCallPermissionRequest,
   validateMedia,
   validateTemplate,
@@ -2481,6 +2482,23 @@ export async function sendText(
   return sendMessagingRequest(sessionId, "text", { text });
 }
 
+/**
+ * Send `text` as a private reply to the comment that started this turn
+ * (Instagram only; `MSG_UNSUPPORTED_ON_CHANNEL` on any other channel).
+ *
+ * It works only in a turn that a comment started (`ctx.trigger.activityId` is
+ * set). The call takes no comment id: the platform knows which comment the turn
+ * belongs to, and it refuses the send in any other turn. The promise then
+ * rejects with a {@link MessagingError}.
+ */
+export async function sendPrivateReply(
+  sessionId: string,
+  text: string,
+): Promise<MessagingSendResult> {
+  validatePrivateReply(messagingChannelOf(sessionId), text);
+  return sendMessagingRequest(sessionId, "private_reply", { text });
+}
+
 /** Send `text` as a voice message (the runner synthesizes it). */
 export async function sendVoice(
   sessionId: string,
@@ -2617,6 +2635,7 @@ export async function reply(
 /** The messaging runtime API as one object. */
 export const messaging = {
   sendText,
+  sendPrivateReply,
   sendVoice,
   sendTemplate,
   sendButtons,
@@ -3726,11 +3745,18 @@ const MESSAGE_TRIGGER_MAX = {
   text: 4096,
 } as const;
 
+/** Optional trigger ids and their longest length. */
+const MESSAGE_TRIGGER_OPTIONAL_MAX = {
+  activityId: 128,
+  objectId: 128,
+} as const;
+
 /**
  * Reads the trigger of an inbound message. Anything but an object with the
- * five string fields within their lengths, and a `payload` (when present) that
- * is a plain JSON object up to 16 KiB, drops the trigger (the turn is then
- * a plain message); the warning names the reason, never the content.
+ * five string fields within their lengths, the optional ids (when present) as
+ * strings within theirs, and a `payload` (when present) that is a plain JSON
+ * object up to 16 KiB, drops the trigger (the turn is then a plain message);
+ * the warning names the reason, never the content.
  */
 function parseMessageTrigger(
   value: unknown,
@@ -3750,6 +3776,13 @@ function parseMessageTrigger(
     if (typeof f !== "string") return drop(`${k} is not a string`);
     if (f.length > max) return drop(`${k} is too long`);
     if (k === "entry" && f === "") return drop("entry is empty");
+    out[k] = f;
+  }
+  for (const [k, max] of Object.entries(MESSAGE_TRIGGER_OPTIONAL_MAX)) {
+    const f = v[k];
+    if (f === undefined || f === null) continue;
+    if (typeof f !== "string") return drop(`${k} is not a string`);
+    if (f.length > max) return drop(`${k} is too long`);
     out[k] = f;
   }
   const trigger = out as unknown as MessageTrigger;
@@ -5513,7 +5546,7 @@ export async function getContactHistory(
 }
 
 export interface ProposeContactLinkOptions {
-  /** `external` (your own customer id), `whatsapp` or `telegram`. */
+  /** `external` (your own customer id), `whatsapp`, `telegram` or `instagram`. */
   kind: ContactLinkProposalKind;
   /** The identity value. Trimmed; 1-256 characters. */
   value: string;
@@ -5553,7 +5586,7 @@ export function validateContactLinkProposal(
 }
 
 /**
- * Propose that an identity (an external id, a WhatsApp number, a Telegram id) belongs
+ * Propose that an identity (an external id, a WhatsApp number, a Telegram or Instagram id) belongs
  * to the session's contact. It never links anything: the runner stores a pending
  * suggestion that the customer accepts or rejects in the dashboard or the API. There
  * is no contact id parameter: the runner uses the contact it holds for the session.

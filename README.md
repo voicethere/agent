@@ -230,8 +230,8 @@ defineAgent({
       channels: ["voice", "whatsapp"],
     });
     // history.entries: newest first, excludes this session
-    // { channel: "voice" | "web" | "whatsapp" | "telegram", projectId,
-    //   startedAt, endedAt?, turns: [{ role, text, at }] }
+    // { channel: "voice" | "web" | "whatsapp" | "telegram" | "instagram",
+    //   projectId, startedAt, endedAt?, turns: [{ role, text, at }] }
   },
 });
 ```
@@ -248,7 +248,7 @@ When the caller mentions another way you know them (a customer number, a WhatsAp
 import { proposeContactLink } from "@voicethere/agent";
 
 const res = await proposeContactLink(ctx.sessionId, {
-  kind: "external", // "external" | "whatsapp" | "telegram"
+  kind: "external", // "external" | "whatsapp" | "telegram" | "instagram"
   value: "4711",
   reason: "Caller gave customer number 4711",
 });

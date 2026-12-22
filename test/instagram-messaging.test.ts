@@ -5,15 +5,24 @@ import {
   isMessagingChannel,
 } from "../src/flow/core/channel-support.js";
 import { CHANNEL_LIMITS } from "../src/messaging.js";
-import { compileFlow, validateFlow } from "../src/flow/core/index.js";
+import {
+  compileFlow,
+  createMockEffects,
+  validateFlow,
+} from "../src/flow/core/index.js";
+import { createFlowAgent } from "../src/flow/create-flow-agent.js";
+import { makeHarness } from "./flow/harness.js";
 import { flowEntryIndex } from "../src/flow/core/interpreter.js";
 import {
   defineAgent,
+  messaging,
   reply,
   resetAgentIpcStateForTests,
   sendButtons,
   sendMedia,
+  sendPrivateReply,
   sendVoice,
+  setMessagingStateProvider,
 } from "../src/runtime.js";
 import { installProcessMessageCapture } from "./helpers/process-mock.js";
 
@@ -143,6 +152,166 @@ describe("instagram messaging runtime", () => {
     ]);
     expect(sentOf("messaging_send")).toHaveLength(0);
   });
+
+  const answer = (req: Sent, result: Record<string, unknown>) =>
+    capture.emit({
+      type: "messaging_send_result",
+      sessionId: "s1",
+      requestId: req.requestId,
+      ...result,
+    });
+
+  it("sendPrivateReply sends kind private_reply with only the text and resolves the message id", async () => {
+    let result: unknown;
+    defineAgent({
+      onMessage: (ctx) => {
+        void sendPrivateReply(ctx.sessionId, "See your inbox").then((r) => {
+          result = r;
+        });
+      },
+    });
+    capture.emit(inbound);
+    await vi.waitFor(() => expect(sentOf("messaging_send")).toHaveLength(1));
+    const req = sentOf("messaging_send")[0]!;
+    expect(req).toStrictEqual({
+      type: "messaging_send",
+      sessionId: "s1",
+      requestId: expect.any(String),
+      kind: "private_reply",
+      payload: { text: "See your inbox" },
+    });
+    answer(req, { ok: true, messageId: "ig-1", status: "queued" });
+    await vi.waitFor(() => expect(result).toEqual({ messageId: "ig-1" }));
+    expect(messaging.sendPrivateReply).toBe(sendPrivateReply);
+  });
+
+  it.each([
+    ["telegram", "hi", "MSG_UNSUPPORTED_ON_CHANNEL"],
+    ["whatsapp", "hi", "MSG_UNSUPPORTED_ON_CHANNEL"],
+    ["instagram", "  ", "MSG_INVALID_MESSAGE"],
+  ])(
+    "sendPrivateReply on %s with %j throws %s before any IPC",
+    async (channel, text, code) => {
+      let error: { code?: string } | undefined;
+      defineAgent({
+        onMessage: async (ctx) => {
+          await sendPrivateReply(ctx.sessionId, text).catch((e) => {
+            error = e;
+          });
+        },
+      });
+      capture.emit({ ...inbound, channel });
+      await vi.waitFor(() =>
+        expect(sentOf("messaging_turn_done")).toHaveLength(1),
+      );
+      expect(error?.code).toBe(code);
+      expect(sentOf("messaging_send")).toHaveLength(0);
+    },
+  );
+
+  describe("msg_private_reply in a flow", () => {
+    const commentFlow = {
+      version: 2,
+      start: "ask",
+      channels: ["instagram"],
+      models: {
+        default: {
+          provider: "openrouter",
+          model: "m",
+          apiKeySecret: "AGENT_K",
+        },
+      },
+      nodes: [
+        { id: "ask", type: "msg_listen", next: "bye" },
+        { id: "t", type: "trigger_entry", name: "comment", next: "priv" },
+        {
+          id: "priv",
+          type: "msg_private_reply",
+          text: "Re {{trigger.text}} ({{trigger.activityId}} on {{trigger.objectId}})",
+          next: "ask",
+          onError: "failed",
+        },
+        {
+          id: "failed",
+          type: "msg_send_text",
+          text: "failed: {{lastError.code}}",
+          next: "bye",
+          onError: "bye",
+        },
+        { id: "bye", type: "end", reason: "done" },
+      ],
+    };
+    const comment = {
+      ...inbound,
+      trigger: {
+        entry: "comment",
+        type: "comment.received",
+        provider: "instagram",
+        automationId: "auto-1",
+        text: "price?",
+        activityId: "c-1",
+        objectId: "post-1",
+      },
+    };
+
+    const boot = () => {
+      expect(validateFlow(commentFlow).errors).toEqual([]);
+      defineAgent(
+        createFlowAgent({
+          flow: commentFlow,
+          effectsFactory: () => makeHarness().effects,
+          provider: {} as any,
+          env: () => ({}),
+        }),
+      );
+      capture.emit({
+        type: "session_start",
+        sessionId: "s1",
+        env: { SESSION_ID: "s1" },
+        channel: "instagram",
+      });
+    };
+
+    afterEach(() => setMessagingStateProvider(null));
+
+    it("a comment turn sends exactly one private_reply with the rendered text", async () => {
+      boot();
+      capture.emit(comment);
+      await vi.waitFor(() => expect(sentOf("messaging_send")).toHaveLength(1));
+      const req = sentOf("messaging_send")[0]!;
+      expect(req.kind).toBe("private_reply");
+      expect(req.payload).toStrictEqual({ text: "Re price? (c-1 on post-1)" });
+      answer(req, { ok: true, messageId: "ig-1", status: "queued" });
+      await vi.waitFor(() =>
+        expect(sentOf("messaging_turn_done")).toHaveLength(1),
+      );
+      const done = sentOf("messaging_turn_done")[0]!;
+      expect(done.error).toBeUndefined();
+      expect(done.flowState).toMatchObject({ nodeId: "ask" });
+      expect(sentOf("messaging_send")).toHaveLength(1);
+    });
+
+    it("a refused send takes onError with the code and is not repeated", async () => {
+      boot();
+      capture.emit(comment);
+      await vi.waitFor(() => expect(sentOf("messaging_send")).toHaveLength(1));
+      answer(sentOf("messaging_send")[0]!, {
+        ok: false,
+        code: "SOME_REFUSAL",
+      });
+      await vi.waitFor(() => expect(sentOf("messaging_send")).toHaveLength(2));
+      const second = sentOf("messaging_send")[1]!;
+      expect(second).toMatchObject({
+        kind: "text",
+        payload: { text: "failed: SOME_REFUSAL" },
+      });
+      answer(second, { ok: true, messageId: "ig-2", status: "queued" });
+      await vi.waitFor(() =>
+        expect(sentOf("messaging_turn_done")).toHaveLength(1),
+      );
+      expect(sentOf("messaging_send")).toHaveLength(2);
+    });
+  });
 });
 
 describe("instagram flow channel", () => {
@@ -184,6 +353,59 @@ describe("instagram flow channel", () => {
         nodeId: "hi",
       }),
     );
+  });
+
+  const privateReply = {
+    id: "hi",
+    type: "msg_private_reply",
+    text: "hello",
+    next: "bye",
+    onError: "bye",
+  };
+
+  it("msg_private_reply validates on instagram only", () => {
+    expect(FLOW_NODE_CHANNEL_SUPPORT.msg_private_reply).toEqual(["instagram"]);
+    expect(validateFlow(igDoc(privateReply)).errors).toEqual([]);
+    for (const channel of ["telegram", "whatsapp", "chat", "voice"]) {
+      const d = { ...igDoc(privateReply), channels: [channel] };
+      expect(validateFlow(d).errors, channel).toContainEqual(
+        expect.objectContaining({
+          code: "FLOW_NODE_UNSUPPORTED_ON_CHANNEL",
+          nodeId: "hi",
+        }),
+      );
+    }
+  });
+
+  it("msg_private_reply needs text and next, refuses other fields and checks its template", () => {
+    const { text: _t, ...noText } = privateReply;
+    const { next: _n, ...noNext } = privateReply;
+    for (const n of [noText, noNext, { ...privateReply, commentId: "c-1" }]) {
+      expect(validateFlow(igDoc(n)).errors).toContainEqual(
+        expect.objectContaining({ code: "FLOW_SCHEMA" }),
+      );
+    }
+    const typo = { ...privateReply, text: "{{trigger.activityIdd}}" };
+    const v = validateFlow(igDoc(typo));
+    expect([...v.errors, ...v.warnings]).toContainEqual(
+      expect.objectContaining({ code: "FLOW_UNKNOWN_VARIABLE" }),
+    );
+    const known = {
+      ...privateReply,
+      text: "{{trigger.activityId}} {{trigger.objectId}}",
+    };
+    const ok = validateFlow(igDoc(known));
+    expect([...ok.errors, ...ok.warnings]).toEqual([]);
+  });
+
+  it("mocked effects pass sendPrivateReply through", async () => {
+    const sendPrivateReply = vi.fn(async () => {});
+    const fx = createMockEffects(
+      { ...makeHarness().effects, sendPrivateReply },
+      { version: 1, nodes: {} } as any,
+    );
+    await fx.sendPrivateReply!("hi", { turnId: "t1" });
+    expect(sendPrivateReply).toHaveBeenCalledWith("hi", { turnId: "t1" });
   });
 
   it("is a messaging channel for text nodes, not for buttons, media or voice notes", () => {

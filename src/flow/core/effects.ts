@@ -91,6 +91,11 @@ export interface FlowEffects {
    */
   sendText?(text: string, o: { turnId: string }): Promise<void>;
   /**
+   * An Instagram private reply to the comment that started the turn. Same
+   * contract as `sendText`.
+   */
+  sendPrivateReply?(text: string, o: { turnId: string }): Promise<void>;
+  /**
    * A Telegram message with a button that opens the call page. Resolves after
    * the channel accepted it; rejects with an error carrying `code`. Absent
    * outside Telegram.

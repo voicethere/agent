@@ -331,6 +331,17 @@ export interface FlowMsgSendTextNode extends FlowNodeBase {
   onError?: string;
 }
 
+/**
+ * Instagram: sends `text` as a private reply to the comment that started the
+ * turn. In a turn without a comment the send fails and takes `onError`.
+ */
+export interface FlowMsgPrivateReplyNode extends FlowNodeBase {
+  type: "msg_private_reply";
+  text: string;
+  next: string;
+  onError?: string;
+}
+
 /** Telegram: sends a message with a button that opens the call page. */
 export interface FlowTgCallButtonNode extends FlowNodeBase {
   type: "tg_call_button";
@@ -468,6 +479,7 @@ export type FlowNode =
   | FlowWaTemplateNode
   | FlowWaCallPermissionNode
   | FlowMsgSendTextNode
+  | FlowMsgPrivateReplyNode
   | FlowMsgListenNode
   | FlowTgCallButtonNode
   | FlowSubflowNode

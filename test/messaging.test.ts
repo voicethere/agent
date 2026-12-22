@@ -190,6 +190,66 @@ describe("messaging runtime", () => {
     });
   });
 
+  describe("trigger ids", () => {
+    const base = {
+      entry: "welcome",
+      type: "comment.received",
+      provider: "instagram",
+      automationId: "a1",
+      text: "price?",
+    };
+    const run = async (trigger: unknown) => {
+      const onMessage = vi.fn();
+      defineAgent({ onMessage });
+      capture.emit(inbound({ trigger }));
+      await vi.waitFor(() =>
+        expect(sentOf("messaging_turn_done")).toHaveLength(1),
+      );
+      return onMessage.mock.calls[0]![0];
+    };
+
+    it("activityId and objectId of up to 128 characters reach ctx.trigger", async () => {
+      const ids = { activityId: "c".repeat(128), objectId: "post-1" };
+      const ctx = await run({ ...base, ...ids });
+      expect(ctx.trigger).toEqual({ ...base, ...ids });
+    });
+
+    it("ids and a payload are carried together", async () => {
+      const full = { ...base, activityId: "c-1", payload: { a: 1 } };
+      const ctx = await run(full);
+      expect(ctx.trigger).toEqual(full);
+    });
+
+    it.each([
+      ["absent", {}],
+      ["null", { activityId: null, objectId: null }],
+    ])("ids that are %s give a trigger without id keys", async (_n, ids) => {
+      const ctx = await run({ ...base, ...ids });
+      expect(ctx.trigger).toStrictEqual(base);
+    });
+
+    it.each([
+      ["activityId", "too long", "S".repeat(129)],
+      ["objectId", "too long", "S".repeat(129)],
+      ["activityId", "not a string", 4711],
+      ["objectId", "not a string", { id: "SECRET" }],
+    ])(
+      "%s that is %s drops the trigger and the warning has no value",
+      async (key, reason, value) => {
+        const ctx = await run({ ...base, [key]: value });
+        expect("trigger" in ctx).toBe(false);
+        expect(sentOf("messaging_turn_done")[0]!.error).toBeUndefined();
+        const logs = JSON.stringify(
+          capture.send.mock.calls.map((call) => call[0]),
+        );
+        expect(logs).toContain(
+          `messaging trigger dropped: ${key} is ${reason}`,
+        );
+        expect(logs).not.toMatch(/SSS|4711|SECRET/);
+      },
+    );
+  });
+
   it("passes photo bytes as ctx.media.data, and nothing for a bad data field or a voice note", async () => {
     const onMessage = vi.fn();
     defineAgent({ onMessage });

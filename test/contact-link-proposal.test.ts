@@ -94,6 +94,26 @@ describe("proposeContactLink", () => {
     },
   );
 
+  it("sends an instagram identity", async () => {
+    await start("p1");
+    const p = proposeContactLink("p1", {
+      kind: "instagram",
+      value: "17841400000000001",
+      reason: "wrote from this account",
+    });
+    const req = await sentProposal();
+    expect(req).toMatchObject({
+      kind: "instagram",
+      value: "17841400000000001",
+    });
+    capture.emit({
+      type: "contact_link_proposal_ack",
+      requestId: req.requestId,
+      ok: true,
+    });
+    await expect(p).resolves.toMatchObject({ ok: true });
+  });
+
   it("rejects invalid input with a TypeError before any IPC", async () => {
     await start("p2");
     const bad = [

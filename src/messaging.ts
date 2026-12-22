@@ -29,6 +29,16 @@ export interface MessageTrigger {
    * the trigger has none. In a flow it reads as `trigger.payload`.
    */
   payload?: Readonly<Record<string, unknown>>;
+  /**
+   * Id of the comment that started the turn. Absent for any other trigger. In
+   * a flow it reads as `trigger.activityId` ("" when absent).
+   */
+  activityId?: string;
+  /**
+   * Id of the post the comment is on. Absent for any other trigger. In a flow
+   * it reads as `trigger.objectId` ("" when absent).
+   */
+  objectId?: string;
 }
 
 /**
@@ -323,6 +333,20 @@ export function validateCallPermissionRequest(
   if (options.body !== undefined) {
     requireText(options.body, "body", CHANNEL_LIMITS.whatsapp.buttonBody);
   }
+}
+
+/** A private reply to a comment. Instagram only. */
+export function validatePrivateReply(
+  channel: MessagingChannel,
+  text: unknown,
+): void {
+  if (channel !== "instagram") {
+    throw new MessagingError(
+      "MSG_UNSUPPORTED_ON_CHANNEL",
+      "private replies are only available on Instagram",
+    );
+  }
+  requireText(text, "text");
 }
 
 export function validateMedia(media: {

@@ -6,6 +6,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+### Added
+
+- A trigger can carry two optional ids: `activityId`, the id of the comment that started the turn, and `objectId`, the id of the post it is on. A code agent reads them as `ctx.trigger.activityId` and `ctx.trigger.objectId`; a flow reads `trigger.activityId` and `trigger.objectId`, which are read-only and empty when the trigger has none. Every trigger turn sets both again, so an id from an earlier turn never shows through. Each id is a string of up to 128 characters; anything else drops the whole trigger, as with any other invalid trigger field.
+- `messaging.sendPrivateReply(sessionId, text)` answers the comment that started the turn with a private message. It takes no comment id and works only in a turn that a comment started on Instagram. In any other Instagram turn the platform refuses the send and the promise rejects; on other channels it throws `MSG_UNSUPPORTED_ON_CHANNEL`.
+- Flow node `msg_private_reply` with `text`, `next` and an optional `onError`: the same send from a flow. The validator reports `FLOW_NODE_UNSUPPORTED_ON_CHANNEL` when a channel other than Instagram reaches it.
+- `getContactHistory` accepts `instagram` in `channels`, and `proposeContactLink` accepts `kind: "instagram"`.
+
 ## [0.64.0] - 2026-12-22
 
 ### Added

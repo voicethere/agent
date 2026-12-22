@@ -17,6 +17,7 @@ const MESSAGING: readonly FlowChannel[] = [
 const TELEGRAM_ONLY: readonly FlowChannel[] = ["telegram"];
 /** Messaging channels that are not the in-app chat (voice notes, buttons, media). */
 const WA_TG: readonly FlowChannel[] = ["whatsapp", "telegram"];
+const INSTAGRAM_ONLY: readonly FlowChannel[] = ["instagram"];
 const WA_ONLY: readonly FlowChannel[] = ["whatsapp"];
 
 /** True for a channel that exchanges text messages: WhatsApp, Telegram or Instagram. */
@@ -58,6 +59,8 @@ export const FLOW_NODE_CHANNEL_SUPPORT: Record<
   // A trigger turn is a message, so the entry runs on the messaging channels and chat.
   trigger_entry: MESSAGING,
   msg_send_text: MESSAGING,
+  // A private reply answers an Instagram comment.
+  msg_private_reply: INSTAGRAM_ONLY,
   msg_listen: MESSAGING,
   tg_call_button: TELEGRAM_ONLY,
   // msg_reply runs on every messaging channel; its `voice` mode is narrowed by
@@ -151,6 +154,21 @@ export const FLOW_CHANNEL_LIMITS: Partial<
     buttonId: 64,
     buttonIdUnit: "bytes",
     buttonBody: 4096,
+    listBody: 0,
+    listButtonText: 0,
+    listRows: 0,
+    listRowTitle: 0,
+    listRowId: 0,
+    listRowDescription: 0,
+    listSectionTitle: 0,
+  },
+  // Text only: no buttons and no lists.
+  instagram: {
+    maxButtons: 0,
+    buttonTitle: 0,
+    buttonId: 0,
+    buttonIdUnit: "characters",
+    buttonBody: 0,
     listBody: 0,
     listButtonText: 0,
     listRows: 0,

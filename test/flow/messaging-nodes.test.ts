@@ -139,6 +139,7 @@ describe("messaging nodes: support matrix", () => {
       "msg_media",
       "wa_template",
       "wa_call_permission",
+      "msg_private_reply",
     ]) {
       expect(Object.keys(FLOW_NODE_CHANNEL_SUPPORT)).toContain(t);
     }
@@ -168,7 +169,7 @@ describe("messaging nodes: support matrix", () => {
   });
 
   it("the validator limits equal CHANNEL_LIMITS of the messaging runtime", () => {
-    for (const c of ["whatsapp", "telegram"] as const) {
+    for (const c of ["whatsapp", "telegram", "instagram"] as const) {
       const a = FLOW_CHANNEL_LIMITS[c]!;
       const { supportsTemplates, supportsLists, ...b } = CHANNEL_LIMITS[c];
       void supportsTemplates;
@@ -176,6 +177,7 @@ describe("messaging nodes: support matrix", () => {
       const { buttonIdUnit, ...rest } = a;
       expect(rest).toEqual(b);
       expect(buttonIdUnit).toBe(c === "telegram" ? "bytes" : "characters");
+      expect(a.privateReplyBytes).toBe(c === "instagram" ? 1000 : 0);
     }
   });
 });

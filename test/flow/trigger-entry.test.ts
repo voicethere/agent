@@ -276,6 +276,46 @@ describe("trigger_entry: interpreter", () => {
     expect(s.variables["trigger.payload"]).toEqual({});
   });
 
+  it("trigger.activityId and trigger.objectId are set per trigger turn and empty when absent", async () => {
+    const d = flow();
+    d.nodes.find((n: any) => n.id === "tSend").text =
+      "[{{trigger.activityId}}|{{trigger.objectId}}]";
+    const { sent, make } = run(d);
+    const s = make();
+    await s.start(turn(trig({ activityId: "c-1", objectId: "post-1" })));
+    await s.onTrigger(turn(trig({ activityId: "c-2" })));
+    await s.onTrigger(turn(trig()));
+    expect(sent).toEqual(["[c-1|post-1]", "[c-2|]", "[|]"]);
+    expect(s.variables["trigger.activityId"]).toBe("");
+    expect(s.variables["trigger.objectId"]).toBe("");
+  });
+
+  it("a restored session does not keep the ids of the trigger before it", async () => {
+    const d = flow();
+    d.nodes.find((n: any) => n.id === "tSend").text =
+      "[{{trigger.activityId}}|{{trigger.objectId}}]";
+    const { sent, make } = run(d);
+    const first = make();
+    await first.start(turn(trig({ activityId: "c-1", objectId: "post-1" })));
+    const snap = JSON.parse(JSON.stringify(first.snapshot()));
+    await make().restore(snap, turn(trig()));
+    expect(sent).toEqual(["[c-1|post-1]", "[|]"]);
+  });
+
+  it.each(["trigger.activityId", "trigger.objectId"])(
+    "a flow cannot write %s",
+    (name) => {
+      const d = flow();
+      d.nodes.push({
+        id: "bad",
+        type: "set",
+        assign: { [name]: "x" },
+        next: "bye",
+      });
+      expect(codes(validateFlow(d))).toContain("FLOW_VARIABLE_RESERVED");
+    },
+  );
+
   it("a flow cannot write trigger.payload", () => {
     const d = flow();
     d.nodes.push({

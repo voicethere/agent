@@ -168,6 +168,11 @@ export const FLOW_NODE_SCHEMAS: Record<string, JsonSchema> = {
     next: TARGET,
     onError: TARGET,
   }),
+  msg_private_reply: node("msg_private_reply", ["text", "next"], {
+    text: TEXT,
+    next: TARGET,
+    onError: TARGET,
+  }),
   tg_call_button: node("tg_call_button", ["text", "buttonLabel", "next"], {
     // sendMessage text limit (core.telegram.org/bots/api#sendmessage).
     text: { type: "string", maxLength: 4096 },

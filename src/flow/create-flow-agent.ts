@@ -12,6 +12,7 @@ import {
   sendMedia as messagingSendMedia,
   requestCallPermission as messagingRequestCallPermission,
   sendTemplate as messagingSendTemplate,
+  sendPrivateReply as messagingSendPrivateReply,
   sendText as messagingSendText,
   sendVoice as messagingSendVoice,
   setMessagingStateProvider,
@@ -487,6 +488,11 @@ export function createFlowAgent(opts: CreateFlowAgentOptions): AgentHandlers {
           baseEffects.sendText ??
           (async (text: string) => {
             await messagingSendText(sessionId, text);
+          }),
+        sendPrivateReply:
+          baseEffects.sendPrivateReply ??
+          (async (text: string) => {
+            await messagingSendPrivateReply(sessionId, text);
           }),
         sendCallButton:
           baseEffects.sendCallButton ??

@@ -17,6 +17,7 @@ const MESSAGING: readonly FlowChannel[] = [
 const TELEGRAM_ONLY: readonly FlowChannel[] = ["telegram"];
 /** Messaging channels that are not the in-app chat (voice notes, buttons, media). */
 const WA_TG: readonly FlowChannel[] = ["whatsapp", "telegram"];
+const INSTAGRAM_ONLY: readonly FlowChannel[] = ["instagram"];
 const WA_ONLY: readonly FlowChannel[] = ["whatsapp"];
 
 /** True for a channel that exchanges text messages: WhatsApp, Telegram or Instagram. */
@@ -58,6 +59,8 @@ export const FLOW_NODE_CHANNEL_SUPPORT: Record<
   // A trigger turn is a message, so the entry runs on the messaging channels and chat.
   trigger_entry: MESSAGING,
   msg_send_text: MESSAGING,
+  // A private reply answers an Instagram comment.
+  msg_private_reply: INSTAGRAM_ONLY,
   msg_listen: MESSAGING,
   tg_call_button: TELEGRAM_ONLY,
   // msg_reply runs on every messaging channel; its `voice` mode is narrowed by
@@ -126,6 +129,8 @@ export interface FlowChannelLimits {
   listRowId: number;
   listRowDescription: number;
   listSectionTitle: number;
+  /** Longest private reply in UTF-8 bytes; 0 when the channel has none. */
+  privateReplyBytes: number;
 }
 
 export const FLOW_CHANNEL_LIMITS: Partial<
@@ -144,6 +149,7 @@ export const FLOW_CHANNEL_LIMITS: Partial<
     listRowId: 200,
     listRowDescription: 72,
     listSectionTitle: 24,
+    privateReplyBytes: 0,
   },
   telegram: {
     maxButtons: 8,
@@ -158,6 +164,24 @@ export const FLOW_CHANNEL_LIMITS: Partial<
     listRowId: 0,
     listRowDescription: 0,
     listSectionTitle: 0,
+    privateReplyBytes: 0,
+  },
+  // Text only: no buttons and no lists. A private reply is one message of up
+  // to 1000 bytes; it is not split.
+  instagram: {
+    maxButtons: 0,
+    buttonTitle: 0,
+    buttonId: 0,
+    buttonIdUnit: "characters",
+    buttonBody: 0,
+    listBody: 0,
+    listButtonText: 0,
+    listRows: 0,
+    listRowTitle: 0,
+    listRowId: 0,
+    listRowDescription: 0,
+    listSectionTitle: 0,
+    privateReplyBytes: 1000,
   },
 };
 

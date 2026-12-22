@@ -136,6 +136,10 @@ export interface FlowTriggerInput {
   text: string;
   /** Data the trigger carries (plain JSON object). Readable as `trigger.payload`, read-only. */
   payload?: Record<string, unknown>;
+  /** Id of the comment that started the turn. Readable as `trigger.activityId`, "" when absent. */
+  activityId?: string;
+  /** Id of the post the comment is on. Readable as `trigger.objectId`, "" when absent. */
+  objectId?: string;
 }
 
 /** A trigger turn: the trigger, and the message that carries it (applied like a user input). */
@@ -360,6 +364,9 @@ export class FlowSession {
     // A new frozen copy per trigger turn; without a payload the value is {}
     // so the payload of an earlier trigger turn never shows through.
     this.vars["trigger.payload"] = deepFreezeCopy(t.payload ?? {});
+    // Set on every trigger turn too, so an earlier comment id never shows through.
+    this.vars["trigger.activityId"] = t.activityId ?? "";
+    this.vars["trigger.objectId"] = t.objectId ?? "";
     this.turnImage = undefined;
     if (turn.input && turn.input.text !== "") {
       const { text, ...o } = turn.input;
@@ -1531,6 +1538,20 @@ export class FlowSession {
             fail(r.code);
             break;
           }
+          done(node.next);
+          break;
+        }
+        case "msg_private_reply": {
+          const text = this.render(node.text);
+          const r = await this.sendVia(seq, node.type, () =>
+            this.fx.sendPrivateReply?.(text, { turnId: this.turnId }),
+          );
+          if (r.k === "stale") return;
+          if (r.k === "err") {
+            fail(r.code);
+            break;
+          }
+          this.history.push({ role: "assistant", text });
           done(node.next);
           break;
         }

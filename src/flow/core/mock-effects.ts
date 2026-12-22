@@ -17,6 +17,7 @@ export type MockBaseEffects = Pick<
       | "clientLanguage"
       | "voiceLanguageSwitchAvailable"
       | "sendText"
+      | "sendPrivateReply"
       | "sendCallButton"
       | "sendVoice"
       | "reply"
@@ -70,6 +71,12 @@ export function createMockEffects(
     ...(base.chat ? { chat: (t: string) => base.chat!(t) } : {}),
     ...(base.sendText
       ? { sendText: (t: string, o: { turnId: string }) => base.sendText!(t, o) }
+      : {}),
+    ...(base.sendPrivateReply
+      ? {
+          sendPrivateReply: (t: string, o: { turnId: string }) =>
+            base.sendPrivateReply!(t, o),
+        }
       : {}),
     ...(base.sendCallButton
       ? {

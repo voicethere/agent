@@ -238,6 +238,32 @@ describe("contact", () => {
     await expect(p).resolves.toEqual({ ok: true, entries });
   });
 
+  it("getContactHistory accepts instagram as a channel and returns its entries", async () => {
+    await start("h1", CONTACT);
+    capture.send.mockClear();
+    const p = getContactHistory("h1", { channels: ["instagram"] });
+    await vi.waitFor(() => expect(capture.send).toHaveBeenCalled());
+    const req = capture.send.mock.calls[0]![0] as ContactHistoryRequestMessage;
+    expect(req.channels).toEqual(["instagram"]);
+    const entries = [
+      {
+        channel: "instagram" as const,
+        projectId: "p1",
+        startedAt: "2026-12-01T10:00:00Z",
+        turns: [
+          { role: "user" as const, text: "hi", at: "2026-12-01T10:00:01Z" },
+        ],
+      },
+    ];
+    capture.emit({
+      type: "contact_history_response",
+      requestId: req.requestId,
+      ok: true,
+      entries,
+    });
+    await expect(p).resolves.toMatchObject({ ok: true, entries });
+  });
+
   it("getContactHistory defaults limit and maxTurns, omits channels", async () => {
     await start("h2", CONTACT);
     capture.send.mockClear();

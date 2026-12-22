@@ -73,6 +73,8 @@ const BUILTINS = new Set([
   "trigger.text",
   "trigger.entry",
   "trigger.payload",
+  "trigger.activityId",
+  "trigger.objectId",
   "lastError.code",
   "lastError.node",
 ]);
@@ -219,6 +221,7 @@ function targetsOf(n: FlowNode, b: string): { path: string; target: string }[] {
       add("next", n.next);
       break;
     case "msg_send_text":
+    case "msg_private_reply":
     case "tg_call_button":
     case "msg_send_voice":
     case "msg_reply":
@@ -281,6 +284,7 @@ function templatesOf(
       if (n.client !== undefined) cb(`${b}/client`, n.client);
       break;
     case "msg_send_text":
+    case "msg_private_reply":
       cb(`${b}/text`, n.text);
       break;
     case "tg_call_button":
@@ -502,6 +506,8 @@ function msgLimitIssues(n: FlowNode, lim: FlowChannelLimits): MsgIssue[] {
       );
       max(`/buttons/${j}/title`, b.title, lim.buttonTitle, "Button title");
     });
+  } else if (n.type === "msg_private_reply") {
+    max("/text", n.text, lim.privateReplyBytes, "Text", "bytes");
   } else if (n.type === "wa_call_permission") {
     max("/body", n.body, lim.buttonBody, "Body");
   } else if (n.type === "msg_list") {
@@ -792,6 +798,7 @@ export function validateFlow(
   const loopRefs: { sc: Scope; path: string; qid: string }[] = [];
   const errorCapable = new Set([
     "msg_send_text",
+    "msg_private_reply",
     "tg_call_button",
     "msg_send_voice",
     "msg_reply",

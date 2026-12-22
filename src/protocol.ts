@@ -765,9 +765,9 @@ export interface EndUserInfo {
 
 /** Kind of a contact identity. Other strings are allowed for kinds added later. */
 export type ContactIdentityKind =
-  "external" | "whatsapp" | "telegram" | "phone" | (string & {});
+  "external" | "whatsapp" | "telegram" | "instagram" | "phone" | (string & {});
 
-/** One identity (external id, WhatsApp, Telegram or phone number, ...) of a {@link ContactInfo}. */
+/** One identity (external id, WhatsApp, Telegram, Instagram or phone number, ...) of a {@link ContactInfo}. */
 export interface ContactIdentity {
   kind: ContactIdentityKind;
   value: string;
@@ -775,7 +775,7 @@ export interface ContactIdentity {
 }
 
 /**
- * The contact of a session: one person across voice, web, WhatsApp and Telegram.
+ * The contact of a session: one person across voice, web, WhatsApp, Telegram and Instagram.
  * Set by the platform only; the agent never chooses the id. Identity values follow
  * the project's number-sharing setting (WhatsApp numbers are masked to the last
  * 4 digits unless it is on). Treat all fields as personal data.
@@ -905,7 +905,8 @@ export interface UserHistoryResponseMessage {
 }
 
 /** Channel of a {@link ContactHistoryEntry}. `voice` is SIP / WebRTC voice, `web` is web chat. */
-export type ContactHistoryChannel = "voice" | "web" | "whatsapp" | "telegram";
+export type ContactHistoryChannel =
+  "voice" | "web" | "whatsapp" | "telegram" | "instagram";
 
 /**
  * Ask the runner for earlier interactions of the session's contact across every
@@ -948,6 +949,7 @@ export const CONTACT_LINK_PROPOSAL_KINDS = [
   "external",
   "whatsapp",
   "telegram",
+  "instagram",
 ] as const;
 /** Kind of a proposed identity. */
 export type ContactLinkProposalKind =
@@ -1869,6 +1871,10 @@ export interface MessagingMessage {
     text: string;
     /** Plain JSON object up to 16 KiB; set by schedule, webhook and event triggers. */
     payload?: Record<string, unknown>;
+    /** Id of the comment that started the turn. */
+    activityId?: string;
+    /** Id of the post the comment is on. */
+    objectId?: string;
   };
   flowState?: unknown | null;
 }
@@ -1895,7 +1901,8 @@ export interface MessagingSendMessage {
     | "interactive_list"
     | "media"
     | "call_button"
-    | "call_permission_request";
+    | "call_permission_request"
+    | "private_reply";
   payload: Record<string, unknown>;
 }
 

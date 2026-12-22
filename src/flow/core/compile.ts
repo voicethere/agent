@@ -269,6 +269,13 @@ type CompiledNodeBody =
       onError: number | undefined;
     }
   | {
+      type: "msg_private_reply";
+      id: string;
+      text: TemplatePart[];
+      next: number;
+      onError: number | undefined;
+    }
+  | {
       type: "tg_call_button";
       id: string;
       text: TemplatePart[];
@@ -685,6 +692,14 @@ export function compileFlow(flow: FlowDocument): CompiledFlow {
       case "msg_send_text":
         return {
           type: "msg_send_text",
+          id: n.id,
+          text: parseTemplate(n.text),
+          next: ix(n.next),
+          onError: errTarget(n.onError),
+        };
+      case "msg_private_reply":
+        return {
+          type: "msg_private_reply",
           id: n.id,
           text: parseTemplate(n.text),
           next: ix(n.next),

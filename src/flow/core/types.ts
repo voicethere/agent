@@ -333,7 +333,10 @@ export interface FlowMsgSendTextNode extends FlowNodeBase {
 
 /**
  * Instagram: sends `text` as a private reply to the comment that started the
- * turn. In a turn without a comment the send fails and takes `onError`.
+ * turn. In a turn without a comment the send fails and takes `onError`. `text`
+ * is limited to 1000 bytes (UTF-8) and is not split: the validator reports a
+ * literal text that is too long, and a templated text that renders longer takes
+ * `onError` with `MSG_INVALID_MESSAGE`.
  */
 export interface FlowMsgPrivateReplyNode extends FlowNodeBase {
   type: "msg_private_reply";

@@ -129,6 +129,8 @@ export interface FlowChannelLimits {
   listRowId: number;
   listRowDescription: number;
   listSectionTitle: number;
+  /** Longest private reply in UTF-8 bytes; 0 when the channel has none. */
+  privateReplyBytes: number;
 }
 
 export const FLOW_CHANNEL_LIMITS: Partial<
@@ -147,6 +149,7 @@ export const FLOW_CHANNEL_LIMITS: Partial<
     listRowId: 200,
     listRowDescription: 72,
     listSectionTitle: 24,
+    privateReplyBytes: 0,
   },
   telegram: {
     maxButtons: 8,
@@ -161,8 +164,10 @@ export const FLOW_CHANNEL_LIMITS: Partial<
     listRowId: 0,
     listRowDescription: 0,
     listSectionTitle: 0,
+    privateReplyBytes: 0,
   },
-  // Text only: no buttons and no lists.
+  // Text only: no buttons and no lists. A private reply is one message of up
+  // to 1000 bytes; it is not split.
   instagram: {
     maxButtons: 0,
     buttonTitle: 0,
@@ -176,6 +181,7 @@ export const FLOW_CHANNEL_LIMITS: Partial<
     listRowId: 0,
     listRowDescription: 0,
     listSectionTitle: 0,
+    privateReplyBytes: 1000,
   },
 };
 

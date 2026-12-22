@@ -189,6 +189,7 @@ describe("instagram messaging runtime", () => {
     ["telegram", "hi", "MSG_UNSUPPORTED_ON_CHANNEL"],
     ["whatsapp", "hi", "MSG_UNSUPPORTED_ON_CHANNEL"],
     ["instagram", "  ", "MSG_INVALID_MESSAGE"],
+    ["instagram", "é".repeat(501), "MSG_INVALID_MESSAGE"],
   ])(
     "sendPrivateReply on %s with %j throws %s before any IPC",
     async (channel, text, code) => {
@@ -208,6 +209,21 @@ describe("instagram messaging runtime", () => {
       expect(sentOf("messaging_send")).toHaveLength(0);
     },
   );
+
+  it("sendPrivateReply sends a text of exactly 1000 bytes", async () => {
+    const text = "é".repeat(500);
+    defineAgent({
+      onMessage: (ctx) => {
+        void sendPrivateReply(ctx.sessionId, text).catch(() => undefined);
+      },
+    });
+    capture.emit(inbound);
+    await vi.waitFor(() => expect(sentOf("messaging_send")).toHaveLength(1));
+    expect(sentOf("messaging_send")[0]).toMatchObject({
+      kind: "private_reply",
+      payload: { text },
+    });
+  });
 
   describe("msg_private_reply in a flow", () => {
     const commentFlow = {
@@ -396,6 +412,28 @@ describe("instagram flow channel", () => {
     };
     const ok = validateFlow(igDoc(known));
     expect([...ok.errors, ...ok.warnings]).toEqual([]);
+  });
+
+  it.each([
+    ["1000 one-byte characters", "x".repeat(1000)],
+    ["500 two-byte characters", "é".repeat(500)],
+    ["a long text with a template", "x".repeat(1001) + "{{trigger.text}}"],
+  ])("msg_private_reply accepts %s", (_n, text) => {
+    expect(validateFlow(igDoc({ ...privateReply, text })).errors).toEqual([]);
+  });
+
+  it.each([
+    ["1001 one-byte characters", "x".repeat(1001)],
+    ["501 two-byte characters", "é".repeat(501)],
+  ])("msg_private_reply with %s is FLOW_SCHEMA", (_n, text) => {
+    expect(validateFlow(igDoc({ ...privateReply, text })).errors).toEqual([
+      expect.objectContaining({
+        code: "FLOW_SCHEMA",
+        nodeId: "hi",
+        path: "/nodes/0/text",
+        message: expect.stringContaining("1000 bytes"),
+      }),
+    ]);
   });
 
   it("mocked effects pass sendPrivateReply through", async () => {

@@ -177,6 +177,7 @@ describe("messaging nodes: support matrix", () => {
       const { buttonIdUnit, ...rest } = a;
       expect(rest).toEqual(b);
       expect(buttonIdUnit).toBe(c === "telegram" ? "bytes" : "characters");
+      expect(a.privateReplyBytes).toBe(c === "instagram" ? 1000 : 0);
     }
   });
 });

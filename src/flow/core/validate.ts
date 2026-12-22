@@ -506,6 +506,8 @@ function msgLimitIssues(n: FlowNode, lim: FlowChannelLimits): MsgIssue[] {
       );
       max(`/buttons/${j}/title`, b.title, lim.buttonTitle, "Button title");
     });
+  } else if (n.type === "msg_private_reply") {
+    max("/text", n.text, lim.privateReplyBytes, "Text", "bytes");
   } else if (n.type === "wa_call_permission") {
     max("/body", n.body, lim.buttonBody, "Body");
   } else if (n.type === "msg_list") {

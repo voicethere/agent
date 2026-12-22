@@ -2490,6 +2490,9 @@ export async function sendText(
  * set). The call takes no comment id: the platform knows which comment the turn
  * belongs to, and it refuses the send in any other turn. The promise then
  * rejects with a {@link MessagingError}.
+ *
+ * `text` is limited to 1000 bytes (UTF-8) and is not split; longer text rejects
+ * with `MSG_INVALID_MESSAGE`.
  */
 export async function sendPrivateReply(
   sessionId: string,

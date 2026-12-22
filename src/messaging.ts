@@ -124,6 +124,8 @@ export interface ChannelLimits {
   listRowId: number;
   listRowDescription: number;
   listSectionTitle: number;
+  /** Longest private reply in UTF-8 bytes; 0 when the channel has none. */
+  privateReplyBytes: number;
   supportsTemplates: boolean;
   /** False when the channel has no list messages (validateList throws). */
   supportsLists: boolean;
@@ -144,6 +146,7 @@ export const CHANNEL_LIMITS: Record<MessagingChannel, ChannelLimits> = {
     listRowId: 200,
     listRowDescription: 72,
     listSectionTitle: 24,
+    privateReplyBytes: 0,
     supportsTemplates: true,
     supportsLists: true,
   },
@@ -164,11 +167,13 @@ export const CHANNEL_LIMITS: Record<MessagingChannel, ChannelLimits> = {
     listRowId: 0,
     listRowDescription: 0,
     listSectionTitle: 0,
+    privateReplyBytes: 0,
     supportsTemplates: false,
     supportsLists: false,
   },
   // Instagram turns are text only for now: the gateway's Instagram outbound sends
   // text (and splits it), so buttons, lists and templates are off (0 / false).
+  // A private reply is one message of up to 1000 bytes; it is not split.
   instagram: {
     maxButtons: 0,
     buttonTitle: 0,
@@ -181,6 +186,7 @@ export const CHANNEL_LIMITS: Record<MessagingChannel, ChannelLimits> = {
     listRowId: 0,
     listRowDescription: 0,
     listSectionTitle: 0,
+    privateReplyBytes: 1000,
     supportsTemplates: false,
     supportsLists: false,
   },
@@ -346,7 +352,12 @@ export function validatePrivateReply(
       "private replies are only available on Instagram",
     );
   }
-  requireText(text, "text");
+  requireText(
+    text,
+    "text",
+    CHANNEL_LIMITS.instagram.privateReplyBytes,
+    "bytes",
+  );
 }
 
 export function validateMedia(media: {

@@ -284,7 +284,7 @@ export const AGENT_TEMPLATES: readonly AgentTemplateDefinition[] = [
     id: "realtime-agent",
     entry: "realtime-agent/agent.ts",
     kind: "product",
-    seedOnCreate: false,
+    seedOnCreate: true,
     title: "Realtime voice agent",
     summary: "Speech-to-speech agent with tools, on a vendor realtime model.",
     category: "voice",

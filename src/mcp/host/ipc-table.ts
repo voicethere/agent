@@ -66,6 +66,8 @@ const noop = (): void => {};
  */
 export const CHILD_HANDLERS = {
   session_start_ack: (_m, h) => h.markReady(),
+  realtime_session_config: noop,
+  realtime_tool_result: noop,
   flow_error: (m, h) =>
     h.emit({
       type: "flow_error",

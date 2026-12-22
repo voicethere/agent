@@ -6,6 +6,9 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 import type {
   AgentInterruptedMessage,
+  RealtimeEventMessage,
+  RealtimeToolCallMessage,
+  RealtimeToolSpec,
   AgentLogLevel,
   AgentStateName,
   BargeInControlAckMessage,
@@ -274,6 +277,21 @@ export interface VoiceLanguageChangedContext {
   tts?: VoiceSide;
 }
 
+/** What a realtime agent tells the runner at session start. */
+export interface RealtimeSessionConfig {
+  instructions: string;
+  tools: RealtimeToolSpec[];
+}
+/** A realtime model tool call ({@link RealtimeToolCallMessage} without `type`). */
+export type RealtimeToolCallContext = Omit<RealtimeToolCallMessage, "type">;
+/** The answer to a realtime tool call. */
+export interface RealtimeToolResult {
+  output: string;
+  isError: boolean;
+}
+/** A realtime session event ({@link RealtimeEventMessage} without `type`). */
+export type RealtimeEventContext = Omit<RealtimeEventMessage, "type">;
+
 /** Interruption report ({@link AgentInterruptedMessage} without `type`). */
 export type AgentInterruptedContext = Omit<AgentInterruptedMessage, "type">;
 
@@ -321,6 +339,20 @@ export interface AgentHandlers {
   contact?: ContactAccess;
   /** Set by `createFlowAgent` only: the `session_start_ack` then carries `flow: true`. */
   flow?: true;
+  /**
+   * Set by `createRealtimeAgent` only. Called at session start; its result goes to the
+   * runner as `realtime_session_config` right before the `session_start_ack`.
+   */
+  realtime?: (ctx: {
+    sessionId: string;
+    user?: EndUserInfo;
+  }) => RealtimeSessionConfig;
+  /** Realtime agents: the model called a tool. The runtime sends the returned result to the runner. */
+  onRealtimeToolCall?: (
+    ctx: RealtimeToolCallContext,
+  ) => Promise<RealtimeToolResult>;
+  /** Realtime agents: a session event (transcripts, interruption, error, close). */
+  onRealtimeEvent?: (ctx: RealtimeEventContext) => void | Promise<void>;
   /**
    * Runs once when the child registers handlers — before any session IPC is handled.
    * Use for process-wide setup (e.g. connect `ioredis` via `process.env.AGENT_REDIS_URL`).
@@ -810,7 +842,9 @@ function isParentMessage(value: unknown): value is ParentToChildMessage {
     msg.type === "agent_interrupted" ||
     msg.type === "webhook" ||
     msg.type === "messaging_message" ||
-    msg.type === "messaging_send_result"
+    msg.type === "messaging_send_result" ||
+    msg.type === "realtime_tool_call" ||
+    msg.type === "realtime_event"
   );
 }
 
@@ -2836,6 +2870,19 @@ async function handleParentMessage(
         speakControlAvailable: message.speakControlAvailable ?? false,
         sessionTimeLimitAvailable: message.sessionTimeLimitAvailable ?? false,
       });
+      if (handlers.realtime) {
+        const user = getSessionUser(message.sessionId);
+        const config = handlers.realtime({
+          sessionId: message.sessionId,
+          ...(user ? { user } : {}),
+        });
+        sendParentMessage({
+          type: "realtime_session_config",
+          sessionId: message.sessionId,
+          instructions: config.instructions,
+          tools: config.tools,
+        });
+      }
       sendParentMessage({
         type: "session_start_ack",
         sessionId: message.sessionId,
@@ -3087,6 +3134,36 @@ async function handleParentMessage(
           });
         }
       }
+      break;
+    }
+    case "realtime_tool_call": {
+      // Not awaited: a slow tool must not hold back the events queued behind it.
+      const { type: _type, ...call } = message;
+      void (async () => {
+        let result: RealtimeToolResult;
+        try {
+          result = handlers.onRealtimeToolCall
+            ? await handlers.onRealtimeToolCall(call)
+            : { output: "tools are not available", isError: true };
+        } catch (err) {
+          result = {
+            output: err instanceof Error ? err.message : "tool failed",
+            isError: true,
+          };
+        }
+        sendParentMessage({
+          type: "realtime_tool_result",
+          sessionId: call.sessionId,
+          callId: call.callId,
+          output: result.output,
+          isError: result.isError,
+        });
+      })();
+      break;
+    }
+    case "realtime_event": {
+      const { type: _type, ...event } = message;
+      await handlers.onRealtimeEvent?.(event);
       break;
     }
     case "agent_interrupted": {

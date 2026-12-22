@@ -281,6 +281,18 @@ export const AGENT_TEMPLATES: readonly AgentTemplateDefinition[] = [
     },
   },
   {
+    id: "realtime-agent",
+    entry: "realtime-agent/agent.ts",
+    kind: "product",
+    seedOnCreate: true,
+    title: "Realtime voice agent",
+    summary: "Speech-to-speech agent with tools, on a vendor realtime model.",
+    category: "voice",
+    description:
+      "The runner runs a vendor realtime voice model that hears and speaks directly. The agent supplies the instructions and tools and runs the tool calls the model makes. One example tool, get_time.",
+    sourceFiles: ["realtime-agent/agent.ts"],
+  },
+  {
     id: "llm-language-switch",
     entry: "llm-language-switch/agent.ts",
     kind: "product",

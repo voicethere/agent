@@ -69,6 +69,7 @@ describe("agent template registry", () => {
         "llm-support-sticky-user",
         "mix-smoke",
         "positional-tts",
+        "realtime-agent",
         "recording-consent",
         "redis-sync",
         "spatial-showcase",
@@ -88,7 +89,7 @@ describe("agent template registry", () => {
   it("filters templates by kind", () => {
     const product = listTemplates({ kind: "product" });
     expect(product.every((template) => template.kind === "product")).toBe(true);
-    expect(product).toHaveLength(26);
+    expect(product).toHaveLength(27);
 
     const e2e = listTemplates({ kind: "e2e" });
     expect(e2e.every((template) => template.kind === "e2e")).toBe(true);
@@ -237,6 +238,7 @@ describe("seed template bundles", () => {
         "llm-store-support",
         "llm-support-sticky-user",
         "positional-tts",
+        "realtime-agent",
         "spatial-showcase",
         "speaker-gate",
         "recording-consent",

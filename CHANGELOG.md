@@ -6,6 +6,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+## [0.65.0] - 2026-12-22
+
 ### Added
 
 - A trigger can carry two optional ids: `activityId`, the id of the comment that started the turn, and `objectId`, the id of the post it is on. A code agent reads them as `ctx.trigger.activityId` and `ctx.trigger.objectId`; a flow reads `trigger.activityId` and `trigger.objectId`, which are read-only and empty when the trigger has none. Every trigger turn sets both again, so an id from an earlier turn never shows through. Each id is a string of up to 128 characters; anything else drops the whole trigger, as with any other invalid trigger field.

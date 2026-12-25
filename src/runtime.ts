@@ -1065,6 +1065,26 @@ function updateAppliedVoiceLanguage(
   );
 }
 
+/**
+ * A client that joins (or joins again) runs the language its join reports, and
+ * the runner announces nothing when that does not change. Any other language
+ * than the applied one, or none, leaves the applied language unknown.
+ */
+function noteClientJoinVoice(sessionId: string, client: ClientInfo): void {
+  // The runner may have applied a switch in flight before this join.
+  for (const pending of pendingVoiceLanguageAcks.values()) {
+    if (pending.sessionId === sessionId) pending.clientJoined = true;
+  }
+  const applied = appliedVoiceLanguageBySessionId.get(sessionId);
+  if (
+    applied &&
+    (client.voice?.stt?.language !== applied ||
+      client.voice?.tts?.language !== applied)
+  ) {
+    appliedVoiceLanguageBySessionId.set(sessionId, "");
+  }
+}
+
 function isVoiceSide(value: unknown): value is VoiceSide {
   return (
     typeof value === "object" &&
@@ -1442,6 +1462,11 @@ type PendingVoiceLanguageAck = {
   clientId?: string;
   /** Scope the runner applies: its deferred ack carries none. */
   scope: VoiceControlScope;
+  /**
+   * A client joined after the request was sent. It may not be switched, and its
+   * join can name the project language while its unit booted with another one.
+   */
+  clientJoined?: boolean;
   resolve: (result: VoiceLanguageResult) => void;
   timer: ReturnType<typeof setTimeout>;
 };
@@ -1744,6 +1769,9 @@ function handleVoiceLanguageControlAck(
       message.language.trim(),
       (message.scope ?? pending.scope) !== "both",
     );
+    if (pending.clientJoined) {
+      appliedVoiceLanguageBySessionId.set(message.sessionId, "");
+    }
   }
   const text =
     message.message ??
@@ -2894,6 +2922,7 @@ async function handleParentMessage(
           clientsBySessionId.set(message.sessionId, known);
         }
         known.set(message.client.clientId, message.client);
+        noteClientJoinVoice(message.sessionId, message.client);
       } else {
         clientBySessionId.delete(message.sessionId);
       }
@@ -3403,6 +3432,7 @@ async function handleParentMessage(
       ) {
         clientBySessionId.set(message.sessionId, joined);
       }
+      noteClientJoinVoice(message.sessionId, joined);
       // A repeated join of a known client refreshes the registry only.
       if (alreadyKnown) break;
       // Session-level call context and the first client stay as session_start set them.

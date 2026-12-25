@@ -6,6 +6,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+## [0.66.1] - 2026-12-25
+
+### Fixed
+
+- A flow no longer skips a language switch after a client joined or reconnected in another language. The session's voice counted as already switched, although that client ran in its own language.
+
 ## [0.66.0] - 2026-12-25
 
 ### Added

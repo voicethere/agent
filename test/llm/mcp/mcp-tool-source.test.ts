@@ -10,8 +10,8 @@ function track(source: McpToolSource): McpToolSource {
   return source;
 }
 
-async function server(port = 0): Promise<TestMcpServer> {
-  const s = await startTestMcpServer(port);
+async function server(): Promise<TestMcpServer> {
+  const s = await startTestMcpServer();
   servers.push(s);
   return s;
 }
@@ -116,14 +116,13 @@ describe("McpToolSource", () => {
   });
 
   it("server down at start, then up: the source becomes ready after a retry", async () => {
-    const probe = await startTestMcpServer();
-    const port = probe.port;
-    await probe.stop();
+    const srv = await server();
+    srv.down();
     const logs: string[] = [];
     const src = track(
       new McpToolSource({
         name: "t",
-        url: `http://127.0.0.1:${port}/mcp`,
+        url: srv.url,
         backoffMs: [50],
         connectTimeoutMs: 1_000,
         log: (level, message) => logs.push(`${level}:${message}`),
@@ -132,7 +131,7 @@ describe("McpToolSource", () => {
     src.start();
     expect(await src.ready(300)).toBe(false);
     expect(src.status).toBe("connecting");
-    await server(port);
+    srv.up();
     expect(await src.ready(5_000)).toBe(true);
     expect(
       logs.filter((l) => l === "warn:mcp source connect failed"),
@@ -157,19 +156,18 @@ describe("McpToolSource", () => {
   });
 
   it("a dropped connection reconnects", async () => {
-    const first = await server();
-    const port = first.port;
+    const srv = await server();
     const src = track(
       new McpToolSource({
         name: "t",
-        url: first.url,
+        url: srv.url,
         backoffMs: [50],
         connectTimeoutMs: 1_000,
       }),
     );
     src.start();
     await src.ready(5_000);
-    await first.stop();
+    srv.down();
     const down = await src.callTool(
       "echo",
       { text: "x" },
@@ -177,7 +175,7 @@ describe("McpToolSource", () => {
     );
     expect(down.isError).toBe(true);
     expect(src.status).toBe("connecting");
-    await server(port);
+    srv.up();
     expect(await src.ready(5_000)).toBe(true);
     const res = await src.callTool(
       "echo",

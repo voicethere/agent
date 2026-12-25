@@ -141,12 +141,11 @@ describe("session_update in a real child process", () => {
       sessionId: "s",
       ts: expect.any(Number),
     });
-    // The runtime's own ack of the first start is refused like any other send.
-    expect(dropLines()).toEqual([
-      line("speak"),
-      line("send_to_client"),
-      line("session_start_ack"),
-    ]);
+    expect(dropLines()).toEqual([line("speak"), line("send_to_client")]);
+    // The ack of the first start is refused too, but no customer code sent it.
+    expect(
+      sent.filter((m) => m.type === "session_start_ack" && m.sessionId === "s"),
+    ).toHaveLength(1);
   }, 30_000);
 
   it("writes no line for output after session_end", async () => {
@@ -268,7 +267,63 @@ describe("session_update values", () => {
     expect(onCustomerContextChange).not.toHaveBeenCalled();
     expect(getSessionUser("unknown")).toBeUndefined();
     expect(getSessionUser("s")).toBeUndefined();
+    // One line for the unknown session, without values; none for the ended one.
+    expect(
+      sent("log").filter((m) => String(m.message).includes("session_update")),
+    ).toEqual([
+      {
+        type: "log",
+        level: "debug",
+        message: "dropped session_update before session_start",
+        fields: { sessionId: "unknown" },
+        ts: expect.any(Number),
+      },
+    ]);
   });
+
+  it.each([
+    ["unverified", { id: "u-2", verified: false }],
+    ["malformed", { verified: true }],
+  ])(
+    "a refused user drops its contact but the customer context still applies (%s)",
+    async (_name, endUser) => {
+      const onCustomerContextChange = vi.fn();
+      await start(
+        { onCustomerContextChange },
+        { endUser: VERIFIED, contact: CONTACT },
+      );
+      update({
+        customerContext: { a: 1 },
+        contact: { ...CONTACT, id: "c-2" },
+        endUser,
+      });
+      await settled();
+      expect(getSessionUser("s")).toEqual(VERIFIED);
+      expect(getSessionContact("s")).toEqual(CONTACT);
+      expect(onCustomerContextChange).toHaveBeenCalledTimes(1);
+      const ctx = onCustomerContextChange.mock.calls[0]![0];
+      expect(ctx.customerContext).toEqual({ a: 1 });
+      expect(ctx.env.AGENT_CUSTOMER_CONTEXT).toBe('{"a":1}');
+    },
+  );
+
+  it.each([
+    ["string", "x"],
+    ["array", [1]],
+    ["null", null],
+  ])(
+    "ignores a malformed customer context (%s)",
+    async (_name, customerContext) => {
+      const onCustomerContextChange = vi.fn();
+      await start({ onCustomerContextChange });
+      update({ customerContext });
+      await settled();
+      expect(onCustomerContextChange).not.toHaveBeenCalled();
+      update({ customerContext: { a: 1 } });
+      await settled();
+      expect(onCustomerContextChange).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("reports a throwing onCustomerContextChange like any other handler", async () => {
     const errorHook = vi.fn();

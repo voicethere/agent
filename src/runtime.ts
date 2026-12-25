@@ -2225,6 +2225,14 @@ function warnStaleOutputDropped(sessionId: string, messageType: string): void {
   );
 }
 
+/** Sent by the runtime itself, not by a customer handler: a refusal leaves no log line. */
+const RUNTIME_OWN_MESSAGE_TYPES: ReadonlySet<string> = new Set([
+  "session_start_ack",
+  "realtime_session_config",
+  "idle_timeout_done",
+  "session_time_limit_done",
+]);
+
 function sendParentMessage(message: unknown): void {
   const msgType =
     message && typeof message === "object" && "type" in message
@@ -2266,7 +2274,11 @@ function sendParentMessage(message: unknown): void {
     typeof (message as { sessionId?: unknown }).sessionId === "string"
       ? (message as { sessionId: string }).sessionId
       : undefined;
-  if (!allowSend(sessionId, msgType ?? "unknown")) return;
+  const allowed =
+    msgType !== undefined && RUNTIME_OWN_MESSAGE_TYPES.has(msgType)
+      ? allowOutboundForSession(sessionId)
+      : allowSend(sessionId, msgType ?? "unknown");
+  if (!allowed) return;
   process.send?.(message as never);
 }
 
@@ -2819,6 +2831,12 @@ function resolveUserLanguageCode(event: SpeechEvent): string | undefined {
   return undefined;
 }
 
+function logEarlySessionUpdate(sessionId: string): void {
+  agentLog("debug", "dropped session_update before session_start", {
+    sessionId,
+  });
+}
+
 async function handleParentMessage(
   message: SessionScopedParentMessage,
   handlers: AgentHandlers,
@@ -3022,8 +3040,12 @@ async function handleParentMessage(
     }
     case "session_update": {
       const { sessionId, customerContext } = message;
+      if (endedSessionIds.has(sessionId)) break;
       const env = peerEnvBySessionId.get(sessionId);
-      if (endedSessionIds.has(sessionId) || !env) break;
+      if (!env) {
+        logEarlySessionUpdate(sessionId);
+        break;
+      }
       let userAccepted = true;
       if (message.endUser !== undefined) {
         const user = parseEndUserInfo(message.endUser);
@@ -3615,12 +3637,12 @@ export function defineAgent(handlers: AgentHandlers): void {
     }
     if (!isSessionScopedParentMessage(message)) return;
     // Enqueueing would register a session that never started or has ended.
-    if (
-      message.type === "session_update" &&
-      (endedSessionIds.has(message.sessionId) ||
-        !inboundBySession.isLive(message.sessionId))
-    ) {
-      return;
+    if (message.type === "session_update") {
+      if (endedSessionIds.has(message.sessionId)) return;
+      if (!inboundBySession.isLive(message.sessionId)) {
+        logEarlySessionUpdate(message.sessionId);
+        return;
+      }
     }
 
     // Invalidate immediately on arrival — do not wait behind queued work that

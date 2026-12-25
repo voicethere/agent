@@ -1066,28 +1066,21 @@ function updateAppliedVoiceLanguage(
 }
 
 /**
- * A client that joins in another language than the applied one (or without a
- * voice) leaves the applied language unknown: the runner announces nothing
- * when its unit stays as it is. A known client that joins again without a
- * voice (runner with one voice per session) tells nothing new.
+ * A client that joins (or joins again) runs the language its join reports, and
+ * the runner announces nothing when that does not change. Any other language
+ * than the applied one, or none, leaves the applied language unknown.
  */
-function noteClientJoinVoice(
-  sessionId: string,
-  client: ClientInfo,
-  alreadyKnown: boolean,
-): void {
-  if (!alreadyKnown) {
-    // The runner may have applied a switch in flight before this client joined.
-    for (const pending of pendingVoiceLanguageAcks.values()) {
-      if (pending.sessionId === sessionId) pending.clientJoined = true;
+function noteClientJoinVoice(sessionId: string, client: ClientInfo): void {
+  const stt = client.voice?.stt?.language;
+  const language = stt === client.voice?.tts?.language ? (stt ?? "") : "";
+  // The runner may have applied a switch in flight before this join.
+  for (const pending of pendingVoiceLanguageAcks.values()) {
+    if (pending.sessionId === sessionId) {
+      (pending.joinedLanguages ??= []).push(language);
     }
   }
   const applied = appliedVoiceLanguageBySessionId.get(sessionId);
-  if (!applied || (alreadyKnown && !client.voice)) return;
-  if (
-    client.voice?.stt?.language !== applied ||
-    client.voice?.tts?.language !== applied
-  ) {
+  if (applied && applied !== language) {
     appliedVoiceLanguageBySessionId.set(sessionId, "");
   }
 }
@@ -1469,8 +1462,8 @@ type PendingVoiceLanguageAck = {
   clientId?: string;
   /** Scope the runner applies: its deferred ack carries none. */
   scope: VoiceControlScope;
-  /** A new client joined after the request was sent; it may not be switched. */
-  clientJoined?: boolean;
+  /** Languages (`""` = unknown) of clients that joined after the request was sent. */
+  joinedLanguages?: string[];
   resolve: (result: VoiceLanguageResult) => void;
   timer: ReturnType<typeof setTimeout>;
 };
@@ -1773,7 +1766,8 @@ function handleVoiceLanguageControlAck(
       message.language.trim(),
       (message.scope ?? pending.scope) !== "both",
     );
-    if (pending.clientJoined) {
+    const applied = message.language.trim();
+    if (pending.joinedLanguages?.some((joined) => joined !== applied)) {
       appliedVoiceLanguageBySessionId.set(message.sessionId, "");
     }
   }
@@ -2926,6 +2920,7 @@ async function handleParentMessage(
           clientsBySessionId.set(message.sessionId, known);
         }
         known.set(message.client.clientId, message.client);
+        noteClientJoinVoice(message.sessionId, message.client);
       } else {
         clientBySessionId.delete(message.sessionId);
       }
@@ -3435,7 +3430,7 @@ async function handleParentMessage(
       ) {
         clientBySessionId.set(message.sessionId, joined);
       }
-      noteClientJoinVoice(message.sessionId, joined, alreadyKnown);
+      noteClientJoinVoice(message.sessionId, joined);
       // A repeated join of a known client refreshes the registry only.
       if (alreadyKnown) break;
       // Session-level call context and the first client stay as session_start set them.

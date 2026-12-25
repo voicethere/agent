@@ -416,25 +416,64 @@ describe.each(SHAPES)("%s runner", (s) => {
   });
 
   describe("a known client joins again (reconnect)", () => {
-    it.each(["es", undefined])(
-      "voice language %s: the switch is skipped",
-      async (language) => {
-        await start();
-        const r = await request({ language: "es" });
-        await join("c1", language);
-        await r.ack({ scope: "both", language: "es" });
-        await join("c1", language);
-        expect(await flowSwitches("es")).toEqual([]);
-      },
-    );
+    const switched = async () => {
+      const r = await request({ language: "es" });
+      await r.ack({ scope: "both", language: "es" });
+    };
+
+    it("in the applied language, during and after the switch: the switch is skipped", async () => {
+      await start();
+      const r = await request({ language: "es" });
+      await join("c1", "es");
+      await r.ack({ scope: "both", language: "es" });
+      await join("c1", "es");
+      expect(await flowSwitches("es")).toEqual([]);
+    });
 
     it("in another language: the switch is sent", async () => {
       await start();
-      const r = await request({ language: "es" });
-      await r.ack({ scope: "both", language: "es" });
+      await switched();
       await join("c1", "en");
       expect(await flowSwitches("es")).toEqual(["es"]);
     });
+
+    // RUNNER_MULTI_CLIENT off: the new unit starts in the project language.
+    it("without a voice: the switch is sent", async () => {
+      await start();
+      await switched();
+      await join("c1");
+      expect(await flowSwitches("es")).toEqual(["es"]);
+    });
+
+    it("in another language while a session-wide switch is in flight: the switch is sent", async () => {
+      await start();
+      await join("c2", "en");
+      const r = await request({ language: "es" });
+      await join("c2", "en");
+      await r.ack({ scope: "both", language: "es" });
+      expect(await flowSwitches("es")).toEqual(["es"]);
+    });
+
+    // The runner repeats session_start when it has new start values to send.
+    it.each(["c1", "c3"])(
+      "%s announced by a repeated session_start in another language: the switch is sent",
+      async (clientId) => {
+        await start();
+        await switched();
+        capture.emit({
+          type: "session_start",
+          sessionId: SID,
+          env: { SESSION_ID: SID },
+          client: { clientId, kind: "browser", voice: sides("v-en", "en") },
+          clientVoiceAvailable: true,
+        } as never);
+        await vi.waitFor(() =>
+          expect(getClientVoice(SID, clientId)?.tts?.language).toBe("en"),
+        );
+        await vi.waitFor(() => expect(getAppliedVoiceLanguage(SID)).toBe(""));
+        expect(await flowSwitches("es")).toEqual(["es"]);
+      },
+    );
   });
 
   describe("a caller who speaks Spanish first gets the Spanish voice", () => {

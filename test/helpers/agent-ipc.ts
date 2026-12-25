@@ -79,6 +79,7 @@ export async function startSession(
       expect(sentMessages(send)).toContainEqual({
         type: "session_start_ack",
         sessionId,
+        sessionUpdate: true,
       });
     },
     { timeout: 5_000 },

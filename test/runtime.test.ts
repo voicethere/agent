@@ -103,6 +103,7 @@ describe("defineAgent", () => {
         expect(capture.send).toHaveBeenCalledWith({
           type: "session_start_ack",
           sessionId: "peer-agent-start",
+          sessionUpdate: true,
         });
       });
     } finally {
@@ -151,6 +152,7 @@ describe("defineAgent", () => {
         expect(capture.send).toHaveBeenCalledWith({
           type: "session_start_ack",
           sessionId: "peer-after-fail",
+          sessionUpdate: true,
         });
       });
     } finally {
@@ -261,6 +263,7 @@ describe("defineAgent", () => {
       expect(capture.send).toHaveBeenCalledWith({
         type: "session_start_ack",
         sessionId: "peer-1",
+        sessionUpdate: true,
       });
     });
   });
@@ -2634,6 +2637,7 @@ describe("generation-aware outbound guards", () => {
         expect.objectContaining({
           type: "session_start_ack",
           sessionId: "fanout-1",
+          sessionUpdate: true,
         }),
       );
     });

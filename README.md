@@ -211,6 +211,27 @@ defineAgent({
 
 `getUserHistory` has no user id parameter: the runner reads earlier conversations of the verified user it holds for that session. Unverified sessions get an empty list with `reason: "unverified"`. When history access is off for the project the reason is `"disabled"`, and when the runner could not read the history it is `"unavailable"` (`ok: false`; retry later).
 
+### Customer context that changes mid-session
+
+`env.AGENT_CUSTOMER_CONTEXT` holds the customer context as a JSON string. When it changes while the session is running, `onSessionStart` does not run again and a handler that is already running keeps the `env` it got. Later handlers see the new value, and `onCustomerContextChange` runs once per change:
+
+```ts
+import { defineAgent } from "@voicethere/agent";
+
+const planBySession = new Map<string, unknown>();
+
+defineAgent({
+  onCustomerContextChange({ sessionId, customerContext }) {
+    planBySession.set(sessionId, customerContext.plan);
+  },
+  onSessionEnd({ sessionId }) {
+    planBySession.delete(sessionId);
+  },
+});
+```
+
+The value replaces the whole context; nothing is merged. A change of the end user or the contact alone does not call this handler: read the current values with `getSessionUser(sessionId)` and `getSessionContact(sessionId)`. A flow agent keeps running where it is, because a flow does not read the customer context.
+
 ### Contacts
 
 A project can keep a contact store: one record per person across voice, web, WhatsApp and Telegram. When it does, `ctx.contact` is set on `onSessionStart` / `onClientJoin` and on `onMessage`:

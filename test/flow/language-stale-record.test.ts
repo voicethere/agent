@@ -382,6 +382,17 @@ describe.each(SHAPES)("%s runner", (s) => {
       expect(await flowSwitches("es")).toEqual(["es"]);
     });
 
+    // A new unit reports the project language, also when it booted with another.
+    it("while a switch to the language its join names is in flight, and is announced in another: the switch is sent", async () => {
+      await start();
+      const r = await request({ language: "es" });
+      await join("c2", "es");
+      changed("c2", "v-de", "de", { scope: "both" });
+      await handledCount(1);
+      await r.ack({ scope: "both", language: "es" });
+      expect(await flowSwitches("es")).toEqual(["es"]);
+    });
+
     it("before a session-wide ack, handled after it: the switch is sent", async () => {
       await start();
       const open = busy();
@@ -421,11 +432,9 @@ describe.each(SHAPES)("%s runner", (s) => {
       await r.ack({ scope: "both", language: "es" });
     };
 
-    it("in the applied language, during and after the switch: the switch is skipped", async () => {
+    it("in the applied language: the switch is skipped", async () => {
       await start();
-      const r = await request({ language: "es" });
-      await join("c1", "es");
-      await r.ack({ scope: "both", language: "es" });
+      await switched();
       await join("c1", "es");
       expect(await flowSwitches("es")).toEqual([]);
     });

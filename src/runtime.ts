@@ -1071,16 +1071,16 @@ function updateAppliedVoiceLanguage(
  * than the applied one, or none, leaves the applied language unknown.
  */
 function noteClientJoinVoice(sessionId: string, client: ClientInfo): void {
-  const stt = client.voice?.stt?.language;
-  const language = stt === client.voice?.tts?.language ? (stt ?? "") : "";
   // The runner may have applied a switch in flight before this join.
   for (const pending of pendingVoiceLanguageAcks.values()) {
-    if (pending.sessionId === sessionId) {
-      (pending.joinedLanguages ??= []).push(language);
-    }
+    if (pending.sessionId === sessionId) pending.clientJoined = true;
   }
   const applied = appliedVoiceLanguageBySessionId.get(sessionId);
-  if (applied && applied !== language) {
+  if (
+    applied &&
+    (client.voice?.stt?.language !== applied ||
+      client.voice?.tts?.language !== applied)
+  ) {
     appliedVoiceLanguageBySessionId.set(sessionId, "");
   }
 }
@@ -1462,8 +1462,11 @@ type PendingVoiceLanguageAck = {
   clientId?: string;
   /** Scope the runner applies: its deferred ack carries none. */
   scope: VoiceControlScope;
-  /** Languages (`""` = unknown) of clients that joined after the request was sent. */
-  joinedLanguages?: string[];
+  /**
+   * A client joined after the request was sent. It may not be switched, and its
+   * join can name the project language while its unit booted with another one.
+   */
+  clientJoined?: boolean;
   resolve: (result: VoiceLanguageResult) => void;
   timer: ReturnType<typeof setTimeout>;
 };
@@ -1766,8 +1769,7 @@ function handleVoiceLanguageControlAck(
       message.language.trim(),
       (message.scope ?? pending.scope) !== "both",
     );
-    const applied = message.language.trim();
-    if (pending.joinedLanguages?.some((joined) => joined !== applied)) {
+    if (pending.clientJoined) {
       appliedVoiceLanguageBySessionId.set(message.sessionId, "");
     }
   }

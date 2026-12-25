@@ -379,6 +379,14 @@ export interface AgentHandlers {
   onUserIdentified?: (
     ctx: SessionContext & { user: EndUserInfo },
   ) => void | Promise<void>;
+  /**
+   * The session's customer context changed while the session was running.
+   * `onSessionStart` does not run again. Later handlers get the new value in
+   * `env.AGENT_CUSTOMER_CONTEXT`; a handler that was already running keeps its `env`.
+   */
+  onCustomerContextChange?: (
+    ctx: CustomerContextChangeContext,
+  ) => void | Promise<void>;
   /** Alias for {@link AgentHandlers.onSessionStart}. */
   onClientJoin?: (ctx: SessionContext) => void | Promise<void>;
   onSessionStart?: (ctx: SessionContext) => void | Promise<void>;
@@ -509,6 +517,15 @@ export type { SessionTimeLimitState, SessionTimeLimitError };
 export type SessionTimeLimitResult =
   | { ok: true; state: SessionTimeLimitState }
   | { ok: false; error: SessionTimeLimitError | "unsupported" | "timeout" };
+
+/** Passed to {@link AgentHandlers.onCustomerContextChange}. */
+export interface CustomerContextChangeContext {
+  sessionId: string;
+  /** The session's env with the new `AGENT_CUSTOMER_CONTEXT`. */
+  env: Record<string, string>;
+  /** The new customer context. */
+  customerContext: Record<string, unknown>;
+}
 
 export interface AgentErrorContext {
   sessionId: string;
@@ -821,6 +838,7 @@ function isParentMessage(value: unknown): value is ParentToChildMessage {
     msg.type === "client_leave" ||
     msg.type === "conversation_history_control_ack" ||
     msg.type === "user_identified" ||
+    msg.type === "session_update" ||
     msg.type === "user_history_response" ||
     msg.type === "contact_history_response" ||
     msg.type === "contact_link_proposal_ack" ||
@@ -902,7 +920,7 @@ const peerEnvBySessionId = new Map<string, Record<string, string>>();
 const recordingAvailableBySessionId = new Map<string, boolean>();
 /** Cached from `session_start.conversationHistoryAvailable` until `session_end`. */
 const conversationHistoryAvailableBySessionId = new Map<string, boolean>();
-/** Cached from `session_start.endUser` / `user_identified` until `session_end`. */
+/** Cached from `session_start.endUser` / `user_identified` / `session_update` until `session_end`. */
 const endUserBySessionId = new Map<string, EndUserInfo>();
 /** The session's contact after the agent's `contact` config narrowed it. */
 const contactBySessionId = new Map<string, ContactInfo>();
@@ -1123,6 +1141,8 @@ const sessionTimeLimitAvailableBySessionId = new Map<string, boolean>();
 const sessionTimeLimitWarnedSessionIds = new Set<string>();
 /** Sessions already warned that speak control is unavailable. */
 const speakControlWarnedSessionIds = new Set<string>();
+/** `<generation>:<message type>` already warned about in {@link warnStaleOutputDropped}. */
+const staleOutputWarnedBySessionId = new Map<string, Set<string>>();
 /** Sessions that received `session_end`; `speak()` becomes a no-op when no live gen. */
 const endedSessionIds = new Set<string>();
 
@@ -2125,7 +2145,7 @@ function installChildUnhandledRejectionGuard(): void {
     const store = sessionExecutionContext.getStore();
     const sessionId =
       store?.sessionId ?? agentLogSessionContext.getStore() ?? "";
-    if (!allowOutboundForSession(sessionId || undefined)) {
+    if (!allowSend(sessionId || undefined, "agent_error")) {
       return;
     }
     agentLog(
@@ -2168,6 +2188,51 @@ export function allowOutboundForSession(sessionId?: string): boolean {
   return queue.isLive(sessionId);
 }
 
+/** {@link allowOutboundForSession} for a send of `messageType`: a refusal of a stale handler leaves a log line. */
+function allowSend(
+  sessionId: string | undefined,
+  messageType: string,
+): boolean {
+  if (allowOutboundForSession(sessionId)) return true;
+  if (sessionId) warnStaleOutputDropped(sessionId, messageType);
+  return false;
+}
+
+/**
+ * One warning per session, generation and message type when a handler of an older
+ * generation sends into a session that is still live. Never any content.
+ */
+function warnStaleOutputDropped(sessionId: string, messageType: string): void {
+  const store = sessionExecutionContext.getStore();
+  if (!store || store.sessionId !== sessionId) return;
+  if (endedSessionIds.has(sessionId)) return;
+  if (!inboundQueueAuthority?.isLive(sessionId)) return;
+  let warned = staleOutputWarnedBySessionId.get(sessionId);
+  if (!warned) {
+    warned = new Set();
+    staleOutputWarnedBySessionId.set(sessionId, warned);
+  }
+  const key = `${store.generation}:${messageType}`;
+  if (warned.has(key)) return;
+  warned.add(key);
+  // Outside the stale handler's context, or the gate would refuse this line too.
+  sessionExecutionContext.exit(() =>
+    agentLog(
+      "warn",
+      `output dropped: sent by a handler from before the session was started again (type=${messageType})`,
+      sessionId,
+    ),
+  );
+}
+
+/** Sent by the runtime itself, not by a customer handler: a refusal leaves no log line. */
+const RUNTIME_OWN_MESSAGE_TYPES: ReadonlySet<string> = new Set([
+  "session_start_ack",
+  "realtime_session_config",
+  "idle_timeout_done",
+  "session_time_limit_done",
+]);
+
 function sendParentMessage(message: unknown): void {
   const msgType =
     message && typeof message === "object" && "type" in message
@@ -2209,7 +2274,11 @@ function sendParentMessage(message: unknown): void {
     typeof (message as { sessionId?: unknown }).sessionId === "string"
       ? (message as { sessionId: string }).sessionId
       : undefined;
-  if (!allowOutboundForSession(sessionId)) return;
+  const allowed =
+    msgType !== undefined && RUNTIME_OWN_MESSAGE_TYPES.has(msgType)
+      ? allowOutboundForSession(sessionId)
+      : allowSend(sessionId, msgType ?? "unknown");
+  if (!allowed) return;
   process.send?.(message as never);
 }
 
@@ -2436,7 +2505,7 @@ function sendMessagingRequest(
   if (!isVoicethereAgentChild()) {
     return Promise.resolve({ messageId: `local-${randomUUID()}` });
   }
-  if (!allowOutboundForSession(sessionId)) {
+  if (!allowSend(sessionId, "messaging_send")) {
     return Promise.reject(new MessagingError("MSG_SESSION_ENDED"));
   }
   const requestId = randomUUID();
@@ -2762,6 +2831,12 @@ function resolveUserLanguageCode(event: SpeechEvent): string | undefined {
   return undefined;
 }
 
+function logEarlySessionUpdate(sessionId: string): void {
+  agentLog("debug", "dropped session_update before session_start", {
+    sessionId,
+  });
+}
+
 async function handleParentMessage(
   message: SessionScopedParentMessage,
   handlers: AgentHandlers,
@@ -2912,6 +2987,7 @@ async function handleParentMessage(
         ...(declaredContactAccess
           ? { contactAccess: declaredContactAccess }
           : {}),
+        sessionUpdate: true,
       });
       break;
     case "user_identified": {
@@ -2959,6 +3035,48 @@ async function handleParentMessage(
         ...(contactBySessionId.has(message.sessionId)
           ? { contact: contactBySessionId.get(message.sessionId)! }
           : {}),
+      });
+      break;
+    }
+    case "session_update": {
+      const { sessionId, customerContext } = message;
+      if (endedSessionIds.has(sessionId)) break;
+      const env = peerEnvBySessionId.get(sessionId);
+      if (!env) {
+        logEarlySessionUpdate(sessionId);
+        break;
+      }
+      let userAccepted = true;
+      if (message.endUser !== undefined) {
+        const user = parseEndUserInfo(message.endUser);
+        userAccepted =
+          user !== undefined &&
+          (user.verified || !endUserBySessionId.get(sessionId)?.verified);
+        if (user && userAccepted) endUserBySessionId.set(sessionId, user);
+      }
+      // The contact of a refused user belongs to that user, not to the session's.
+      if (userAccepted) {
+        if (message.contact === null) {
+          contactBySessionId.delete(sessionId);
+        } else if (message.contact !== undefined) {
+          const contact = narrowContact(
+            parseContactInfo(message.contact),
+            declaredContactAccess,
+          );
+          if (contact) contactBySessionId.set(sessionId, contact);
+        }
+      }
+      if (!isPlainObject(customerContext)) break;
+      // A new object: handlers that already hold the old env keep it unchanged.
+      const nextEnv = {
+        ...env,
+        AGENT_CUSTOMER_CONTEXT: JSON.stringify(customerContext),
+      };
+      peerEnvBySessionId.set(sessionId, nextEnv);
+      await handlers.onCustomerContextChange?.({
+        sessionId,
+        env: nextEnv,
+        customerContext,
       });
       break;
     }
@@ -3518,6 +3636,14 @@ export function defineAgent(handlers: AgentHandlers): void {
       return;
     }
     if (!isSessionScopedParentMessage(message)) return;
+    // Enqueueing would register a session that never started or has ended.
+    if (message.type === "session_update") {
+      if (endedSessionIds.has(message.sessionId)) return;
+      if (!inboundBySession.isLive(message.sessionId)) {
+        logEarlySessionUpdate(message.sessionId);
+        return;
+      }
+    }
 
     // Invalidate immediately on arrival — do not wait behind queued work that
     // must be cancelled. session_end then enqueues on a fresh generation for
@@ -3545,6 +3671,7 @@ export function defineAgent(handlers: AgentHandlers): void {
         "session_ended",
       );
       clearMessagingForSession(message.sessionId);
+      staleOutputWarnedBySessionId.delete(message.sessionId);
       inboundBySession.clear(message.sessionId);
     }
     // A leaving client's pending telephony acks resolve on arrival, not behind queued work.
@@ -4024,6 +4151,7 @@ export function resetAgentIpcStateForTests(): void {
   speakControlAvailableBySessionId.clear();
   chatReplyRecordAvailableBySessionId.clear();
   speakControlWarnedSessionIds.clear();
+  staleOutputWarnedBySessionId.clear();
   sessionTimeLimitAvailableBySessionId.clear();
   sessionTimeLimitWarnedSessionIds.clear();
   for (const [requestId, pending] of pendingSessionTimeLimitAcks) {
@@ -4245,7 +4373,7 @@ export function speak(
       errorCode: "no_parent",
     });
   }
-  if (!allowOutboundForSession(sessionId)) {
+  if (!allowSend(sessionId, "speak")) {
     return handle({
       requestId,
       status: "cancelled",
@@ -4330,7 +4458,8 @@ export function cancelSpeech(
   sessionId: string,
   target?: { requestId?: string; turnId?: string },
 ): void {
-  if (!isVoicethereAgentChild() || !allowOutboundForSession(sessionId)) return;
+  if (!isVoicethereAgentChild() || !allowSend(sessionId, "speak_cancel"))
+    return;
   if (!speakControlAvailableFor(sessionId)) {
     warnSpeakControlUnavailable(sessionId);
     return;
@@ -4353,7 +4482,7 @@ export function setBargeIn(
 ): Promise<BargeInResult> {
   if (
     !isVoicethereAgentChild() ||
-    !allowOutboundForSession(sessionId) ||
+    !allowSend(sessionId, "barge_in_control") ||
     !speakControlAvailableFor(sessionId)
   ) {
     if (isVoicethereAgentChild() && allowOutboundForSession(sessionId)) {
@@ -4421,7 +4550,7 @@ function sendSessionTimeLimitControl(
 ): Promise<SessionTimeLimitResult> {
   if (
     !isVoicethereAgentChild() ||
-    !allowOutboundForSession(sessionId) ||
+    !allowSend(sessionId, "session_time_limit_control") ||
     !(sessionTimeLimitAvailableBySessionId.get(sessionId) ?? false)
   ) {
     if (isVoicethereAgentChild() && allowOutboundForSession(sessionId)) {
@@ -4514,7 +4643,7 @@ export function setAgentState(
 ): void {
   if (
     !isVoicethereAgentChild() ||
-    !allowOutboundForSession(sessionId) ||
+    !allowSend(sessionId, "agent_state") ||
     !speakControlAvailableFor(sessionId)
   ) {
     return;
@@ -5315,7 +5444,7 @@ async function sendRecordingControl(
 ): Promise<RecordingControlResult> {
   const requestId = randomUUID();
 
-  if (!allowOutboundForSession(sessionId)) {
+  if (!allowSend(sessionId, "recording_control")) {
     return { ok: false, reason: "session_ended", requestId };
   }
 
@@ -5387,7 +5516,7 @@ async function sendConversationHistoryControl(
 ): Promise<ConversationHistoryControlResult> {
   const requestId = randomUUID();
 
-  if (!allowOutboundForSession(sessionId)) {
+  if (!allowSend(sessionId, "conversation_history_control")) {
     return { ok: false, reason: "session_ended", requestId };
   }
 
@@ -5472,7 +5601,7 @@ export async function getUserHistory(
   sessionId: string,
   opts: GetUserHistoryOptions = {},
 ): Promise<UserHistoryResult> {
-  if (!allowOutboundForSession(sessionId)) {
+  if (!allowSend(sessionId, "user_history_request")) {
     return { ok: false, reason: "session_ended", conversations: [] };
   }
   if (!isVoicethereAgentChild()) {
@@ -5521,7 +5650,7 @@ export async function getContactHistory(
   sessionId: string,
   opts: GetContactHistoryOptions = {},
 ): Promise<ContactHistoryResult> {
-  if (!allowOutboundForSession(sessionId)) {
+  if (!allowSend(sessionId, "contact_history_request")) {
     return { ok: false, reason: "session_ended", entries: [] };
   }
   if (declaredContactAccess?.history === false) {
@@ -5601,7 +5730,7 @@ export async function proposeContactLink(
   opts: ProposeContactLinkOptions,
 ): Promise<ContactLinkProposalResult> {
   const proposal = validateContactLinkProposal(opts);
-  if (!allowOutboundForSession(sessionId)) {
+  if (!allowSend(sessionId, "contact_link_proposal")) {
     return { ok: false, reason: "session_ended" };
   }
   if (!isVoicethereAgentChild()) {
@@ -6205,7 +6334,7 @@ export async function sendDtmf(
     gapMs?: number;
   },
 ): Promise<SendDtmfResult> {
-  if (!allowOutboundForSession(sessionId)) return "session_ended";
+  if (!allowSend(sessionId, "telephony_control")) return "session_ended";
   if (telephonyAvailableBySessionId.get(sessionId) !== true) {
     return "unsupported";
   }
@@ -6252,7 +6381,7 @@ async function sendHoldControl(
   action: "hold" | "resume",
   options: { clientId: string },
 ): Promise<HoldClientResult> {
-  if (!allowOutboundForSession(sessionId)) return "session_ended";
+  if (!allowSend(sessionId, "telephony_control")) return "session_ended";
   if (telephonyAvailableBySessionId.get(sessionId) !== true) {
     return "unsupported";
   }
@@ -6299,7 +6428,8 @@ export async function dialClient(
   sessionId: string,
   options: { to: string; timeoutMs?: number },
 ): Promise<DialClientOutcome> {
-  if (!allowOutboundForSession(sessionId)) return { result: "session_ended" };
+  if (!allowSend(sessionId, "telephony_control"))
+    return { result: "session_ended" };
   if (telephonyAvailableBySessionId.get(sessionId) !== true) {
     return { result: "unsupported" };
   }

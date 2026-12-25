@@ -35,6 +35,7 @@ export type ParentToChildMessage =
   | ClientLeaveMessage
   | ConversationHistoryControlAckMessage
   | UserIdentifiedMessage
+  | SessionUpdateMessage
   | UserHistoryResponseMessage
   | ContactHistoryResponseMessage
   | ContactLinkProposalAckMessage
@@ -303,6 +304,11 @@ export interface SessionStartAckMessage {
   flow?: true;
   /** The agent's declared contact access ({@link ContactAccess}). Absent: no declaration. */
   contactAccess?: ContactAccess;
+  /**
+   * `true` when the agent handles {@link SessionUpdateMessage}. Always sent by this
+   * version; absent on older agents, which ignore the message.
+   */
+  sessionUpdate?: true;
 }
 
 /** One tool the vendor realtime model may call. */
@@ -873,6 +879,24 @@ export interface UserIdentifiedMessage {
    * contact stays as it is. `null`: the identified user has no contact, so the
    * session's contact is cleared.
    */
+  contact?: ContactInfo | null;
+}
+
+/**
+ * Runner changes the values of a running session without restarting it: handlers
+ * that are running keep going and `onSessionStart` does not run again. An absent
+ * field means unchanged. Sent only to agents whose {@link SessionStartAckMessage}
+ * has `sessionUpdate: true`. A verified login mid-call is
+ * {@link UserIdentifiedMessage} instead.
+ */
+export interface SessionUpdateMessage {
+  type: "session_update";
+  sessionId: string;
+  /** Replaces the session's customer context (`env.AGENT_CUSTOMER_CONTEXT`). */
+  customerContext?: Record<string, unknown>;
+  /** The session's end user. An unverified user never replaces a verified one. */
+  endUser?: EndUserInfo;
+  /** The session's contact. `null` clears it. */
   contact?: ContactInfo | null;
 }
 

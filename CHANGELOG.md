@@ -6,6 +6,15 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+## [0.66.0] - 2026-12-25
+
+### Added
+
+- The platform can change the customer context, the end user or the contact of a running session without starting it again (`session_update`). Handlers that are running keep going and `onSessionStart` does not run a second time. Later handlers read the new context from `env.AGENT_CUSTOMER_CONTEXT`. An unverified user never replaces a verified one.
+- Optional handler `onCustomerContextChange({ sessionId, env, customerContext })` runs when the customer context of a running session changed.
+- `session_start_ack` carries `sessionUpdate: true`, so a runner knows that the agent handles the message.
+- A warning in the agent log when output is dropped because the session was started again after the handler that sent it: one line per session start and message type, with the type and the session id and no content.
+
 ## [0.65.0] - 2026-12-22
 
 ### Added

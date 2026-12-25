@@ -25,11 +25,8 @@ interface Logged {
   fields?: Record<string, unknown>;
 }
 
-async function run(
-  extra: { allow?: string[]; deny?: string[] } = {},
-  port = 0,
-) {
-  const srv = await startTestMcpServer(port);
+async function run(extra: { allow?: string[]; deny?: string[] } = {}) {
+  const srv = await startTestMcpServer();
   servers.push(srv);
   const logs: Logged[] = [];
   const src = new McpToolSource({
@@ -81,9 +78,7 @@ describe("tool discovery log", () => {
   it("no second log on reconnect with the same tools", async () => {
     const { srv, src, discovered, logs } = await run();
     expect(discovered()).toHaveLength(1);
-    const port = srv.port;
-    await srv.stop();
-    servers.splice(servers.indexOf(srv), 1);
+    srv.down();
     const down = await src.callTool(
       "echo",
       { text: "x" },
@@ -91,7 +86,7 @@ describe("tool discovery log", () => {
     );
     expect(down.isError).toBe(true);
     expect(src.status).toBe("connecting");
-    servers.push(await startTestMcpServer(port));
+    srv.up();
     expect(await src.ready(5_000)).toBe(true);
     expect(logs.filter((l) => l.message === "mcp source ready")).toHaveLength(
       2,

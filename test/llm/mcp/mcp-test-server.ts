@@ -13,10 +13,16 @@ import { z } from "zod";
 
 export interface TestMcpServer {
   url: string;
-  port: number;
   servers: McpServer[];
   /** Resolves once a client's standalone GET SSE stream has been accepted (200). */
   standaloneSseOpen(): Promise<void>;
+  /**
+   * Drops every connection and session and refuses new ones until `up()`. The
+   * port stays bound: a freed port can be taken by a parallel test before the
+   * server is back.
+   */
+  down(): void;
+  up(): void;
   stop(): Promise<void>;
 }
 
@@ -107,7 +113,6 @@ function buildServer(
 
 /** Session-mode Streamable HTTP MCP server on 127.0.0.1. */
 export async function startTestMcpServer(
-  port = 0,
   opts: TestMcpServerOptions = {},
 ): Promise<TestMcpServer> {
   const transports = new Map<string, StreamableHTTPServerTransport>();
@@ -152,13 +157,27 @@ export async function startTestMcpServer(
       })();
     },
   );
-  await new Promise<void>((resolve) => http.listen(port, "127.0.0.1", resolve));
+  let isDown = false;
+  http.on("connection", (socket) => {
+    if (isDown) socket.destroy();
+  });
+  await new Promise<void>((resolve, reject) => {
+    http.once("error", reject);
+    http.listen(0, "127.0.0.1", resolve);
+  });
   const actual = (http.address() as AddressInfo).port;
   return {
     url: `http://127.0.0.1:${actual}/mcp`,
-    port: actual,
     servers,
     standaloneSseOpen: () => sseOpen,
+    down: () => {
+      isDown = true;
+      http.closeAllConnections();
+      transports.clear();
+    },
+    up: () => {
+      isDown = false;
+    },
     stop: () =>
       new Promise<void>((resolve) => {
         http.closeAllConnections();

@@ -30,7 +30,7 @@ async function readySource(
   log?: McpLogFn,
   backoffMs = [20],
 ): Promise<{ src: McpToolSource; srv: TestMcpServer }> {
-  const srv = await startTestMcpServer(0, { annotatedTools: true });
+  const srv = await startTestMcpServer({ annotatedTools: true });
   servers.push(srv);
   const src = new McpToolSource({
     name: "t",

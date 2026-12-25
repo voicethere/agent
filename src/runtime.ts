@@ -1065,6 +1065,33 @@ function updateAppliedVoiceLanguage(
   );
 }
 
+/**
+ * A client that joins in another language than the applied one (or without a
+ * voice) leaves the applied language unknown: the runner announces nothing
+ * when its unit stays as it is. A known client that joins again without a
+ * voice (runner with one voice per session) tells nothing new.
+ */
+function noteClientJoinVoice(
+  sessionId: string,
+  client: ClientInfo,
+  alreadyKnown: boolean,
+): void {
+  if (!alreadyKnown) {
+    // The runner may have applied a switch in flight before this client joined.
+    for (const pending of pendingVoiceLanguageAcks.values()) {
+      if (pending.sessionId === sessionId) pending.clientJoined = true;
+    }
+  }
+  const applied = appliedVoiceLanguageBySessionId.get(sessionId);
+  if (!applied || (alreadyKnown && !client.voice)) return;
+  if (
+    client.voice?.stt?.language !== applied ||
+    client.voice?.tts?.language !== applied
+  ) {
+    appliedVoiceLanguageBySessionId.set(sessionId, "");
+  }
+}
+
 function isVoiceSide(value: unknown): value is VoiceSide {
   return (
     typeof value === "object" &&
@@ -1442,6 +1469,8 @@ type PendingVoiceLanguageAck = {
   clientId?: string;
   /** Scope the runner applies: its deferred ack carries none. */
   scope: VoiceControlScope;
+  /** A new client joined after the request was sent; it may not be switched. */
+  clientJoined?: boolean;
   resolve: (result: VoiceLanguageResult) => void;
   timer: ReturnType<typeof setTimeout>;
 };
@@ -1744,6 +1773,9 @@ function handleVoiceLanguageControlAck(
       message.language.trim(),
       (message.scope ?? pending.scope) !== "both",
     );
+    if (pending.clientJoined) {
+      appliedVoiceLanguageBySessionId.set(message.sessionId, "");
+    }
   }
   const text =
     message.message ??
@@ -3403,6 +3435,7 @@ async function handleParentMessage(
       ) {
         clientBySessionId.set(message.sessionId, joined);
       }
+      noteClientJoinVoice(message.sessionId, joined, alreadyKnown);
       // A repeated join of a known client refreshes the registry only.
       if (alreadyKnown) break;
       // Session-level call context and the first client stay as session_start set them.

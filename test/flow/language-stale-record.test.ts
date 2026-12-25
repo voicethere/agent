@@ -33,6 +33,8 @@ const SHAPES: Shape[] = ["new", "old"];
 let shape: Shape;
 let capture: ReturnType<typeof installProcessMessageCapture>;
 let handled: string[];
+/** Data messages handled: `join` sends one behind each `client_join`. */
+let joinsHandled: number;
 /** Blocks the queued handlers, so an event is handled after a later ack. */
 let gate: Promise<void> | undefined;
 
@@ -42,10 +44,12 @@ beforeEach(() => {
   process.env.__CHILD_BUNDLE_PATH__ = "/tmp/agent.js";
   capture = installProcessMessageCapture();
   handled = [];
+  joinsHandled = 0;
   gate = undefined;
   defineAgent({
-    onDataChannelMessage: async () => {
+    onDataChannelMessage: async ({ raw }) => {
       await gate;
+      if (raw === "after join") joinsHandled += 1;
     },
     onVoiceLanguageChanged: (ctx) => {
       handled.push(ctx.language);
@@ -97,6 +101,26 @@ const changed = (
       ...(shape === "new" ? { scope } : {}),
     },
   } as never);
+/** The runner sends the client's voice with the language its unit had at the join. */
+const join = async (clientId: string, language?: string) => {
+  capture.emit({
+    type: "client_join",
+    sessionId: SID,
+    client: {
+      clientId,
+      kind: "browser",
+      ...(language ? { voice: sides(`v-${language}`, language) } : {}),
+    },
+  } as never);
+  // The next queued message is handled only after the join.
+  const n = joinsHandled;
+  capture.emit({
+    type: "data_channel_message",
+    sessionId: SID,
+    payload: "after join",
+  } as never);
+  if (!gate) await vi.waitFor(() => expect(joinsHandled).toBe(n + 1));
+};
 const detected = (language: string) =>
   capture.emit({
     type: "speech_event",
@@ -316,6 +340,100 @@ describe.each(SHAPES)("%s runner", (s) => {
       open();
       await handledCount(1);
       expect(await flowSwitches("es")).toEqual([]);
+    });
+  });
+
+  /** Follow-up 2026-12-25-applied-voice-language-second-client. */
+  describe("a second client joins", () => {
+    const wide = async (language: string) => {
+      const r = await request({ language });
+      await r.ack({ scope: "both", language });
+    };
+
+    it("in another language after an auto-switch of the only client: the switch is sent", async () => {
+      await start();
+      changed("c1", "v-es", "es", { from: "en", scope: "both" });
+      await handledCount(1);
+      await join("c2", "en");
+      expect(getAppliedVoiceLanguage(SID)).toBe("");
+      expect(await flowSwitches("es")).toEqual(["es"]);
+    });
+
+    it("in another language after a session-wide switch, its replay fails (no announce): the switch is sent", async () => {
+      await start();
+      await wide("es");
+      await join("c2", "en");
+      expect(await flowSwitches("es")).toEqual(["es"]);
+    });
+
+    it("without a voice: the switch is sent", async () => {
+      await start();
+      await wide("es");
+      await join("c2");
+      expect(await flowSwitches("es")).toEqual(["es"]);
+    });
+
+    it("while a session-wide switch is in flight: its ack does not count for the new client", async () => {
+      await start();
+      const r = await request({ language: "es" });
+      await join("c2", "en");
+      await r.ack({ scope: "both", language: "es" });
+      expect(getAppliedVoiceLanguage(SID)).toBe("");
+      expect(await flowSwitches("es")).toEqual(["es"]);
+    });
+
+    it("before a session-wide ack, handled after it: the switch is sent", async () => {
+      await start();
+      const open = busy();
+      const r = await request({ language: "es" });
+      await join("c2", "en");
+      await r.ack({ scope: "both", language: "es" });
+      open();
+      await vi.waitFor(() => expect(joinsHandled).toBe(1));
+      expect(await flowSwitches("es")).toEqual(["es"]);
+    });
+
+    it("in the applied language: the switch is skipped", async () => {
+      await start();
+      await wide("es");
+      await join("c2", "es");
+      expect(await flowSwitches("es")).toEqual([]);
+    });
+
+    it("in another language, then a session-wide switch: the switch is skipped", async () => {
+      await start();
+      await join("c2", "en");
+      await wide("es");
+      expect(await flowSwitches("es")).toEqual([]);
+    });
+
+    it("no switch yet: the project language is still skipped", async () => {
+      await start();
+      await join("c2", "en");
+      expect(getAppliedVoiceLanguage(SID)).toBeUndefined();
+      expect(await flowSwitches("en")).toEqual([]);
+    });
+  });
+
+  describe("a known client joins again (reconnect)", () => {
+    it.each(["es", undefined])(
+      "voice language %s: the switch is skipped",
+      async (language) => {
+        await start();
+        const r = await request({ language: "es" });
+        await join("c1", language);
+        await r.ack({ scope: "both", language: "es" });
+        await join("c1", language);
+        expect(await flowSwitches("es")).toEqual([]);
+      },
+    );
+
+    it("in another language: the switch is sent", async () => {
+      await start();
+      const r = await request({ language: "es" });
+      await r.ack({ scope: "both", language: "es" });
+      await join("c1", "en");
+      expect(await flowSwitches("es")).toEqual(["es"]);
     });
   });
 

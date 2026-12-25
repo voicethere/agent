@@ -4,7 +4,7 @@
   "provider": "openrouter",
   "model": "anthropic/claude-haiku-5.5",
   "apiKeySecret": "AGENT_OPENROUTER_API_KEY",
-  "maxOutputTokens": 512,
+  "maxOutputTokens": 1024,
   "greeting": {
     "text": "Hi! I'm your board facilitator. Add some notes, or ask me to group or summarise them.",
     "interruptible": true

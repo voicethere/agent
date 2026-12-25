@@ -6,6 +6,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+## [0.66.2] - 2026-12-25
+
+### Fixed
+
+- The `llm-language-switch` and `llm-board` templates set `maxOutputTokens` to 1024 (was 256 and 512). Their model thinks before it answers, and that thinking counts against the cap, so with the old values some replies were cut off, and when nothing was left to speak the agent spoke its fallback text. Both READMEs now explain the cap. Existing projects keep their own `voicethere.llm.json`: if your model thinks before it answers, set `maxOutputTokens` there to at least 1024.
+
 ## [0.66.1] - 2026-12-25
 
 ### Fixed

@@ -39,6 +39,10 @@ A note is `{ id, text, x, y, color, author }`:
 
 The board holds at most 60 notes. A message that fails validation (a 201 character text, a coordinate outside 0 to 1, an unknown id) changes nothing, and the board is sent back unchanged. Chat messages `{ "type": "chat", "text" }` go to the LLM as before.
 
+## Output token cap
+
+`maxOutputTokens` is 1024 in `voicethere.llm.json`. Thinking models count hidden reasoning against `maxOutputTokens`, so keep spoken replies short in the prompt, not with a small cap. A reply cut off by the cap before anything was spoken ends the turn with `LLM_OUTPUT_TRUNCATED` and the fallback text.
+
 ## Cost
 
 Measured on VoiceThere's demo: see the use-case page.

@@ -27,6 +27,10 @@ The runner owns the switch. The agent never calls `setVoiceLanguage`.
 - `prompt.md` is the system prompt.
 - `md.d.ts` lets TypeScript accept `import x from "./x.md"`.
 
+## Output token cap
+
+`maxOutputTokens` is 1024 in `voicethere.llm.json`. Thinking models count hidden reasoning against `maxOutputTokens`, so keep spoken replies short in the prompt, not with a small cap. A reply cut off by the cap before anything was spoken ends the turn with `LLM_OUTPUT_TRUNCATED` and the fallback text.
+
 ## Cost
 
 Measured on VoiceThere's demo: see the use-case page.

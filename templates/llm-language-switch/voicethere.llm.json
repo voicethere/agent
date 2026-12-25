@@ -4,7 +4,7 @@
   "provider": "openrouter",
   "model": "anthropic/claude-haiku-5.5",
   "apiKeySecret": "AGENT_OPENROUTER_API_KEY",
-  "maxOutputTokens": 256,
+  "maxOutputTokens": 1024,
   "greeting": {
     "text": "Hi! Talk to me in English, German, Spanish or French. Switch any time and I'll follow.",
     "interruptible": true

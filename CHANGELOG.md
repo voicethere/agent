@@ -6,6 +6,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+## [0.66.0] - 2026-12-25
+
 ### Added
 
 - The platform can change the customer context, the end user or the contact of a running session without starting it again (`session_update`). Handlers that are running keep going and `onSessionStart` does not run a second time. Later handlers read the new context from `env.AGENT_CUSTOMER_CONTEXT`. An unverified user never replaces a verified one.

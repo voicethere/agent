@@ -5,10 +5,6 @@ import { describe, expect, it } from "vitest";
 
 const templatesDir = fileURLToPath(new URL("../templates", import.meta.url));
 
-// Models without hidden reasoning tokens. Every other model is treated as a
-// thinking model.
-const MODELS_WITHOUT_HIDDEN_REASONING = new Set(["amazon/nova-micro-v1"]);
-
 interface TemplateConfig {
   model?: string;
   maxOutputTokens?: number;
@@ -50,23 +46,19 @@ describe("llm templates output cap", () => {
 
   describe.each(templates)("%s", (name) => {
     const config = readConfig(name);
-    const exempt = MODELS_WITHOUT_HIDDEN_REASONING.has(config.model ?? "");
 
-    it.skipIf(exempt)("sets maxOutputTokens of at least 1024", () => {
+    it("sets maxOutputTokens of at least 1024", () => {
       expect(config.maxOutputTokens).toBeGreaterThanOrEqual(1024);
     });
 
-    it.skipIf(exempt)(
-      "README explains why the cap is not used to keep replies short",
-      () => {
-        const readme = readFileSync(
-          join(templatesDir, name, "README.md"),
-          "utf8",
-        );
-        expect(readme).toContain(
-          "Thinking models count hidden reasoning against `maxOutputTokens`",
-        );
-      },
-    );
+    it("README explains why the cap is not used to keep replies short", () => {
+      const readme = readFileSync(
+        join(templatesDir, name, "README.md"),
+        "utf8",
+      );
+      expect(readme).toContain(
+        "Thinking models count hidden reasoning against `maxOutputTokens`",
+      );
+    });
   });
 });

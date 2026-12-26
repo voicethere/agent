@@ -7,6 +7,9 @@ import {
   type LlmProvider,
 } from "../llm/types.js";
 
+// Hidden reasoning counts against the cap.
+const CLASSIFIER_MAX_OUTPUT_TOKENS = 1024;
+
 export interface ClassifyResult {
   path: string;
   tokens?: { input?: number; output?: number };
@@ -41,7 +44,7 @@ export function createClassifier(
       tools: [prompt.tool],
       toolChoice: { name: ROUTE_TOOL_NAME },
       temperature: 0,
-      maxOutputTokens: 200,
+      maxOutputTokens: CLASSIFIER_MAX_OUTPUT_TOKENS,
       signal,
     })) {
       if (ev.type !== "done") continue;

@@ -2628,7 +2628,10 @@ export async function sendPrivateReply(
  * means forever. Setting a rule again never shortens it.
  *
  * Rejects with a {@link MessagingError}: `MSG_NO_COMMENT` when no comment is
- * known for `scope: "post"`, `MSG_INVALID_MESSAGE` for a bad option.
+ * known for `scope: "post"`. With `scope: "account"` it is also returned when
+ * no comment run is found and the conversation is still keyed to a comment
+ * (not yet to a person), and with either scope when the comment was erased.
+ * `MSG_INVALID_MESSAGE` for a bad option.
  */
 export async function ignoreComments(
   sessionId: string,

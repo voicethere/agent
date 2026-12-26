@@ -1612,24 +1612,34 @@ export function validateFlow(
           if (f.kind === "unsupported") {
             const target = f.at ?? f.own;
             if (!target) return;
-            const hit = unsupported.get(target.qid) ?? { f, on: [] };
-            hit.on.push(c);
-            unsupported.set(target.qid, hit);
+            const k = `${target.qid}\u0000${f.own?.qid ?? ""}`;
+            const hit = unsupported.get(k) ?? { f, on: [] };
+            if (!hit.on.includes(c)) hit.on.push(c);
+            unsupported.set(k, hit);
           } else if (f.kind === "limit") {
             const k = `${f.own.qid}\u0000${f.suffix}`;
             const hit = limits.get(k) ?? { f, on: [] };
-            hit.on.push({ channel: c, message: f.message });
+            if (!hit.on.some((x) => x.channel === c)) {
+              hit.on.push({ channel: c, message: f.message });
+            }
             limits.set(k, hit);
           } else {
             const target = f.at ?? f.own;
             if (!target) return;
             const hit = speaks.get(target.qid) ?? { f, on: [] };
-            hit.on.push(c);
+            if (!hit.on.includes(c)) hit.on.push(c);
             speaks.set(target.qid, hit);
           }
         });
       }
-      for (const [qid, { f, on }] of unsupported) {
+      // An error on a call wins over a warning on the same call.
+      const warned = new Set<string>();
+      const bySeverity = [...unsupported.values()].sort(
+        (x, y) => y.on.length - x.on.length,
+      );
+      for (const { f, on } of bySeverity) {
+        const target = (f.at ?? f.own)!;
+        const qid = target.qid;
         // Already an error from a channel root: not reported twice.
         if (
           [...servedBy.keys()].some((c) => reported.has(`${c}\u0000${qid}`))
@@ -1637,9 +1647,8 @@ export function validateFlow(
           continue;
         }
         const where = f.at
-          ? `Through this call, a "${f.n.type}" node behind trigger entry "${n.name}"`
+          ? `${f.at === e ? "Through its sub-flow" : "Through this call"}, a "${f.n.type}" node behind trigger entry "${n.name}"`
           : `A "${f.n.type}" node behind trigger entry "${n.name}"`;
-        const target = (f.at ?? f.own)!;
         const message = `${where} does not run on ${list(on)}`;
         if (on.length === triggerChannels.length) {
           for (const c of triggerChannels) reported.add(`${c}\u0000${qid}`);
@@ -1647,15 +1656,16 @@ export function validateFlow(
             "FLOW_NODE_UNSUPPORTED_ON_CHANNEL",
             message,
             f.at ? f.at.path : (f.own?.path ?? ""),
-            target.qid,
+            qid,
           );
-        } else {
+        } else if (!warned.has(`${qid}\u0000${message}`)) {
+          warned.add(`${qid}\u0000${message}`);
           issue(
             warnings,
             "FLOW_TRIGGER_NODE_CHANNEL",
             message,
             f.at ? f.at.path : (f.own?.path ?? ""),
-            target.qid,
+            qid,
           );
         }
       }
@@ -1671,7 +1681,12 @@ export function validateFlow(
         const what = on.map((x) => `${x.message} on ${x.channel}`).join("; ");
         if (on.length === can.length) {
           for (const k of keys) reported.add(k);
-          err("FLOW_SCHEMA", what, `${f.own.path}${f.suffix}`, f.own.qid);
+          err(
+            "FLOW_SCHEMA",
+            `${what} (behind trigger entry "${n.name}")`,
+            `${f.own.path}${f.suffix}`,
+            f.own.qid,
+          );
         } else {
           issue(
             warnings,

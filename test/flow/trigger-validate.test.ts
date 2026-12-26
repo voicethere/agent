@@ -67,6 +67,9 @@ function flow(
 }
 
 const codes = (l: { code: string }[]) => l.map((i) => i.code);
+/** The channel warnings of a result; a sub-flow entry with a Return node adds its own FLOW_ENTRY_SUBFLOW_EXIT. */
+const chanWarn = (r: { warnings: { code: string; message: string }[] }) =>
+  r.warnings.filter((w) => w.code === "FLOW_TRIGGER_NODE_CHANNEL");
 
 describe("trigger_entry: channel rules behind the entry", () => {
   it("wa_template behind a trigger in a Telegram-only flow is an error", () => {
@@ -311,5 +314,311 @@ describe("trigger_entry: channel rules behind the entry", () => {
     const r = validateFlow(echo);
     expect(r.errors).toEqual([]);
     expect(r.ok).toBe(true);
+  });
+});
+
+/** A sub-flow whose nodes all hang off a Return node, with an error target inside the sub-flow. */
+const sub = (start: string, nodes: any[]): any => ({
+  start,
+  nodes: [...nodes, { id: "x", type: "exit" }],
+});
+const subNode = (n: any): any => ({ ...n, onError: "x" });
+const call = (id: string, flowName: string, next: string): any => ({
+  id,
+  type: "subflow",
+  flow: flowName,
+  next,
+  onError: "bye",
+});
+
+describe("trigger_entry: findings through sub-flows", () => {
+  it("two private replies in one sub-flow stay a warning", () => {
+    const r = validateFlow(
+      flow(["telegram", "instagram"], [trigger("t", "go", undefined, "sf")], {
+        subflows: {
+          sf: sub("p1", [
+            subNode(priv("p1", "a", "p2")),
+            subNode(priv("p2", "b", "x")),
+          ]),
+        },
+      }),
+    );
+    expect(r.errors).toEqual([]);
+    expect(codes(chanWarn(r))).toEqual(["FLOW_TRIGGER_NODE_CHANNEL"]);
+    expect(chanWarn(r)[0]!.message).toMatch(/on telegram$/);
+    expect(chanWarn(r)[0]!.message).toContain("Through its sub-flow");
+  });
+
+  it("a sub-flow that branches by channel is not refused", () => {
+    const r = validateFlow(
+      flow(["whatsapp", "instagram"], [trigger("t", "go", undefined, "sf")], {
+        subflows: {
+          sf: sub("d", [
+            {
+              id: "d",
+              type: "decision",
+              branches: [
+                {
+                  id: "ig",
+                  rules: {
+                    all: [
+                      { var: "session.channel", op: "eq", value: "instagram" },
+                    ],
+                  },
+                  next: "p1",
+                },
+              ],
+              default: "w1",
+            },
+            subNode(priv("p1", "a", "x")),
+            subNode(tpl("w1", "x")),
+          ]),
+        },
+      }),
+    );
+    expect(r.errors).toEqual([]);
+    expect(codes(chanWarn(r))).toEqual([
+      "FLOW_TRIGGER_NODE_CHANNEL",
+      "FLOW_TRIGGER_NODE_CHANNEL",
+    ]);
+    const msgs = chanWarn(r)
+      .map((w) => w.message)
+      .sort();
+    expect(msgs[0]).toMatch(/msg_private_reply.*on whatsapp$/);
+    expect(msgs[1]).toMatch(/wa_template.*on instagram$/);
+  });
+
+  it("two templates in one sub-flow no channel can run are one error", () => {
+    const r = validateFlow(
+      flow(["telegram", "chat"], [trigger("t", "go", undefined, "sf")], {
+        subflows: {
+          sf: sub("w1", [subNode(tpl("w1", "w2")), subNode(tpl("w2", "x"))]),
+        },
+      }),
+    );
+    expect(codes(r.errors)).toEqual(["FLOW_NODE_UNSUPPORTED_ON_CHANNEL"]);
+    expect(r.errors[0]!.message).toMatch(/on telegram, chat$/);
+  });
+
+  it("a limit in a sub-flow called twice counts each channel once", () => {
+    const sfBtn = sub("b", [
+      subNode({
+        ...buttons("b", 5, "x"),
+        onError: undefined,
+      }),
+    ]);
+    sfBtn.nodes[0].onError = "x";
+    const r = validateFlow(
+      flow(
+        ["whatsapp", "telegram"],
+        [
+          trigger("t", "go", "c1"),
+          call("c1", "sf", "c2"),
+          call("c2", "sf", "bye"),
+        ],
+        { subflows: { sf: sfBtn } },
+      ),
+    );
+    expect(r.errors).toEqual([]);
+    expect(r.warnings).toHaveLength(1);
+    expect(r.warnings[0]!.nodeId).toBe("sf/b");
+    expect(r.warnings[0]!.message.split("whatsapp")).toHaveLength(2);
+
+    const r2 = validateFlow(
+      flow(
+        ["telegram", "instagram"],
+        [
+          trigger("t", "go", "c1"),
+          call("c1", "sf", "c2"),
+          call("c2", "sf", "bye"),
+        ],
+        {
+          subflows: {
+            sf: sub("p", [subNode(priv("p", "x".repeat(1001), "x"))]),
+          },
+        },
+      ),
+    );
+    expect(codes(r2.errors)).toEqual(["FLOW_SCHEMA"]);
+    expect(r2.errors[0]!.nodeId).toBe("sf/p");
+    expect(r2.errors[0]!.path).toMatch(/\/text$/);
+    expect(r2.errors[0]!.message).toContain('trigger entry "go"');
+    expect(r2.errors[0]!.message.split("instagram")).toHaveLength(2);
+  });
+
+  it("two speaking llm nodes in one sub-flow name the channel once", () => {
+    const llm = (id: string, next: string): any => ({
+      id,
+      type: "llm",
+      instructions: "Answer",
+      send: "conversation",
+      speak: true,
+      next,
+      onError: "x",
+    });
+    const r = validateFlow(
+      flow(["telegram"], [trigger("t", "go", undefined, "sf")], {
+        subflows: { sf: sub("l1", [llm("l1", "l2"), llm("l2", "x")]) },
+      }),
+    );
+    const sp = r.warnings.filter(
+      (w) => w.code === "FLOW_LLM_SPEAK_UNSERVED_ON_CHANNEL",
+    );
+    expect(sp).toHaveLength(1);
+    expect(sp[0]!.message).toMatch(/on telegram$/);
+  });
+});
+
+/** Fixed-seed generator: the validator is checked against a per-channel walk done here. */
+function rng(seed: number): () => number {
+  let a = seed;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+type Kind = "text" | "tpl" | "priv" | "priv_long" | "btn5" | "btn9";
+const KINDS: Kind[] = ["text", "tpl", "priv", "priv_long", "btn5", "btn9"];
+const SUPPORT: Record<Kind, string[]> = {
+  text: ["chat", "whatsapp", "telegram", "instagram"],
+  tpl: ["whatsapp"],
+  priv: ["instagram"],
+  priv_long: ["instagram"],
+  btn5: ["whatsapp", "telegram"],
+  btn9: ["whatsapp", "telegram"],
+};
+const OVER: Record<Kind, string[]> = {
+  text: [],
+  tpl: [],
+  priv: [],
+  priv_long: ["instagram"],
+  btn5: ["whatsapp"],
+  btn9: ["whatsapp", "telegram"],
+};
+const ALL_CHANNELS = ["chat", "whatsapp", "telegram", "instagram"];
+
+function mk(kind: Kind, id: string, next: string, err: string): any {
+  switch (kind) {
+    case "text":
+      return { ...send(id, next), onError: err };
+    case "tpl":
+      return { ...tpl(id, next), onError: err };
+    case "priv":
+      return { ...priv(id, "hi", next), onError: err };
+    case "priv_long":
+      return { ...priv(id, "x".repeat(1001), next), onError: err };
+    case "btn5":
+      return { ...buttons(id, 5, next), onError: err };
+    case "btn9":
+      return { ...buttons(id, 9, next), onError: err };
+  }
+}
+
+describe("trigger_entry: generated flows agree with a per-channel walk", () => {
+  it("an error behind a trigger appears iff one node fails on every receiving channel, and no message names a channel twice", () => {
+    const rand = rng(20261226);
+    const pick = <T>(xs: T[]): T => xs[Math.floor(rand() * xs.length)]!;
+    let withError = 0;
+    let withoutError = 0;
+    for (let iter = 0; iter < 400; iter++) {
+      const served = ALL_CHANNELS.filter(() => rand() < 0.55);
+      if (served.length < 2)
+        served.push(...ALL_CHANNELS.slice(0, 2 - served.length));
+      const served2 = [...new Set(served)].slice(0, 3);
+      const subflows: Record<string, any> = {};
+      const nodes: any[] = [];
+      const failing: boolean[] = [];
+      const fails = (k: Kind): boolean =>
+        served2.every((c) => !SUPPORT[k].includes(c) || OVER[k].includes(c));
+      const nSubs = 1 + Math.floor(rand() * 2);
+      const subKinds: Record<string, Kind[]> = {};
+      for (let s = 0; s < nSubs; s++) {
+        const ks = Array.from({ length: 1 + Math.floor(rand() * 3) }, () =>
+          pick(KINDS),
+        );
+        subKinds[`s${s}`] = ks;
+        subflows[`s${s}`] = sub(
+          "n0",
+          ks.map((k, i) =>
+            mk(k, `n${i}`, i + 1 < ks.length ? `n${i + 1}` : "x", "x"),
+          ),
+        );
+      }
+      const nTrig = 1 + Math.floor(rand() * 2);
+      for (let t = 0; t < nTrig; t++) {
+        const style = Math.floor(rand() * 3);
+        if (style === 0) {
+          const sname = `s${Math.floor(rand() * nSubs)}`;
+          nodes.push(trigger(`t${t}`, `e${t}`, undefined, sname));
+          failing.push(subKinds[sname]!.some(fails));
+        } else {
+          const ks = Array.from({ length: 1 + Math.floor(rand() * 2) }, () =>
+            pick(KINDS),
+          );
+          const called: string[] = [];
+          if (style === 2) {
+            const sname = `s${Math.floor(rand() * nSubs)}`;
+            called.push(sname);
+            if (rand() < 0.5) called.push(sname);
+          }
+          const chain: any[] = [];
+          const total = ks.length + called.length;
+          let idx = 0;
+          const nextId = (): string =>
+            idx + 1 < total ? `t${t}_${idx + 1}` : "bye";
+          ks.forEach((k, i) => {
+            chain.push(mk(k, `t${t}_${idx}`, nextId(), "bye"));
+            idx++;
+            void i;
+          });
+          called.forEach((c) => {
+            chain.push(call(`t${t}_${idx}`, c, nextId()));
+            idx++;
+          });
+          nodes.push(trigger(`t${t}`, `e${t}`, `t${t}_0`), ...chain);
+          failing.push(
+            ks.some(fails) || called.some((c) => subKinds[c]!.some(fails)),
+          );
+        }
+      }
+      const doc = flow(served2, nodes, { subflows });
+      const r = validateFlow(doc);
+      const expected = failing.some(Boolean);
+      const unexpected = r.errors.filter(
+        (e) =>
+          e.code !== "FLOW_NODE_UNSUPPORTED_ON_CHANNEL" &&
+          e.code !== "FLOW_SCHEMA",
+      );
+      expect(unexpected, JSON.stringify(doc)).toEqual([]);
+      const limitOrUnsupported = r.errors.filter(
+        (e) =>
+          e.code === "FLOW_NODE_UNSUPPORTED_ON_CHANNEL" ||
+          (e.code === "FLOW_SCHEMA" &&
+            /must be at most|At most|at most/.test(e.message)),
+      );
+      expect(r.errors, JSON.stringify(doc)).toHaveLength(
+        limitOrUnsupported.length,
+      );
+      expect(
+        limitOrUnsupported.length > 0,
+        JSON.stringify({ doc, served2 }),
+      ).toBe(expected);
+      for (const i of [...r.errors, ...r.warnings]) {
+        for (const c of ALL_CHANNELS) {
+          const n = i.message.match(new RegExp(`\\b${c}\\b`, "g"))?.length ?? 0;
+          expect(n, `${i.message} ${JSON.stringify(doc)}`).toBeLessThanOrEqual(
+            1,
+          );
+        }
+      }
+      if (expected) withError++;
+      else withoutError++;
+    }
+    // both outcomes occur, so the property is not vacuous
+    expect(withError).toBeGreaterThan(30);
+    expect(withoutError).toBeGreaterThan(30);
   });
 });

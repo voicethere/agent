@@ -793,6 +793,17 @@ export function validateFlow(
     path: string;
     qid: string;
   }
+  /** One thing a channel walk found at a node. */
+  type WalkFinding =
+    | { kind: "unsupported"; n: FlowNode; own?: Entry; at?: Entry }
+    | {
+        kind: "limit";
+        n: FlowNode;
+        own: Entry;
+        suffix: string;
+        message: string;
+      }
+    | { kind: "speak"; n: FlowNode; own?: Entry; at?: Entry };
   const entries: Entry[] = [];
   const calls: { from: Scope; to: string; loop: boolean }[] = [];
   const loopRefs: { sc: Scope; path: string; qid: string }[] = [];
@@ -1433,96 +1444,131 @@ export function validateFlow(
     checkTriggerEntries(new Set(servedBy.keys()));
     // Node support per channel, through entries, sub-flows and loops.
     const reported = new Set<string>();
-    for (const r of roots) {
+    const reportRoot = (channel: FlowChannel, f: WalkFinding): void => {
+      if (f.kind === "unsupported") {
+        const { n, own, at } = f;
+        const target = at ?? own;
+        const rk = `${channel}\u0000${target?.qid ?? ""}`;
+        if (target && !reported.has(rk)) {
+          reported.add(rk);
+          err(
+            "FLOW_NODE_UNSUPPORTED_ON_CHANNEL",
+            at
+              ? `This call reaches a "${n.type}" node, which does not run on ${channel}`
+              : `A "${n.type}" node does not run on ${channel}`,
+            at ? at.path : (own?.path ?? ""),
+            target.qid,
+          );
+        }
+      } else if (f.kind === "limit") {
+        const { own, suffix, message } = f;
+        const lk = `limit\u0000${own.qid}\u0000${suffix}\u0000${message}`;
+        if (reported.has(lk)) return;
+        reported.add(lk);
+        err(
+          "FLOW_SCHEMA",
+          `${message} on ${channel}`,
+          `${own.path}${suffix}`,
+          own.qid,
+        );
+      } else {
+        const { own, at } = f;
+        // The reply is stored as text; "speak" has no voice to use here.
+        const target = at ?? own;
+        const rk = `speak\u0000${target?.qid ?? ""}`;
+        if (target && !reported.has(rk)) {
+          reported.add(rk);
+          issue(
+            warnings,
+            "FLOW_LLM_SPEAK_UNSERVED_ON_CHANNEL",
+            at
+              ? `This call reaches an "llm" node with speak on, which has no voice on ${channel}`
+              : `An "llm" node with speak on has no voice on ${channel}`,
+            at ? at.path : (own?.path ?? ""),
+            target.qid,
+          );
+        }
+      }
+    };
+    /**
+     * Walks the graph for one channel from `from` in scope `scopeName`
+     * (`at` is the entry whose call the walk starts in), through sub-flows
+     * and loops, and hands every finding to `report`.
+     */
+    const walkRoot = (
+      channel: FlowChannel,
+      scopeName: string,
+      from: number[],
+      at: Entry | undefined,
+      report: (f: WalkFinding) => void,
+    ): void => {
       const seen = new Set<string>();
       const walk = (
-        scopeName: string,
-        from: number[],
-        at: Entry | undefined,
+        scope: string,
+        start: number[],
+        callAt: Entry | undefined,
       ): void => {
-        const g = graphs.get(scopeName);
+        const g = graphs.get(scope);
         if (!g) return;
-        const queue = [...from];
+        const queue = [...start];
         while (queue.length > 0) {
           const i = queue.shift()!;
-          const key = `${at?.qid ?? ""}\u0000${scopeName}\u0000${i}`;
+          const key = `${callAt?.qid ?? ""}\u0000${scope}\u0000${i}`;
           if (seen.has(key)) continue;
           seen.add(key);
           const n = g.nodes[i]!;
           const own = entries.find((x) => x.sc === g.sc && x.n === n);
-          if (!flowNodeSupportsChannel(n, r.channel)) {
-            const target = at ?? own;
-            const rk = `${r.channel}\u0000${target?.qid ?? ""}`;
-            if (target && !reported.has(rk)) {
-              reported.add(rk);
-              err(
-                "FLOW_NODE_UNSUPPORTED_ON_CHANNEL",
-                at
-                  ? `This call reaches a "${n.type}" node, which does not run on ${r.channel}`
-                  : `A "${n.type}" node does not run on ${r.channel}`,
-                at ? at.path : (own?.path ?? ""),
-                target.qid,
-              );
-            }
+          if (!flowNodeSupportsChannel(n, channel)) {
+            report({ kind: "unsupported", n, own, at: callAt });
           }
-          const lim = FLOW_CHANNEL_LIMITS[r.channel];
-          if (own && lim && flowNodeSupportsChannel(n, r.channel)) {
+          const lim = FLOW_CHANNEL_LIMITS[channel];
+          if (own && lim && flowNodeSupportsChannel(n, channel)) {
             for (const li of msgLimitIssues(n, lim)) {
-              const lk = `limit\u0000${own.qid}\u0000${li.suffix}\u0000${li.message}`;
-              if (reported.has(lk)) continue;
-              reported.add(lk);
-              err(
-                "FLOW_SCHEMA",
-                `${li.message} on ${r.channel}`,
-                `${own.path}${li.suffix}`,
-                own.qid,
-              );
+              report({
+                kind: "limit",
+                n,
+                own,
+                suffix: li.suffix,
+                message: li.message,
+              });
             }
           }
           if (
-            isMessagingChannel(r.channel) &&
+            isMessagingChannel(channel) &&
             n.type === "llm" &&
             n.speak === true
           ) {
-            // The reply is stored as text; "speak" has no voice to use here.
-            const target = at ?? own;
-            const rk = `speak\u0000${target?.qid ?? ""}`;
-            if (target && !reported.has(rk)) {
-              reported.add(rk);
-              issue(
-                warnings,
-                "FLOW_LLM_SPEAK_UNSERVED_ON_CHANNEL",
-                at
-                  ? `This call reaches an "llm" node with speak on, which has no voice on ${r.channel}`
-                  : `An "llm" node with speak on has no voice on ${r.channel}`,
-                at ? at.path : (own?.path ?? ""),
-                target.qid,
-              );
-            }
+            report({ kind: "speak", n, own, at: callAt });
           }
           if (n.type === "subflow" || n.type === "loop") {
             const cg = graphs.get(n.flow);
             const cs = cg?.byId.get(cg.sc.start);
-            if (cg && cs !== undefined) walk(n.flow, [cs], at ?? own);
+            if (cg && cs !== undefined) walk(n.flow, [cs], callAt ?? own);
           }
           queue.push(...g.adj[i]!);
         }
       };
+      walk(scopeName, from, at);
+    };
+    for (const r of roots) {
+      const report = (f: WalkFinding): void => reportRoot(r.channel, f);
       const main = graphs.get("");
       if (!main) continue;
       if (!r.e) {
         const s0 = main.byId.get(flow.start);
-        if (s0 !== undefined) walk("", [s0], undefined);
+        if (s0 !== undefined) walkRoot(r.channel, "", [s0], undefined, report);
         continue;
       }
       const n = r.e.n as Extract<FlowNode, { type: "channel_entry" }>;
       if (n.subflow !== undefined) {
         const cg = graphs.get(n.subflow);
         const cs = cg?.byId.get(cg.sc.start);
-        if (cg && cs !== undefined) walk(n.subflow, [cs], r.e);
+        if (cg && cs !== undefined) {
+          walkRoot(r.channel, n.subflow, [cs], r.e, report);
+        }
       } else {
         const i = main.byId.get(n.id);
-        if (i !== undefined) walk("", [i], undefined);
+        if (i !== undefined) walkRoot(r.channel, "", [i], undefined, report);
       }
     }
   };

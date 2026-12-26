@@ -22,6 +22,7 @@ import {
   isLiteralReplyMode,
   isMessagingChannel,
   isoDurationMs,
+  nodeSupportsChannel,
   type FlowChannelLimits,
 } from "./channel-support.js";
 import { DIAL_NUMBER_RE } from "./dial.js";
@@ -1569,6 +1570,131 @@ export function validateFlow(
       } else {
         const i = main.byId.get(n.id);
         if (i !== undefined) walkRoot(r.channel, "", [i], undefined, report);
+      }
+    }
+    // Behind a trigger entry: the automation that starts it is unknown, so a
+    // finding is an error only when no served channel could run the node.
+    const triggerChannels = [...servedBy.keys()].filter((c) =>
+      nodeSupportsChannel("trigger_entry", c),
+    );
+    const main = graphs.get("");
+    if (triggerChannels.length === 0 || !main) return;
+    const list = (cs: readonly FlowChannel[]): string => cs.join(", ");
+    for (const e of triggerEntryNodes) {
+      const n = e.n as Extract<FlowNode, { type: "trigger_entry" }>;
+      let scope = "";
+      let from: number | undefined = main.byId.get(n.id);
+      let at: Entry | undefined;
+      if (n.subflow !== undefined) {
+        const cg = graphs.get(n.subflow);
+        scope = n.subflow;
+        from = cg?.byId.get(cg.sc.start);
+        at = e;
+      }
+      if (from === undefined) continue;
+      const unsupported = new Map<
+        string,
+        { f: Extract<WalkFinding, { kind: "unsupported" }>; on: FlowChannel[] }
+      >();
+      const limits = new Map<
+        string,
+        {
+          f: Extract<WalkFinding, { kind: "limit" }>;
+          on: { channel: FlowChannel; message: string }[];
+        }
+      >();
+      const speaks = new Map<
+        string,
+        { f: Extract<WalkFinding, { kind: "speak" }>; on: FlowChannel[] }
+      >();
+      for (const c of triggerChannels) {
+        walkRoot(c, scope, [from], at, (f) => {
+          if (f.kind === "unsupported") {
+            const target = f.at ?? f.own;
+            if (!target) return;
+            const hit = unsupported.get(target.qid) ?? { f, on: [] };
+            hit.on.push(c);
+            unsupported.set(target.qid, hit);
+          } else if (f.kind === "limit") {
+            const k = `${f.own.qid}\u0000${f.suffix}`;
+            const hit = limits.get(k) ?? { f, on: [] };
+            hit.on.push({ channel: c, message: f.message });
+            limits.set(k, hit);
+          } else {
+            const target = f.at ?? f.own;
+            if (!target) return;
+            const hit = speaks.get(target.qid) ?? { f, on: [] };
+            hit.on.push(c);
+            speaks.set(target.qid, hit);
+          }
+        });
+      }
+      for (const [qid, { f, on }] of unsupported) {
+        // Already an error from a channel root: not reported twice.
+        if (
+          [...servedBy.keys()].some((c) => reported.has(`${c}\u0000${qid}`))
+        ) {
+          continue;
+        }
+        const where = f.at
+          ? `Through this call, a "${f.n.type}" node behind trigger entry "${n.name}"`
+          : `A "${f.n.type}" node behind trigger entry "${n.name}"`;
+        const target = (f.at ?? f.own)!;
+        const message = `${where} does not run on ${list(on)}`;
+        if (on.length === triggerChannels.length) {
+          for (const c of triggerChannels) reported.add(`${c}\u0000${qid}`);
+          err(
+            "FLOW_NODE_UNSUPPORTED_ON_CHANNEL",
+            message,
+            f.at ? f.at.path : (f.own?.path ?? ""),
+            target.qid,
+          );
+        } else {
+          issue(
+            warnings,
+            "FLOW_TRIGGER_NODE_CHANNEL",
+            message,
+            f.at ? f.at.path : (f.own?.path ?? ""),
+            target.qid,
+          );
+        }
+      }
+      for (const { f, on } of limits.values()) {
+        const keys = on.map(
+          (x) => `limit\u0000${f.own.qid}\u0000${f.suffix}\u0000${x.message}`,
+        );
+        // Already an error from a channel root or an earlier entry.
+        if (keys.some((k) => reported.has(k))) continue;
+        const can = triggerChannels.filter((c) =>
+          flowNodeSupportsChannel(f.n, c),
+        );
+        const what = on.map((x) => `${x.message} on ${x.channel}`).join("; ");
+        if (on.length === can.length) {
+          for (const k of keys) reported.add(k);
+          err("FLOW_SCHEMA", what, `${f.own.path}${f.suffix}`, f.own.qid);
+        } else {
+          issue(
+            warnings,
+            "FLOW_TRIGGER_NODE_CHANNEL",
+            `${what} (behind trigger entry "${n.name}")`,
+            `${f.own.path}${f.suffix}`,
+            f.own.qid,
+          );
+        }
+      }
+      for (const [qid, { f, on }] of speaks) {
+        const rk = `speak\u0000${qid}`;
+        if (reported.has(rk)) continue;
+        reported.add(rk);
+        issue(
+          warnings,
+          "FLOW_LLM_SPEAK_UNSERVED_ON_CHANNEL",
+          f.at
+            ? `This call reaches an "llm" node with speak on, which has no voice on ${list(on)}`
+            : `An "llm" node with speak on has no voice on ${list(on)}`,
+          f.at ? f.at.path : (f.own?.path ?? ""),
+          qid,
+        );
       }
     }
   };

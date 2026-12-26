@@ -6,6 +6,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+### Changed
+
+- `validateFlow` now checks the nodes behind a `trigger_entry` against the channels the flow serves (chat, WhatsApp, Telegram, Instagram). Before, a node the channel cannot send, or a text over a channel's limit, passed validation and failed when the trigger ran. When no served channel can run the node, or the text is over the limit on every served channel that supports the node, it is an error with the existing codes (`FLOW_NODE_UNSUPPORTED_ON_CHANNEL`, `FLOW_SCHEMA`). When some served channel can, it is the new warning `FLOW_TRIGGER_NODE_CHANNEL`, which names the channels that cannot: the document does not say which channel a trigger arrives on, so a flow that works on some channel is not refused. A node behind an entry that a channel's own path already reports as an error is reported once. `FLOW_LLM_SPEAK_UNSERVED_ON_CHANNEL` is now also raised behind a trigger entry. The editor, the CLI and the build use this validator, so a flow with a node that no served channel can run behind a trigger entry no longer builds.
+
 ## [0.67.0] - 2026-12-26
 
 ### Changed

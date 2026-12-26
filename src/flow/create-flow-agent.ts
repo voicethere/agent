@@ -13,6 +13,7 @@ import {
   requestCallPermission as messagingRequestCallPermission,
   sendTemplate as messagingSendTemplate,
   sendPrivateReply as messagingSendPrivateReply,
+  ignoreComments as messagingIgnoreComments,
   sendText as messagingSendText,
   sendVoice as messagingSendVoice,
   setMessagingStateProvider,
@@ -493,6 +494,11 @@ export function createFlowAgent(opts: CreateFlowAgentOptions): AgentHandlers {
           baseEffects.sendPrivateReply ??
           (async (text: string) => {
             await messagingSendPrivateReply(sessionId, text);
+          }),
+        ignoreComments:
+          baseEffects.ignoreComments ??
+          (async (options: { scope: "post" | "account"; days?: number }) => {
+            await messagingIgnoreComments(sessionId, options);
           }),
         sendCallButton:
           baseEffects.sendCallButton ??

@@ -287,6 +287,7 @@ export {
   type MessagingListSection,
   type MessagingMessageType,
   type MessagingReplyMode,
+  type IgnoreCommentsOptions,
   type MessagingSendResult,
 } from "./messaging.js";
 export type {

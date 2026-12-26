@@ -1926,7 +1926,8 @@ export interface MessagingSendMessage {
     | "media"
     | "call_button"
     | "call_permission_request"
-    | "private_reply";
+    | "private_reply"
+    | "ignore_comments";
   payload: Record<string, unknown>;
 }
 

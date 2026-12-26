@@ -122,6 +122,8 @@ import {
   validateList,
   validateCallButton,
   validatePrivateReply,
+  validateIgnoreComments,
+  type IgnoreCommentsOptions,
   validateCallPermissionRequest,
   validateMedia,
   validateTemplate,
@@ -2616,6 +2618,32 @@ export async function sendPrivateReply(
   return sendMessagingRequest(sessionId, "private_reply", { text });
 }
 
+/**
+ * Ignore the further comments of the person whose comment started this turn
+ * (Instagram only; `MSG_UNSUPPORTED_ON_CHANNEL` on any other channel). Direct
+ * messages are never ignored. It sends no message and charges nothing.
+ *
+ * `scope` is `"post"` (default: the post of that comment) or `"account"` (every
+ * post of the Instagram account). `days` is an integer from 1 to 365; absent
+ * means forever. Setting a rule again never shortens it.
+ *
+ * Rejects with a {@link MessagingError}: `MSG_NO_COMMENT` when no comment is
+ * known for `scope: "post"`. With `scope: "account"` it is also returned when
+ * no comment run is found and the conversation is still keyed to a comment
+ * (not yet to a person), and with either scope when the comment was erased.
+ * `MSG_INVALID_MESSAGE` for a bad option.
+ */
+export async function ignoreComments(
+  sessionId: string,
+  options: IgnoreCommentsOptions = {},
+): Promise<void> {
+  const payload = validateIgnoreComments(
+    messagingChannelOf(sessionId),
+    options,
+  );
+  await sendMessagingRequest(sessionId, "ignore_comments", payload);
+}
+
 /** Send `text` as a voice message (the runner synthesizes it). */
 export async function sendVoice(
   sessionId: string,
@@ -2753,6 +2781,7 @@ export async function reply(
 export const messaging = {
   sendText,
   sendPrivateReply,
+  ignoreComments,
   sendVoice,
   sendTemplate,
   sendButtons,

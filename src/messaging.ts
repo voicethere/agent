@@ -341,6 +341,55 @@ export function validateCallPermissionRequest(
   }
 }
 
+/** Which comments of a person the platform ignores from now on. */
+export interface IgnoreCommentsOptions {
+  /** `post` (default): the post of the comment that started the turn. `account`: every post. */
+  scope?: "post" | "account";
+  /** 1 to 365 days; absent means forever. */
+  days?: number;
+}
+
+/** Longest ignore time in days. */
+export const IGNORE_COMMENTS_MAX_DAYS = 365;
+
+/**
+ * Checks the options of `ignoreComments` and returns the request payload
+ * (`scope` always set, `days` only when given). Instagram only.
+ */
+export function validateIgnoreComments(
+  channel: MessagingChannel,
+  options: unknown,
+): { scope: "post" | "account"; days?: number } {
+  if (channel !== "instagram") {
+    throw new MessagingError(
+      "MSG_UNSUPPORTED_ON_CHANNEL",
+      "ignoring comments is only available on Instagram",
+    );
+  }
+  if (
+    options !== undefined &&
+    (typeof options !== "object" || options === null || Array.isArray(options))
+  ) {
+    throw invalid("options must be an object");
+  }
+  const { scope = "post", days } = (options ?? {}) as Record<string, unknown>;
+  if (scope !== "post" && scope !== "account") {
+    throw invalid('scope must be "post" or "account"');
+  }
+  if (days === undefined) return { scope };
+  if (
+    typeof days !== "number" ||
+    !Number.isInteger(days) ||
+    days < 1 ||
+    days > IGNORE_COMMENTS_MAX_DAYS
+  ) {
+    throw invalid(
+      `days must be an integer from 1 to ${IGNORE_COMMENTS_MAX_DAYS}`,
+    );
+  }
+  return { scope, days };
+}
+
 /** A private reply to a comment. Instagram only. */
 export function validatePrivateReply(
   channel: MessagingChannel,

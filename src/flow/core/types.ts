@@ -345,6 +345,22 @@ export interface FlowMsgPrivateReplyNode extends FlowNodeBase {
   onError?: string;
 }
 
+/**
+ * Instagram: ignores the further comments of the person whose comment started
+ * the flow (or, for `scope: "account"`, of the person of the conversation).
+ * `scope` is `post` (default) or `account`; `days` is an integer from 1 to 365,
+ * absent means forever. It sends no message and adds nothing to the chat
+ * history. Without a comment for `scope: "post"` it takes `onError` with
+ * `MSG_NO_COMMENT`.
+ */
+export interface FlowMsgIgnoreCommentsNode extends FlowNodeBase {
+  type: "msg_ignore_comments";
+  scope?: "post" | "account";
+  days?: number;
+  next: string;
+  onError?: string;
+}
+
 /** Telegram: sends a message with a button that opens the call page. */
 export interface FlowTgCallButtonNode extends FlowNodeBase {
   type: "tg_call_button";
@@ -483,6 +499,7 @@ export type FlowNode =
   | FlowWaCallPermissionNode
   | FlowMsgSendTextNode
   | FlowMsgPrivateReplyNode
+  | FlowMsgIgnoreCommentsNode
   | FlowMsgListenNode
   | FlowTgCallButtonNode
   | FlowSubflowNode

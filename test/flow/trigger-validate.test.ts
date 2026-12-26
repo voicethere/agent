@@ -37,6 +37,14 @@ const priv = (id: string, text: string, next: string): any => ({
   next,
   onError: "bye",
 });
+const ign = (id: string, next: string): any => ({
+  id,
+  type: "msg_ignore_comments",
+  scope: "post",
+  days: 30,
+  next,
+  onError: "bye",
+});
 const trigger = (
   id: string,
   name: string,
@@ -84,6 +92,33 @@ describe("trigger_entry: channel rules behind the entry", () => {
     ]);
     expect(r.errors[0]!.message).toContain("go");
     expect(r.errors[0]!.message).toContain("telegram");
+  });
+
+  it("msg_ignore_comments behind a trigger follows the channel table: Instagram only", () => {
+    const bad = validateFlow(
+      flow(["telegram"], [trigger("t", "go", "ig"), ign("ig", "bye")]),
+    );
+    expect(bad.errors).toEqual([
+      expect.objectContaining({
+        code: "FLOW_NODE_UNSUPPORTED_ON_CHANNEL",
+        nodeId: "ig",
+      }),
+    ]);
+    const mixed = validateFlow(
+      flow(
+        ["instagram", "telegram"],
+        [trigger("t", "go", "ig"), ign("ig", "bye")],
+      ),
+    );
+    expect(mixed.errors).toEqual([]);
+    expect(chanWarn(mixed)).toEqual([
+      expect.objectContaining({ nodeId: "ig" }),
+    ]);
+    expect(chanWarn(mixed)[0]!.message).toMatch(/telegram/);
+    const ok = validateFlow(
+      flow(["instagram"], [trigger("t", "go", "ig"), ign("ig", "bye")]),
+    );
+    expect([...ok.errors, ...ok.warnings]).toEqual([]);
   });
 
   it("the same node in a WhatsApp + Telegram flow is a warning that names telegram", () => {
@@ -515,12 +550,21 @@ function rng(seed: number): () => number {
   };
 }
 
-type Kind = "text" | "tpl" | "priv" | "priv_long" | "btn5" | "btn9" | "btn_mix";
+type Kind =
+  | "text"
+  | "tpl"
+  | "priv"
+  | "priv_long"
+  | "ignore"
+  | "btn5"
+  | "btn9"
+  | "btn_mix";
 const KINDS: Kind[] = [
   "text",
   "tpl",
   "priv",
   "priv_long",
+  "ignore",
   "btn5",
   "btn9",
   "btn_mix",
@@ -530,6 +574,7 @@ const SUPPORT: Record<Kind, string[]> = {
   tpl: ["whatsapp"],
   priv: ["instagram"],
   priv_long: ["instagram"],
+  ignore: ["instagram"],
   btn5: ["whatsapp", "telegram"],
   btn9: ["whatsapp", "telegram"],
   btn_mix: ["whatsapp", "telegram"],
@@ -539,6 +584,7 @@ const OVER: Record<Kind, string[]> = {
   tpl: [],
   priv: [],
   priv_long: ["instagram"],
+  ignore: [],
   btn5: ["whatsapp"],
   btn9: ["whatsapp", "telegram"],
   // 5 buttons break the WhatsApp count, one 70-byte id breaks Telegram's id limit.
@@ -556,6 +602,8 @@ function mk(kind: Kind, id: string, next: string, err: string): any {
       return { ...priv(id, "hi", next), onError: err };
     case "priv_long":
       return { ...priv(id, "x".repeat(1001), next), onError: err };
+    case "ignore":
+      return { ...ign(id, next), onError: err };
     case "btn5":
       return { ...buttons(id, 5, next), onError: err };
     case "btn9":

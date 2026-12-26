@@ -223,6 +223,7 @@ function targetsOf(n: FlowNode, b: string): { path: string; target: string }[] {
       break;
     case "msg_send_text":
     case "msg_private_reply":
+    case "msg_ignore_comments":
     case "tg_call_button":
     case "msg_send_voice":
     case "msg_reply":
@@ -811,6 +812,7 @@ export function validateFlow(
   const errorCapable = new Set([
     "msg_send_text",
     "msg_private_reply",
+    "msg_ignore_comments",
     "tg_call_button",
     "msg_send_voice",
     "msg_reply",

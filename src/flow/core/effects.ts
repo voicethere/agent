@@ -96,6 +96,15 @@ export interface FlowEffects {
    */
   sendPrivateReply?(text: string, o: { turnId: string }): Promise<void>;
   /**
+   * Instagram: ignore the further comments of the person of the turn. Sends no
+   * message. Resolves when the platform accepted the rule; rejects with an
+   * error carrying `code` (`MSG_NO_COMMENT` for `post` without a comment).
+   */
+  ignoreComments?(
+    options: { scope: "post" | "account"; days?: number },
+    o: { turnId: string },
+  ): Promise<void>;
+  /**
    * A Telegram message with a button that opens the call page. Resolves after
    * the channel accepted it; rejects with an error carrying `code`. Absent
    * outside Telegram.

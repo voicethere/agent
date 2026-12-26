@@ -276,6 +276,15 @@ type CompiledNodeBody =
       onError: number | undefined;
     }
   | {
+      type: "msg_ignore_comments";
+      id: string;
+      /** Not `scope`: compiled nodes carry their sub-flow name there. */
+      ignoreScope: "post" | "account";
+      days: number | undefined;
+      next: number;
+      onError: number | undefined;
+    }
+  | {
       type: "tg_call_button";
       id: string;
       text: TemplatePart[];
@@ -702,6 +711,15 @@ export function compileFlow(flow: FlowDocument): CompiledFlow {
           type: "msg_private_reply",
           id: n.id,
           text: parseTemplate(n.text),
+          next: ix(n.next),
+          onError: errTarget(n.onError),
+        };
+      case "msg_ignore_comments":
+        return {
+          type: "msg_ignore_comments",
+          id: n.id,
+          ignoreScope: n.scope ?? "post",
+          days: n.days,
           next: ix(n.next),
           onError: errTarget(n.onError),
         };

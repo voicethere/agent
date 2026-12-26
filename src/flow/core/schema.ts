@@ -173,6 +173,12 @@ export const FLOW_NODE_SCHEMAS: Record<string, JsonSchema> = {
     next: TARGET,
     onError: TARGET,
   }),
+  msg_ignore_comments: node("msg_ignore_comments", ["next"], {
+    scope: { enum: ["post", "account"] },
+    days: { type: "integer", minimum: 1, maximum: 365 },
+    next: TARGET,
+    onError: TARGET,
+  }),
   tg_call_button: node("tg_call_button", ["text", "buttonLabel", "next"], {
     // sendMessage text limit (core.telegram.org/bots/api#sendmessage).
     text: { type: "string", maxLength: 4096 },

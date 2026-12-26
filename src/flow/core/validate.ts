@@ -22,6 +22,7 @@ import {
   isLiteralReplyMode,
   isMessagingChannel,
   isoDurationMs,
+  nodeSupportsChannel,
   type FlowChannelLimits,
 } from "./channel-support.js";
 import { DIAL_NUMBER_RE } from "./dial.js";
@@ -793,6 +794,17 @@ export function validateFlow(
     path: string;
     qid: string;
   }
+  /** One thing a channel walk found at a node. */
+  type WalkFinding =
+    | { kind: "unsupported"; n: FlowNode; own?: Entry; at?: Entry }
+    | {
+        kind: "limit";
+        n: FlowNode;
+        own: Entry;
+        suffix: string;
+        message: string;
+      }
+    | { kind: "speak"; n: FlowNode; own?: Entry; at?: Entry };
   const entries: Entry[] = [];
   const calls: { from: Scope; to: string; loop: boolean }[] = [];
   const loopRefs: { sc: Scope; path: string; qid: string }[] = [];
@@ -1433,96 +1445,289 @@ export function validateFlow(
     checkTriggerEntries(new Set(servedBy.keys()));
     // Node support per channel, through entries, sub-flows and loops.
     const reported = new Set<string>();
-    for (const r of roots) {
+    const reportRoot = (channel: FlowChannel, f: WalkFinding): void => {
+      if (f.kind === "unsupported") {
+        const { n, own, at } = f;
+        const target = at ?? own;
+        const rk = `${channel}\u0000${target?.qid ?? ""}`;
+        if (target && !reported.has(rk)) {
+          reported.add(rk);
+          err(
+            "FLOW_NODE_UNSUPPORTED_ON_CHANNEL",
+            at
+              ? `This call reaches a "${n.type}" node, which does not run on ${channel}`
+              : `A "${n.type}" node does not run on ${channel}`,
+            at ? at.path : (own?.path ?? ""),
+            target.qid,
+          );
+        }
+      } else if (f.kind === "limit") {
+        const { own, suffix, message } = f;
+        const lk = `limit\u0000${own.qid}\u0000${suffix}\u0000${message}`;
+        if (reported.has(lk)) return;
+        reported.add(lk);
+        err(
+          "FLOW_SCHEMA",
+          `${message} on ${channel}`,
+          `${own.path}${suffix}`,
+          own.qid,
+        );
+      } else {
+        const { own, at } = f;
+        // The reply is stored as text; "speak" has no voice to use here.
+        const target = at ?? own;
+        const rk = `speak\u0000${target?.qid ?? ""}`;
+        if (target && !reported.has(rk)) {
+          reported.add(rk);
+          issue(
+            warnings,
+            "FLOW_LLM_SPEAK_UNSERVED_ON_CHANNEL",
+            at
+              ? `This call reaches an "llm" node with speak on, which has no voice on ${channel}`
+              : `An "llm" node with speak on has no voice on ${channel}`,
+            at ? at.path : (own?.path ?? ""),
+            target.qid,
+          );
+        }
+      }
+    };
+    /**
+     * Walks the graph for one channel from `from` in scope `scopeName`
+     * (`at` is the entry whose call the walk starts in), through sub-flows
+     * and loops, and hands every finding to `report`.
+     */
+    const walkRoot = (
+      channel: FlowChannel,
+      scopeName: string,
+      from: number[],
+      at: Entry | undefined,
+      report: (f: WalkFinding) => void,
+    ): void => {
       const seen = new Set<string>();
       const walk = (
-        scopeName: string,
-        from: number[],
-        at: Entry | undefined,
+        scope: string,
+        start: number[],
+        callAt: Entry | undefined,
       ): void => {
-        const g = graphs.get(scopeName);
+        const g = graphs.get(scope);
         if (!g) return;
-        const queue = [...from];
+        const queue = [...start];
         while (queue.length > 0) {
           const i = queue.shift()!;
-          const key = `${at?.qid ?? ""}\u0000${scopeName}\u0000${i}`;
+          const key = `${callAt?.qid ?? ""}\u0000${scope}\u0000${i}`;
           if (seen.has(key)) continue;
           seen.add(key);
           const n = g.nodes[i]!;
           const own = entries.find((x) => x.sc === g.sc && x.n === n);
-          if (!flowNodeSupportsChannel(n, r.channel)) {
-            const target = at ?? own;
-            const rk = `${r.channel}\u0000${target?.qid ?? ""}`;
-            if (target && !reported.has(rk)) {
-              reported.add(rk);
-              err(
-                "FLOW_NODE_UNSUPPORTED_ON_CHANNEL",
-                at
-                  ? `This call reaches a "${n.type}" node, which does not run on ${r.channel}`
-                  : `A "${n.type}" node does not run on ${r.channel}`,
-                at ? at.path : (own?.path ?? ""),
-                target.qid,
-              );
-            }
+          if (!flowNodeSupportsChannel(n, channel)) {
+            report({ kind: "unsupported", n, own, at: callAt });
           }
-          const lim = FLOW_CHANNEL_LIMITS[r.channel];
-          if (own && lim && flowNodeSupportsChannel(n, r.channel)) {
+          const lim = FLOW_CHANNEL_LIMITS[channel];
+          if (own && lim && flowNodeSupportsChannel(n, channel)) {
             for (const li of msgLimitIssues(n, lim)) {
-              const lk = `limit\u0000${own.qid}\u0000${li.suffix}\u0000${li.message}`;
-              if (reported.has(lk)) continue;
-              reported.add(lk);
-              err(
-                "FLOW_SCHEMA",
-                `${li.message} on ${r.channel}`,
-                `${own.path}${li.suffix}`,
-                own.qid,
-              );
+              report({
+                kind: "limit",
+                n,
+                own,
+                suffix: li.suffix,
+                message: li.message,
+              });
             }
           }
           if (
-            isMessagingChannel(r.channel) &&
+            isMessagingChannel(channel) &&
             n.type === "llm" &&
             n.speak === true
           ) {
-            // The reply is stored as text; "speak" has no voice to use here.
-            const target = at ?? own;
-            const rk = `speak\u0000${target?.qid ?? ""}`;
-            if (target && !reported.has(rk)) {
-              reported.add(rk);
-              issue(
-                warnings,
-                "FLOW_LLM_SPEAK_UNSERVED_ON_CHANNEL",
-                at
-                  ? `This call reaches an "llm" node with speak on, which has no voice on ${r.channel}`
-                  : `An "llm" node with speak on has no voice on ${r.channel}`,
-                at ? at.path : (own?.path ?? ""),
-                target.qid,
-              );
-            }
+            report({ kind: "speak", n, own, at: callAt });
           }
           if (n.type === "subflow" || n.type === "loop") {
             const cg = graphs.get(n.flow);
             const cs = cg?.byId.get(cg.sc.start);
-            if (cg && cs !== undefined) walk(n.flow, [cs], at ?? own);
+            if (cg && cs !== undefined) walk(n.flow, [cs], callAt ?? own);
           }
           queue.push(...g.adj[i]!);
         }
       };
+      walk(scopeName, from, at);
+    };
+    for (const r of roots) {
+      const report = (f: WalkFinding): void => reportRoot(r.channel, f);
       const main = graphs.get("");
       if (!main) continue;
       if (!r.e) {
         const s0 = main.byId.get(flow.start);
-        if (s0 !== undefined) walk("", [s0], undefined);
+        if (s0 !== undefined) walkRoot(r.channel, "", [s0], undefined, report);
         continue;
       }
       const n = r.e.n as Extract<FlowNode, { type: "channel_entry" }>;
       if (n.subflow !== undefined) {
         const cg = graphs.get(n.subflow);
         const cs = cg?.byId.get(cg.sc.start);
-        if (cg && cs !== undefined) walk(n.subflow, [cs], r.e);
+        if (cg && cs !== undefined) {
+          walkRoot(r.channel, n.subflow, [cs], r.e, report);
+        }
       } else {
         const i = main.byId.get(n.id);
-        if (i !== undefined) walk("", [i], undefined);
+        if (i !== undefined) walkRoot(r.channel, "", [i], undefined, report);
+      }
+    }
+    // Behind a trigger entry: the automation that starts it is unknown, so a
+    // finding is an error only when no served channel could run the node.
+    const triggerChannels = [...servedBy.keys()].filter((c) =>
+      nodeSupportsChannel("trigger_entry", c),
+    );
+    const main = graphs.get("");
+    if (triggerChannels.length === 0 || !main) return;
+    const list = (cs: readonly FlowChannel[]): string => cs.join(", ");
+    for (const e of triggerEntryNodes) {
+      const n = e.n as Extract<FlowNode, { type: "trigger_entry" }>;
+      let scope = "";
+      let from: number | undefined = main.byId.get(n.id);
+      let at: Entry | undefined;
+      if (n.subflow !== undefined) {
+        const cg = graphs.get(n.subflow);
+        scope = n.subflow;
+        from = cg?.byId.get(cg.sc.start);
+        at = e;
+      }
+      if (from === undefined) continue;
+      const unsupported = new Map<
+        string,
+        { f: Extract<WalkFinding, { kind: "unsupported" }>; on: FlowChannel[] }
+      >();
+      const limits = new Map<
+        string,
+        {
+          f: Extract<WalkFinding, { kind: "limit" }>;
+          on: { channel: FlowChannel; message: string }[];
+        }
+      >();
+      const speaks = new Map<
+        string,
+        { f: Extract<WalkFinding, { kind: "speak" }>; on: FlowChannel[] }
+      >();
+      for (const c of triggerChannels) {
+        walkRoot(c, scope, [from], at, (f) => {
+          if (f.kind === "unsupported") {
+            const target = f.at ?? f.own;
+            if (!target) return;
+            const k = `${target.qid}\u0000${f.own?.qid ?? ""}`;
+            const hit = unsupported.get(k) ?? { f, on: [] };
+            if (!hit.on.includes(c)) hit.on.push(c);
+            unsupported.set(k, hit);
+          } else if (f.kind === "limit") {
+            const k = `${f.own.qid}\u0000${f.suffix}`;
+            const hit = limits.get(k) ?? { f, on: [] };
+            if (!hit.on.some((x) => x.channel === c)) {
+              hit.on.push({ channel: c, message: f.message });
+            }
+            limits.set(k, hit);
+          } else {
+            const target = f.at ?? f.own;
+            if (!target) return;
+            const hit = speaks.get(target.qid) ?? { f, on: [] };
+            if (!hit.on.includes(c)) hit.on.push(c);
+            speaks.set(target.qid, hit);
+          }
+        });
+      }
+      // An error on a call wins over a warning on the same call.
+      const warned = new Set<string>();
+      const bySeverity = [...unsupported.values()].sort(
+        (x, y) => y.on.length - x.on.length,
+      );
+      for (const { f, on } of bySeverity) {
+        const target = (f.at ?? f.own)!;
+        const qid = target.qid;
+        // Already an error from a channel root: not reported twice.
+        if (
+          [...servedBy.keys()].some((c) => reported.has(`${c}\u0000${qid}`))
+        ) {
+          continue;
+        }
+        const where = f.at
+          ? `${f.at === e ? "Through its sub-flow" : "Through this call"}, a "${f.n.type}" node behind trigger entry "${n.name}"`
+          : `A "${f.n.type}" node behind trigger entry "${n.name}"`;
+        const message = `${where} does not run on ${list(on)}`;
+        if (on.length === triggerChannels.length) {
+          for (const c of triggerChannels) reported.add(`${c}\u0000${qid}`);
+          err(
+            "FLOW_NODE_UNSUPPORTED_ON_CHANNEL",
+            message,
+            f.at ? f.at.path : (f.own?.path ?? ""),
+            qid,
+          );
+        } else if (!warned.has(`${qid}\u0000${message}`)) {
+          warned.add(`${qid}\u0000${message}`);
+          issue(
+            warnings,
+            "FLOW_TRIGGER_NODE_CHANNEL",
+            message,
+            f.at ? f.at.path : (f.own?.path ?? ""),
+            qid,
+          );
+        }
+      }
+      // A node is an error when the channels it fails on, over unsupported
+      // plus all its limits, cover every channel that can receive the trigger;
+      // with one working channel its limit findings stay warnings.
+      const limitsByNode = new Map<
+        string,
+        typeof limits extends Map<string, infer V> ? V[] : never
+      >();
+      for (const hit of limits.values()) {
+        const list0 = limitsByNode.get(hit.f.own.qid) ?? [];
+        list0.push(hit);
+        limitsByNode.set(hit.f.own.qid, list0);
+      }
+      for (const hits of limitsByNode.values()) {
+        const node = hits[0]!.f;
+        const failing = new Set<FlowChannel>();
+        for (const u of unsupported.values()) {
+          if (u.f.own === node.own) for (const c of u.on) failing.add(c);
+        }
+        for (const h of hits) for (const x of h.on) failing.add(x.channel);
+        const covered = triggerChannels.every((c) => failing.has(c));
+        for (const { f, on } of hits) {
+          const keys = on.map(
+            (x) => `limit\u0000${f.own.qid}\u0000${f.suffix}\u0000${x.message}`,
+          );
+          // Already an error from a channel root or an earlier entry.
+          if (keys.some((k) => reported.has(k))) continue;
+          const what = on.map((x) => `${x.message} on ${x.channel}`).join("; ");
+          if (covered) {
+            for (const k of keys) reported.add(k);
+            err(
+              "FLOW_SCHEMA",
+              `${what} (behind trigger entry "${n.name}")`,
+              `${f.own.path}${f.suffix}`,
+              f.own.qid,
+            );
+          } else {
+            issue(
+              warnings,
+              "FLOW_TRIGGER_NODE_CHANNEL",
+              `${what} (behind trigger entry "${n.name}")`,
+              `${f.own.path}${f.suffix}`,
+              f.own.qid,
+            );
+          }
+        }
+      }
+      for (const [qid, { f, on }] of speaks) {
+        const rk = `speak\u0000${qid}`;
+        if (reported.has(rk)) continue;
+        reported.add(rk);
+        issue(
+          warnings,
+          "FLOW_LLM_SPEAK_UNSERVED_ON_CHANNEL",
+          f.at
+            ? `${f.at === e ? "Its sub-flow reaches" : "This call reaches"} an "llm" node with speak on, which has no voice on ${list(on)}`
+            : `An "llm" node with speak on has no voice on ${list(on)}`,
+          f.at ? f.at.path : (f.own?.path ?? ""),
+          qid,
+        );
       }
     }
   };

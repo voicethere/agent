@@ -218,7 +218,7 @@ export interface LlmAgentLinksConfig {
 }
 
 export const LLM_AGENT_CONFIG_DEFAULTS = {
-  maxOutputTokens: 512,
+  maxOutputTokens: 1024,
   greetingInterruptible: false,
   bargeInMode: "project",
   speechDuringNonInterruptible: "answer_after",
@@ -1195,7 +1195,7 @@ export const LLM_AGENT_CONFIG_JSON_SCHEMA = {
       type: "integer",
       minimum: 1,
       maximum: 8192,
-      default: 512,
+      default: LLM_AGENT_CONFIG_DEFAULTS.maxOutputTokens,
       description:
         "Output token cap per LLM call. Thinking models count hidden reasoning against maxOutputTokens; keep spoken replies short in the prompt, not with a small cap. A reply cut off before anything was spoken fails the turn with LLM_OUTPUT_TRUNCATED.",
     },

@@ -27,6 +27,10 @@ Replace or add `##` sections in `knowledge/lessons.md`. A lesson is easiest to f
 
 To teach another language, change `prompt.md` and the project's voice language (see `/docs/spoken-language` in the VoiceThere docs), then write the lessons in that language.
 
+## Output token cap
+
+`maxOutputTokens` is 1024 in `voicethere.llm.json`. Thinking models count hidden reasoning against `maxOutputTokens`, so keep spoken replies short in the prompt, not with a small cap. A reply cut off by the cap before anything was spoken ends the turn with `LLM_OUTPUT_TRUNCATED` and the fallback text.
+
 ## Cost
 
 Measured on VoiceThere's demo: see the use-case page.

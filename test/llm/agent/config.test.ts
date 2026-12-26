@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import {
+  LLM_AGENT_CONFIG_DEFAULTS,
   LLM_AGENT_CONFIG_JSON_SCHEMA,
   validateLlmAgentConfig,
 } from "../../../src/llm/agent/config.js";
@@ -164,6 +165,13 @@ describe("validateLlmAgentConfig", () => {
         ],
       }).ok,
     ).toBe(true);
+  });
+
+  it("the JSON schema default of maxOutputTokens equals the runtime default", () => {
+    expect(LLM_AGENT_CONFIG_DEFAULTS.maxOutputTokens).toBe(1024);
+    expect(
+      LLM_AGENT_CONFIG_JSON_SCHEMA.properties.maxOutputTokens.default,
+    ).toBe(LLM_AGENT_CONFIG_DEFAULTS.maxOutputTokens);
   });
 
   it("accepts and ignores $schema", () => {

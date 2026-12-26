@@ -297,6 +297,22 @@ describe("createLlmAgent", () => {
     expect(states).toEqual(["thinking", "speaking", "listening"]);
   });
 
+  it("sends maxOutputTokens 1024 when the config sets none", async () => {
+    const { requests } = await boot([[delta("Hi."), done("Hi.")]]);
+    say("hi");
+    await vi.waitFor(() => expect(requests).toHaveLength(1));
+    expect(requests[0].maxOutputTokens).toBe(1024);
+  });
+
+  it("sends the configured maxOutputTokens", async () => {
+    const { requests } = await boot([[delta("Hi."), done("Hi.")]], {
+      config: { maxOutputTokens: 300 },
+    });
+    say("hi");
+    await vi.waitFor(() => expect(requests).toHaveLength(1));
+    expect(requests[0].maxOutputTokens).toBe(300);
+  });
+
   it("the handler returns before the LLM stream finishes", async () => {
     const gate = deferred();
     const { handlers, requests } = await boot([
@@ -628,7 +644,7 @@ describe("createLlmAgent", () => {
           round: 2,
           outputTokens: 300,
           reasoningTokens: 290,
-          maxOutputTokens: 512,
+          maxOutputTokens: 1024,
           partial: false,
         },
       });

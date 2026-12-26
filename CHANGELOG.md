@@ -6,6 +6,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+## [0.67.0] - 2026-12-26
+
+### Changed
+
+- The default of `maxOutputTokens` is 1024 (was 512). It applies to every agent that does not set its own `maxOutputTokens` in `voicethere.llm.json`; the JSON schema, the `llm-language-tutor` template and the dashboard placeholder follow. The cap is a ceiling, so a model that answers briefly costs the same, but longer replies are now possible. Hidden reasoning of a thinking model counts against the cap, which is why a small one cut replies off. To keep the old limit, set `"maxOutputTokens": 512` in `voicethere.llm.json`. Projects on `^0.66.x` do not take this version until their owner upgrades.
+- The flow classifier asks for up to 1024 output tokens (was 200), which leaves a thinking model more room before its `choose_path` call. The route's own time limit (`timeoutMs`, 3 s by default) still applies. This was not measured with a thinking model.
+
 ## [0.66.2] - 2026-12-25
 
 ### Fixed

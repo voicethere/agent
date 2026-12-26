@@ -144,7 +144,7 @@ export interface ChannelLimits {
 }
 
 /**
- * Instagram and Facebook turns are text only: The platform sends text for both
+ * Instagram and Facebook turns are text only: the platform sends text for both
  * (and splits it), so buttons, lists and templates are off
  * (0 / false). A private reply is one message of up to 1000 bytes; it is not
  * split. Mirrors the platform's outbound limits for both channels. Give a

@@ -64,4 +64,60 @@ describe("session_start_ack announces the messaging channels", () => {
       expect(ack.messagingChannels).toEqual(ALL_MESSAGING_CHANNELS);
     },
   );
+
+  const sentTypes = (id: string) =>
+    capture.send.mock.calls
+      .map((c) => c[0] as { type: string; sessionId?: string })
+      .filter((m) => m.sessionId === id)
+      .map((m) => m.type);
+
+  it("a messaging session announces its channels before onSessionStart runs, and the ack comes after the handler", async () => {
+    let release!: () => void;
+    const handlerBlocked = new Promise<void>((r) => {
+      release = r;
+    });
+    const seenAtHandler: string[] = [];
+    defineAgent({
+      onSessionStart: async ({ sessionId }) => {
+        seenAtHandler.push(...sentTypes(sessionId));
+        await handlerBlocked;
+      },
+    });
+    capture.emit({
+      type: "session_start",
+      sessionId: "s2",
+      env: {},
+      channel: "facebook",
+    });
+    await vi.waitFor(() =>
+      expect(seenAtHandler).toContain("messaging_channels"),
+    );
+    const announced = capture.send.mock.calls
+      .map((c) => c[0] as Record<string, unknown>)
+      .find((m) => m.type === "messaging_channels")!;
+    expect(announced).toEqual({
+      type: "messaging_channels",
+      sessionId: "s2",
+      messagingChannels: ALL_MESSAGING_CHANNELS,
+    });
+    // The handler has not returned: no ack yet.
+    expect(sentTypes("s2")).not.toContain("session_start_ack");
+    release();
+    await ackOf("s2");
+  });
+
+  it.each([["a voice session", undefined]])(
+    "%s sends no messaging_channels",
+    async (_n, channel) => {
+      defineAgent({});
+      capture.emit({
+        type: "session_start",
+        sessionId: "s3",
+        env: {},
+        ...(channel ? { channel } : {}),
+      });
+      await ackOf("s3");
+      expect(sentTypes("s3")).not.toContain("messaging_channels");
+    },
+  );
 });

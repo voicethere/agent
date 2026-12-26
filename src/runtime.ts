@@ -2951,6 +2951,12 @@ async function handleParentMessage(
       // session a messaging one.
       if (isMessagingSessionChannel(message.channel)) {
         messagingChannelBySessionId.set(message.sessionId, message.channel);
+        // Before any start handler: the ack below comes only after they returned.
+        sendParentMessage({
+          type: "messaging_channels",
+          sessionId: message.sessionId,
+          messagingChannels: SERVED_MESSAGING_CHANNELS,
+        });
       }
       peerEnvBySessionId.set(message.sessionId, message.env);
       recordingAvailableBySessionId.set(

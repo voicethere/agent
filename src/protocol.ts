@@ -69,6 +69,7 @@ export type ParentToChildMessage =
  */
 export type ChildToParentMessage =
   | SessionStartAckMessage
+  | MessagingChannelsMessage
   | RealtimeSessionConfigMessage
   | RealtimeToolResultMessage
   | FlowErrorMessage
@@ -285,6 +286,21 @@ export interface SessionEndMessage {
   sessionId: string;
   /** The participant that left. Absent on older runners. */
   client?: ClientInfo;
+}
+
+/**
+ * Sent once per messaging session, right after {@link SessionStartMessage} arrives and
+ * before any start handler runs: the messaging channels this agent version serves. The
+ * same list also comes with {@link SessionStartAckMessage}, which is sent only after the
+ * handlers returned; a runner that acts on whichever arrives first does not wait for a
+ * slow handler. A runner that does not know this message ignores it. Absent on older
+ * agents.
+ */
+export interface MessagingChannelsMessage {
+  type: "messaging_channels";
+  sessionId: string;
+  /** Always whole: the channels of the shared channel list. */
+  messagingChannels: Array<"whatsapp" | "telegram" | "instagram" | "facebook">;
 }
 
 /**

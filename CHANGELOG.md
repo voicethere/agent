@@ -12,7 +12,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 - `facebook` is a messaging session channel and a flow channel. A flow can list `facebook` in `channels`, and an agent's `onMessage` runs for Messenger and Facebook comment conversations. Facebook is text only, like Instagram: buttons, lists, media, voice notes and templates are refused, and the flow validator reports `FLOW_NODE_UNSUPPORTED_ON_CHANNEL` naming `facebook`.
 - `sendPrivateReply` and the flow node `msg_private_reply` also work on Facebook comments. The text is limited to 1000 bytes (UTF-8) and is not split.
 - `facebook` is a contact identity kind and a `getContactHistory` channel, and `proposeContactLink` accepts `kind: "facebook"`.
-- `session_start_ack` carries `messagingChannels`, the messaging channels this agent version serves, on every ack. A runner that gets a conversation on a channel an older bundle did not announce can then refuse it, instead of running a handler that takes the channel for a voice session. An older runner ignores the field. A bundle without it serves `whatsapp`, `telegram` and `instagram`.
+- A messaging session announces the messaging channels this agent version serves, in a `messaging_channels` message sent when the session starts, before `onSessionStart` and the other start handlers run, and again as `messagingChannels` on every `session_start_ack`. A runner that gets a conversation on a channel an older bundle did not announce can then refuse it, instead of running a handler that takes the channel for a voice session, and it does not have to wait for a slow handler. An older runner ignores both. A bundle without them serves `whatsapp`, `telegram` and `instagram`.
 
 ### Changed
 

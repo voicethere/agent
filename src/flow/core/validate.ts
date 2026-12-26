@@ -1669,32 +1669,50 @@ export function validateFlow(
           );
         }
       }
-      for (const { f, on } of limits.values()) {
-        const keys = on.map(
-          (x) => `limit\u0000${f.own.qid}\u0000${f.suffix}\u0000${x.message}`,
-        );
-        // Already an error from a channel root or an earlier entry.
-        if (keys.some((k) => reported.has(k))) continue;
-        const can = triggerChannels.filter((c) =>
-          flowNodeSupportsChannel(f.n, c),
-        );
-        const what = on.map((x) => `${x.message} on ${x.channel}`).join("; ");
-        if (on.length === can.length) {
-          for (const k of keys) reported.add(k);
-          err(
-            "FLOW_SCHEMA",
-            `${what} (behind trigger entry "${n.name}")`,
-            `${f.own.path}${f.suffix}`,
-            f.own.qid,
+      // A node is an error when the channels it fails on, over unsupported
+      // plus all its limits, cover every channel that can receive the trigger;
+      // with one working channel its limit findings stay warnings.
+      const limitsByNode = new Map<
+        string,
+        typeof limits extends Map<string, infer V> ? V[] : never
+      >();
+      for (const hit of limits.values()) {
+        const list0 = limitsByNode.get(hit.f.own.qid) ?? [];
+        list0.push(hit);
+        limitsByNode.set(hit.f.own.qid, list0);
+      }
+      for (const hits of limitsByNode.values()) {
+        const node = hits[0]!.f;
+        const failing = new Set<FlowChannel>();
+        for (const u of unsupported.values()) {
+          if (u.f.own === node.own) for (const c of u.on) failing.add(c);
+        }
+        for (const h of hits) for (const x of h.on) failing.add(x.channel);
+        const covered = triggerChannels.every((c) => failing.has(c));
+        for (const { f, on } of hits) {
+          const keys = on.map(
+            (x) => `limit\u0000${f.own.qid}\u0000${f.suffix}\u0000${x.message}`,
           );
-        } else {
-          issue(
-            warnings,
-            "FLOW_TRIGGER_NODE_CHANNEL",
-            `${what} (behind trigger entry "${n.name}")`,
-            `${f.own.path}${f.suffix}`,
-            f.own.qid,
-          );
+          // Already an error from a channel root or an earlier entry.
+          if (keys.some((k) => reported.has(k))) continue;
+          const what = on.map((x) => `${x.message} on ${x.channel}`).join("; ");
+          if (covered) {
+            for (const k of keys) reported.add(k);
+            err(
+              "FLOW_SCHEMA",
+              `${what} (behind trigger entry "${n.name}")`,
+              `${f.own.path}${f.suffix}`,
+              f.own.qid,
+            );
+          } else {
+            issue(
+              warnings,
+              "FLOW_TRIGGER_NODE_CHANNEL",
+              `${what} (behind trigger entry "${n.name}")`,
+              `${f.own.path}${f.suffix}`,
+              f.own.qid,
+            );
+          }
         }
       }
       for (const [qid, { f, on }] of speaks) {
@@ -1705,7 +1723,7 @@ export function validateFlow(
           warnings,
           "FLOW_LLM_SPEAK_UNSERVED_ON_CHANNEL",
           f.at
-            ? `This call reaches an "llm" node with speak on, which has no voice on ${list(on)}`
+            ? `${f.at === e ? "Its sub-flow reaches" : "This call reaches"} an "llm" node with speak on, which has no voice on ${list(on)}`
             : `An "llm" node with speak on has no voice on ${list(on)}`,
           f.at ? f.at.path : (f.own?.path ?? ""),
           qid,

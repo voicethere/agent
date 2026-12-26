@@ -466,6 +466,41 @@ describe("trigger_entry: findings through sub-flows", () => {
     );
     expect(sp).toHaveLength(1);
     expect(sp[0]!.message).toMatch(/on telegram$/);
+    expect(sp[0]!.message).toMatch(/^Its sub-flow reaches/);
+  });
+
+  it("a node that breaks a different limit on each channel is an error for both limits", () => {
+    const mix = buttons("bt", 5, "bye");
+    mix.buttons[0].id = "i".repeat(70);
+    const r = validateFlow(
+      flow(["whatsapp", "telegram"], [trigger("t", "go", "bt"), mix]),
+    );
+    expect(r.errors).toEqual([
+      expect.objectContaining({
+        code: "FLOW_SCHEMA",
+        nodeId: "bt",
+        path: "/nodes/2/buttons",
+        message: expect.stringMatching(/At most 3 buttons on whatsapp/),
+      }),
+      expect.objectContaining({
+        code: "FLOW_SCHEMA",
+        nodeId: "bt",
+        path: "/nodes/2/buttons/0/id",
+        message: expect.stringMatching(/Button id.* on telegram/),
+      }),
+    ]);
+    expect(chanWarn(r)).toEqual([]);
+  });
+
+  it("the same limit on one channel only stays a warning", () => {
+    const one = buttons("bt", 2, "bye");
+    one.buttons[0].id = "i".repeat(70);
+    const r = validateFlow(
+      flow(["whatsapp", "telegram"], [trigger("t", "go", "bt"), one]),
+    );
+    expect(r.errors).toEqual([]);
+    expect(codes(chanWarn(r))).toEqual(["FLOW_TRIGGER_NODE_CHANNEL"]);
+    expect(chanWarn(r)[0]!.message).toMatch(/on telegram \(behind/);
   });
 });
 
@@ -480,8 +515,16 @@ function rng(seed: number): () => number {
   };
 }
 
-type Kind = "text" | "tpl" | "priv" | "priv_long" | "btn5" | "btn9";
-const KINDS: Kind[] = ["text", "tpl", "priv", "priv_long", "btn5", "btn9"];
+type Kind = "text" | "tpl" | "priv" | "priv_long" | "btn5" | "btn9" | "btn_mix";
+const KINDS: Kind[] = [
+  "text",
+  "tpl",
+  "priv",
+  "priv_long",
+  "btn5",
+  "btn9",
+  "btn_mix",
+];
 const SUPPORT: Record<Kind, string[]> = {
   text: ["chat", "whatsapp", "telegram", "instagram"],
   tpl: ["whatsapp"],
@@ -489,6 +532,7 @@ const SUPPORT: Record<Kind, string[]> = {
   priv_long: ["instagram"],
   btn5: ["whatsapp", "telegram"],
   btn9: ["whatsapp", "telegram"],
+  btn_mix: ["whatsapp", "telegram"],
 };
 const OVER: Record<Kind, string[]> = {
   text: [],
@@ -497,6 +541,8 @@ const OVER: Record<Kind, string[]> = {
   priv_long: ["instagram"],
   btn5: ["whatsapp"],
   btn9: ["whatsapp", "telegram"],
+  // 5 buttons break the WhatsApp count, one 70-byte id breaks Telegram's id limit.
+  btn_mix: ["whatsapp", "telegram"],
 };
 const ALL_CHANNELS = ["chat", "whatsapp", "telegram", "instagram"];
 
@@ -514,6 +560,11 @@ function mk(kind: Kind, id: string, next: string, err: string): any {
       return { ...buttons(id, 5, next), onError: err };
     case "btn9":
       return { ...buttons(id, 9, next), onError: err };
+    case "btn_mix": {
+      const b = buttons(id, 5, next);
+      b.buttons[0].id = "i".repeat(70);
+      return { ...b, onError: err };
+    }
   }
 }
 
@@ -530,9 +581,16 @@ describe("trigger_entry: generated flows agree with a per-channel walk", () => {
       const served2 = [...new Set(served)].slice(0, 3);
       const subflows: Record<string, any> = {};
       const nodes: any[] = [];
-      const failing: boolean[] = [];
+      // Expected error node ids: the node itself when some channel can run it, else the call or entry that reaches it.
+      const expectedIds = new Set<string>();
       const fails = (k: Kind): boolean =>
         served2.every((c) => !SUPPORT[k].includes(c) || OVER[k].includes(c));
+      const note = (k: Kind, own: string, via: string): void => {
+        if (!fails(k)) return;
+        expectedIds.add(
+          SUPPORT[k].some((c) => served2.includes(c)) ? own : via,
+        );
+      };
       const nSubs = 1 + Math.floor(rand() * 2);
       const subKinds: Record<string, Kind[]> = {};
       for (let s = 0; s < nSubs; s++) {
@@ -553,7 +611,9 @@ describe("trigger_entry: generated flows agree with a per-channel walk", () => {
         if (style === 0) {
           const sname = `s${Math.floor(rand() * nSubs)}`;
           nodes.push(trigger(`t${t}`, `e${t}`, undefined, sname));
-          failing.push(subKinds[sname]!.some(fails));
+          subKinds[sname]!.forEach((k, i) =>
+            note(k, `${sname}/n${i}`, `t${t}`),
+          );
         } else {
           const ks = Array.from({ length: 1 + Math.floor(rand() * 2) }, () =>
             pick(KINDS),
@@ -569,24 +629,24 @@ describe("trigger_entry: generated flows agree with a per-channel walk", () => {
           let idx = 0;
           const nextId = (): string =>
             idx + 1 < total ? `t${t}_${idx + 1}` : "bye";
-          ks.forEach((k, i) => {
+          ks.forEach((k) => {
             chain.push(mk(k, `t${t}_${idx}`, nextId(), "bye"));
+            note(k, `t${t}_${idx}`, `t${t}_${idx}`);
             idx++;
-            void i;
           });
           called.forEach((c) => {
             chain.push(call(`t${t}_${idx}`, c, nextId()));
+            subKinds[c]!.forEach((k, i) =>
+              note(k, `${c}/n${i}`, `t${t}_${idx}`),
+            );
             idx++;
           });
           nodes.push(trigger(`t${t}`, `e${t}`, `t${t}_0`), ...chain);
-          failing.push(
-            ks.some(fails) || called.some((c) => subKinds[c]!.some(fails)),
-          );
         }
       }
       const doc = flow(served2, nodes, { subflows });
       const r = validateFlow(doc);
-      const expected = failing.some(Boolean);
+      const expected = expectedIds.size > 0;
       const unexpected = r.errors.filter(
         (e) =>
           e.code !== "FLOW_NODE_UNSUPPORTED_ON_CHANNEL" &&
@@ -602,10 +662,11 @@ describe("trigger_entry: generated flows agree with a per-channel walk", () => {
       expect(r.errors, JSON.stringify(doc)).toHaveLength(
         limitOrUnsupported.length,
       );
+      // per node: the same set of error nodes, not only the same yes or no
       expect(
-        limitOrUnsupported.length > 0,
+        [...new Set(limitOrUnsupported.map((e) => e.nodeId))].sort(),
         JSON.stringify({ doc, served2 }),
-      ).toBe(expected);
+      ).toEqual([...expectedIds].sort());
       for (const i of [...r.errors, ...r.warnings]) {
         for (const c of ALL_CHANNELS) {
           const n = i.message.match(new RegExp(`\\b${c}\\b`, "g"))?.length ?? 0;

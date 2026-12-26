@@ -1555,6 +1555,23 @@ export class FlowSession {
           done(node.next);
           break;
         }
+        case "msg_ignore_comments": {
+          // No message and no history entry: the rule is not a turn of the chat.
+          const options: { scope: "post" | "account"; days?: number } = {
+            scope: node.ignoreScope,
+            ...(node.days !== undefined ? { days: node.days } : {}),
+          };
+          const r = await this.sendVia(seq, node.type, () =>
+            this.fx.ignoreComments?.(options, { turnId: this.turnId }),
+          );
+          if (r.k === "stale") return;
+          if (r.k === "err") {
+            fail(r.code);
+            break;
+          }
+          done(node.next);
+          break;
+        }
         case "tg_call_button": {
           const text = this.render(node.text);
           const label = this.render(node.buttonLabel);

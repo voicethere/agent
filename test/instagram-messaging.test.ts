@@ -21,6 +21,7 @@ import {
   sendButtons,
   sendMedia,
   sendPrivateReply,
+  ignoreComments,
   sendVoice,
   setMessagingStateProvider,
 } from "../src/runtime.js";
@@ -210,6 +211,92 @@ describe("instagram messaging runtime", () => {
     },
   );
 
+  it("ignoreComments sends kind ignore_comments with scope post by default and resolves to nothing", async () => {
+    let result: unknown = "pending";
+    defineAgent({
+      onMessage: (ctx) => {
+        void ignoreComments(ctx.sessionId).then((r) => {
+          result = r;
+        });
+      },
+    });
+    capture.emit(inbound);
+    await vi.waitFor(() => expect(sentOf("messaging_send")).toHaveLength(1));
+    const req = sentOf("messaging_send")[0]!;
+    expect(req).toStrictEqual({
+      type: "messaging_send",
+      sessionId: "s1",
+      requestId: expect.any(String),
+      kind: "ignore_comments",
+      payload: { scope: "post" },
+    });
+    answer(req, { ok: true, messageId: "ig-1", status: "applied" });
+    await vi.waitFor(() => expect(result).toBeUndefined());
+    expect(messaging.ignoreComments).toBe(ignoreComments);
+  });
+
+  it("ignoreComments sends scope and days as given", async () => {
+    defineAgent({
+      onMessage: (ctx) => {
+        void ignoreComments(ctx.sessionId, {
+          scope: "account",
+          days: 365,
+        }).catch(() => undefined);
+      },
+    });
+    capture.emit(inbound);
+    await vi.waitFor(() => expect(sentOf("messaging_send")).toHaveLength(1));
+    expect(sentOf("messaging_send")[0]).toMatchObject({
+      kind: "ignore_comments",
+      payload: { scope: "account", days: 365 },
+    });
+  });
+
+  it("ignoreComments rejects with the gateway code", async () => {
+    let error: { code?: string } | undefined;
+    defineAgent({
+      onMessage: (ctx) => {
+        void ignoreComments(ctx.sessionId).catch((e) => {
+          error = e;
+        });
+      },
+    });
+    capture.emit(inbound);
+    await vi.waitFor(() => expect(sentOf("messaging_send")).toHaveLength(1));
+    answer(sentOf("messaging_send")[0]!, { ok: false, code: "MSG_NO_COMMENT" });
+    await vi.waitFor(() => expect(error?.code).toBe("MSG_NO_COMMENT"));
+  });
+
+  it.each([
+    ["telegram", undefined, "MSG_UNSUPPORTED_ON_CHANNEL"],
+    ["whatsapp", undefined, "MSG_UNSUPPORTED_ON_CHANNEL"],
+    ["instagram", { scope: "thread" }, "MSG_INVALID_MESSAGE"],
+    ["instagram", { scope: 1 }, "MSG_INVALID_MESSAGE"],
+    ["instagram", { days: 0 }, "MSG_INVALID_MESSAGE"],
+    ["instagram", { days: 366 }, "MSG_INVALID_MESSAGE"],
+    ["instagram", { days: 1.5 }, "MSG_INVALID_MESSAGE"],
+    ["instagram", { days: "7" }, "MSG_INVALID_MESSAGE"],
+    ["instagram", { days: null }, "MSG_INVALID_MESSAGE"],
+  ])(
+    "ignoreComments on %s with %j throws %s before any IPC",
+    async (channel, options, code) => {
+      let error: { code?: string } | undefined;
+      defineAgent({
+        onMessage: async (ctx) => {
+          await ignoreComments(ctx.sessionId, options as any).catch((e) => {
+            error = e;
+          });
+        },
+      });
+      capture.emit({ ...inbound, channel });
+      await vi.waitFor(() =>
+        expect(sentOf("messaging_turn_done")).toHaveLength(1),
+      );
+      expect(error?.code).toBe(code);
+      expect(sentOf("messaging_send")).toHaveLength(0);
+    },
+  );
+
   it("sendPrivateReply sends a text of exactly 1000 bytes", async () => {
     const text = "é".repeat(500);
     defineAgent({
@@ -304,6 +391,53 @@ describe("instagram messaging runtime", () => {
       const done = sentOf("messaging_turn_done")[0]!;
       expect(done.error).toBeUndefined();
       expect(done.flowState).toMatchObject({ nodeId: "ask" });
+      expect(sentOf("messaging_send")).toHaveLength(1);
+    });
+
+    it("msg_ignore_comments sends ignore_comments, nothing else, and the turn waits", async () => {
+      const flow = {
+        ...commentFlow,
+        nodes: [
+          { id: "ask", type: "msg_listen", next: "bye" },
+          { id: "t", type: "trigger_entry", name: "comment", next: "ig" },
+          {
+            id: "ig",
+            type: "msg_ignore_comments",
+            scope: "account",
+            days: 7,
+            next: "ask",
+            onError: "bye",
+          },
+          { id: "bye", type: "end", reason: "done" },
+        ],
+      };
+      expect(validateFlow(flow).errors).toEqual([]);
+      defineAgent(
+        createFlowAgent({
+          flow,
+          effectsFactory: () => makeHarness().effects,
+          provider: {} as any,
+          env: () => ({}),
+        }),
+      );
+      capture.emit({
+        type: "session_start",
+        sessionId: "s1",
+        env: { SESSION_ID: "s1" },
+        channel: "instagram",
+      });
+      capture.emit(comment);
+      await vi.waitFor(() => expect(sentOf("messaging_send")).toHaveLength(1));
+      const req = sentOf("messaging_send")[0]!;
+      expect(req.kind).toBe("ignore_comments");
+      expect(req.payload).toStrictEqual({ scope: "account", days: 7 });
+      answer(req, { ok: true, messageId: "ig-1", status: "applied" });
+      await vi.waitFor(() =>
+        expect(sentOf("messaging_turn_done")).toHaveLength(1),
+      );
+      expect(sentOf("messaging_turn_done")[0]!.flowState).toMatchObject({
+        nodeId: "ask",
+      });
       expect(sentOf("messaging_send")).toHaveLength(1);
     });
 

@@ -140,6 +140,7 @@ describe("messaging nodes: support matrix", () => {
       "wa_template",
       "wa_call_permission",
       "msg_private_reply",
+      "msg_ignore_comments",
     ]) {
       expect(Object.keys(FLOW_NODE_CHANNEL_SUPPORT)).toContain(t);
     }

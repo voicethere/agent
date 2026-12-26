@@ -364,6 +364,37 @@
                 "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
               },
               "type": {
+                "const": "msg_ignore_comments"
+              },
+              "label": {
+                "type": "string"
+              },
+              "scope": {
+                "enum": ["post", "account"]
+              },
+              "days": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 365
+              },
+              "next": {
+                "type": "string"
+              },
+              "onError": {
+                "type": "string"
+              }
+            },
+            "required": ["id", "type", "next"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+              },
+              "type": {
                 "const": "tg_call_button"
               },
               "label": {
@@ -1691,6 +1722,37 @@
                     }
                   },
                   "required": ["id", "type", "text", "next"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                    },
+                    "type": {
+                      "const": "msg_ignore_comments"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "scope": {
+                      "enum": ["post", "account"]
+                    },
+                    "days": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 365
+                    },
+                    "next": {
+                      "type": "string"
+                    },
+                    "onError": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "type", "next"],
                   "additionalProperties": false
                 },
                 {

@@ -30,6 +30,7 @@ export const FLOW_ENGINE_ERROR_CODES: ReadonlySet<string> = new Set([
   // From the messaging runtime (`MessagingError`): fixed codes, no customer text.
   "MSG_INVALID_MESSAGE",
   "MSG_UNSUPPORTED_ON_CHANNEL",
+  "MSG_NO_COMMENT",
   "MSG_SESSION_ENDED",
   "MSG_SEND_TIMEOUT",
   "MSG_VOICE_RATE_LIMITED",

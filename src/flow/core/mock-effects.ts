@@ -18,6 +18,7 @@ export type MockBaseEffects = Pick<
       | "voiceLanguageSwitchAvailable"
       | "sendText"
       | "sendPrivateReply"
+      | "ignoreComments"
       | "sendCallButton"
       | "sendVoice"
       | "reply"
@@ -76,6 +77,14 @@ export function createMockEffects(
       ? {
           sendPrivateReply: (t: string, o: { turnId: string }) =>
             base.sendPrivateReply!(t, o),
+        }
+      : {}),
+    ...(base.ignoreComments
+      ? {
+          ignoreComments: (
+            opts: { scope: "post" | "account"; days?: number },
+            o: { turnId: string },
+          ) => base.ignoreComments!(opts, o),
         }
       : {}),
     ...(base.sendCallButton

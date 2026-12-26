@@ -61,6 +61,8 @@ export const FLOW_NODE_CHANNEL_SUPPORT: Record<
   msg_send_text: MESSAGING,
   // A private reply answers an Instagram comment.
   msg_private_reply: INSTAGRAM_ONLY,
+  // Ignoring comments is a rule of the Instagram comment feed.
+  msg_ignore_comments: INSTAGRAM_ONLY,
   msg_listen: MESSAGING,
   tg_call_button: TELEGRAM_ONLY,
   // msg_reply runs on every messaging channel; its `voice` mode is narrowed by

@@ -4,7 +4,7 @@
   "provider": "openrouter",
   "model": "amazon/nova-micro-v1",
   "apiKeySecret": "AGENT_OPENROUTER_API_KEY",
-  "maxOutputTokens": 512,
+  "maxOutputTokens": 1024,
   "greeting": {
     "text": "Hi! I'm your English practice partner. What would you like to talk about today?",
     "interruptible": true

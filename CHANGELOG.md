@@ -6,6 +6,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+### Fixed
+
+- In a session with more than one client, a flow no longer skips a language switch after one client changed its language automatically while a switch for the whole session was still running. The result of the older switch counted as the language of every client.
+
 ## [0.66.2] - 2026-12-25
 
 ### Fixed

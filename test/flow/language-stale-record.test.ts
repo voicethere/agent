@@ -286,6 +286,33 @@ describe.each(SHAPES)("%s runner", (s) => {
       expect(await flowSwitches("es")).toEqual(["es"]);
     });
 
+    // As case 2b, but every event is handled before the ack arrives.
+    it("case 2c: one client auto-switches away while a session-wide switch waits for the other client", async () => {
+      await start();
+      await join("c2", "en");
+      const r = await request({ language: "es" });
+      changed("c1", "v-es", "es", { scope: "both" });
+      changed("c1", "v-fr", "fr", { from: "es", scope: "both" });
+      changed("c2", "v-es", "es", { scope: "both" });
+      await handledCount(3);
+      await r.ack({ scope: "both", language: "es" });
+      expect(getAppliedVoiceLanguage(SID)).toBe("");
+      expect(await flowSwitches("es")).toEqual(["es"]);
+    });
+
+    it("case 2d: as 2c, the client auto-switches recognition only", async () => {
+      await start();
+      await join("c2", "en");
+      const r = await request({ language: "es" });
+      changed("c1", "v-es", "es", { scope: "both" });
+      changed("c1", "v-es", "fr", { from: "es", scope: "stt" });
+      changed("c2", "v-es", "es", { scope: "both" });
+      await handledCount(3);
+      await r.ack({ scope: "both", language: "es" });
+      expect(getAppliedVoiceLanguage(SID)).toBe("");
+      expect(await flowSwitches("es")).toEqual(["es"]);
+    });
+
     it("case 3: voice-only request times out in the agent, then its event arrives", async () => {
       await start();
       const r = await request({
@@ -423,6 +450,55 @@ describe.each(SHAPES)("%s runner", (s) => {
       await join("c2", "en");
       expect(getAppliedVoiceLanguage(SID)).toBeUndefined();
       expect(await flowSwitches("en")).toEqual([]);
+    });
+  });
+
+  describe("a session-wide switch on two clients without an auto-switch in between", () => {
+    it("its announces are handled before the ack: the switch is skipped", async () => {
+      await start();
+      await join("c2", "en");
+      const r = await request({ language: "es" });
+      changed("c1", "v-es", "es", { scope: "both" });
+      changed("c2", "v-es", "es", { scope: "both" });
+      await handledCount(2);
+      await r.ack({ scope: "both", language: "es" });
+      expect(getAppliedVoiceLanguage(SID)).toBe("es");
+      expect(await flowSwitches("es")).toEqual([]);
+    });
+
+    it("the auto-switch came before the request: the switch is skipped", async () => {
+      await start();
+      await join("c2", "en");
+      changed("c1", "v-fr", "fr", { from: "en", scope: "both" });
+      await handledCount(1);
+      const r = await request({ language: "es" });
+      await r.ack({ scope: "both", language: "es" });
+      expect(await flowSwitches("es")).toEqual([]);
+    });
+
+    it("one client auto-switches to the requested language first: the switch is skipped", async () => {
+      await start();
+      await join("c2", "en");
+      const r = await request({ language: "es" });
+      changed("c1", "v-es", "es", { from: "en", scope: "both" });
+      changed("c2", "v-es", "es", { scope: "both" });
+      await handledCount(2);
+      await r.ack({ scope: "both", language: "es" });
+      expect(getAppliedVoiceLanguage(SID)).toBe("es");
+      expect(await flowSwitches("es")).toEqual([]);
+    });
+
+    it("the next session-wide switch makes the language known again", async () => {
+      await start();
+      await join("c2", "en");
+      const r1 = await request({ language: "es" });
+      changed("c1", "v-fr", "fr", { from: "es", scope: "both" });
+      await handledCount(1);
+      await r1.ack({ scope: "both", language: "es" });
+      const r2 = await request({ language: "es" });
+      await r2.ack({ scope: "both", language: "es" });
+      expect(getAppliedVoiceLanguage(SID)).toBe("es");
+      expect(await flowSwitches("es")).toEqual([]);
     });
   });
 

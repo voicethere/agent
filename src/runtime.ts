@@ -1073,7 +1073,7 @@ function updateAppliedVoiceLanguage(
 function noteClientJoinVoice(sessionId: string, client: ClientInfo): void {
   // The runner may have applied a switch in flight before this join.
   for (const pending of pendingVoiceLanguageAcks.values()) {
-    if (pending.sessionId === sessionId) pending.clientJoined = true;
+    if (pending.sessionId === sessionId) pending.clientDiverged = true;
   }
   const applied = appliedVoiceLanguageBySessionId.get(sessionId);
   if (
@@ -1082,6 +1082,19 @@ function noteClientJoinVoice(sessionId: string, client: ClientInfo): void {
       client.voice?.tts?.language !== applied)
   ) {
     appliedVoiceLanguageBySessionId.set(sessionId, "");
+  }
+}
+
+/**
+ * An auto-switch handled while a switch is in flight may be newer than what the
+ * runner applied for that request. One to the requested language agrees with
+ * the ack in either order.
+ */
+function noteAutoSwitchInFlight(sessionId: string, language: string): void {
+  for (const pending of pendingVoiceLanguageAcks.values()) {
+    if (pending.sessionId === sessionId && pending.language !== language) {
+      pending.clientDiverged = true;
+    }
   }
 }
 
@@ -1462,11 +1475,15 @@ type PendingVoiceLanguageAck = {
   clientId?: string;
   /** Scope the runner applies: its deferred ack carries none. */
   scope: VoiceControlScope;
+  /** Language the request asked for; unset for a voice-only request. */
+  language?: string;
   /**
-   * A client joined after the request was sent. It may not be switched, and its
-   * join can name the project language while its unit booted with another one.
+   * A client joined or auto-switched to another language after the request was
+   * sent. It may not run the language the ack names: a join can name the project
+   * language while its unit booted with another one, and the ack of a
+   * session-wide switch comes only when the last client has finished.
    */
-  clientJoined?: boolean;
+  clientDiverged?: boolean;
   resolve: (result: VoiceLanguageResult) => void;
   timer: ReturnType<typeof setTimeout>;
 };
@@ -1769,7 +1786,7 @@ function handleVoiceLanguageControlAck(
       message.language.trim(),
       (message.scope ?? pending.scope) !== "both",
     );
-    if (pending.clientJoined) {
+    if (pending.clientDiverged) {
       appliedVoiceLanguageBySessionId.set(message.sessionId, "");
     }
   }
@@ -3266,6 +3283,7 @@ async function handleParentMessage(
             }
           }
           updateSessionLanguage(message.sessionId, changedClientId, language);
+          if (isSwitch) noteAutoSwitchInFlight(message.sessionId, language);
           const partial =
             scope !== undefined
               ? scope !== "both"
@@ -5210,6 +5228,7 @@ export function setVoiceLanguage(
     pendingVoiceLanguageAcks.set(requestId, {
       sessionId,
       ...(clientId !== undefined ? { clientId } : {}),
+      ...(language ? { language } : {}),
       scope: scope || inferVoiceScope(options),
       resolve,
       timer,

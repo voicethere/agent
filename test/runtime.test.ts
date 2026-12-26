@@ -104,6 +104,7 @@ describe("defineAgent", () => {
           type: "session_start_ack",
           sessionId: "peer-agent-start",
           sessionUpdate: true,
+          messagingChannels: ["whatsapp", "telegram", "instagram", "facebook"],
         });
       });
     } finally {
@@ -153,6 +154,7 @@ describe("defineAgent", () => {
           type: "session_start_ack",
           sessionId: "peer-after-fail",
           sessionUpdate: true,
+          messagingChannels: ["whatsapp", "telegram", "instagram", "facebook"],
         });
       });
     } finally {
@@ -264,6 +266,7 @@ describe("defineAgent", () => {
         type: "session_start_ack",
         sessionId: "peer-1",
         sessionUpdate: true,
+        messagingChannels: ["whatsapp", "telegram", "instagram", "facebook"],
       });
     });
   });
@@ -2638,6 +2641,7 @@ describe("generation-aware outbound guards", () => {
           type: "session_start_ack",
           sessionId: "fanout-1",
           sessionUpdate: true,
+          messagingChannels: ["whatsapp", "telegram", "instagram", "facebook"],
         }),
       );
     });

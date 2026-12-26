@@ -3,9 +3,17 @@
  * Pure module: no IPC, no state.
  */
 
+import {
+  isMetaTextChannel,
+  META_TEXT_CHANNEL_LABEL,
+  type MetaTextChannel,
+} from "./flow/core/types.js";
 import type { ContactInfo } from "./protocol.js";
 
-export type MessagingChannel = "whatsapp" | "telegram" | "instagram";
+export { isMetaTextChannel, META_TEXT_CHANNEL_LABEL };
+export type { MetaTextChannel };
+
+export type MessagingChannel = "whatsapp" | "telegram" | MetaTextChannel;
 
 export type MessagingMessageType = "text" | "audio" | "interactive" | "media";
 
@@ -16,7 +24,11 @@ export type MessagingMessageType = "text" | "audio" | "interactive" | "media";
 export interface MessageTrigger {
   /** Name of the flow's `trigger_entry` the automation runs. */
   entry: string;
-  /** `message.received` or `conversation.started`. */
+  /**
+   * `message.received`, `conversation.started`, `postback` (a button tap),
+   * `referral` (an ad or link that opened the conversation), or on a comment
+   * channel `comment.created` or `comment.reply.created`.
+   */
   type: string;
   /** Channel provider of the message, e.g. `whatsapp` or `telegram`. */
   provider: string;
@@ -131,6 +143,30 @@ export interface ChannelLimits {
   supportsLists: boolean;
 }
 
+/**
+ * Instagram and Facebook turns are text only: the platform sends text for both
+ * (and splits it), so buttons, lists and templates are off
+ * (0 / false). A private reply is one message of up to 1000 bytes; it is not
+ * split. Mirrors the platform's outbound limits for both channels. Give a
+ * channel its own row only when their limits differ.
+ */
+const META_TEXT_LIMITS: ChannelLimits = {
+  maxButtons: 0,
+  buttonTitle: 0,
+  buttonId: 0,
+  buttonBody: 0,
+  listBody: 0,
+  listButtonText: 0,
+  listRows: 0,
+  listRowId: 0,
+  listRowTitle: 0,
+  listRowDescription: 0,
+  listSectionTitle: 0,
+  privateReplyBytes: 1000,
+  supportsTemplates: false,
+  supportsLists: false,
+};
+
 export const CHANNEL_LIMITS: Record<MessagingChannel, ChannelLimits> = {
   // Interactive list limits:
   // https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/interactive-list-messages
@@ -171,30 +207,22 @@ export const CHANNEL_LIMITS: Record<MessagingChannel, ChannelLimits> = {
     supportsTemplates: false,
     supportsLists: false,
   },
-  // Instagram turns are text only for now: the gateway's Instagram outbound sends
-  // text (and splits it), so buttons, lists and templates are off (0 / false).
-  // A private reply is one message of up to 1000 bytes; it is not split.
-  instagram: {
-    maxButtons: 0,
-    buttonTitle: 0,
-    buttonId: 0,
-    buttonBody: 0,
-    listBody: 0,
-    listButtonText: 0,
-    listRows: 0,
-    listRowTitle: 0,
-    listRowId: 0,
-    listRowDescription: 0,
-    listSectionTitle: 0,
-    privateReplyBytes: 1000,
-    supportsTemplates: false,
-    supportsLists: false,
-  },
+  instagram: META_TEXT_LIMITS,
+  facebook: META_TEXT_LIMITS,
 };
 
 /** UTF-8 byte length of `value`. */
 function byteLength(value: string): number {
   return new TextEncoder().encode(value).length;
+}
+
+/** Display name of a channel, for error messages. */
+function channelLabel(channel: MessagingChannel): string {
+  return isMetaTextChannel(channel)
+    ? META_TEXT_CHANNEL_LABEL[channel]
+    : channel === "whatsapp"
+      ? "WhatsApp"
+      : "Telegram";
 }
 
 function invalid(message: string): MessagingError {
@@ -241,6 +269,9 @@ export function validateButtons(
   buttons: unknown,
 ): void {
   const limits = CHANNEL_LIMITS[channel];
+  if (limits.maxButtons === 0) {
+    throw invalid(`buttons are not available on ${channelLabel(channel)}`);
+  }
   requireText(body, "body", limits.buttonBody);
   if (
     !Array.isArray(buttons) ||
@@ -273,6 +304,12 @@ export function validateList(
 ): void {
   const limits = CHANNEL_LIMITS[channel];
   if (!limits.supportsLists) {
+    if (isMetaTextChannel(channel)) {
+      throw new MessagingError(
+        "MSG_UNSUPPORTED_ON_CHANNEL",
+        `lists are not available on ${channelLabel(channel)}`,
+      );
+    }
     throw new MessagingError(
       "MSG_UNSUPPORTED_ON_CHANNEL",
       "lists are not available on Telegram; use buttons",
@@ -390,23 +427,18 @@ export function validateIgnoreComments(
   return { scope, days };
 }
 
-/** A private reply to a comment. Instagram only. */
+/** A private reply to a comment. Instagram and Facebook only. */
 export function validatePrivateReply(
   channel: MessagingChannel,
   text: unknown,
 ): void {
-  if (channel !== "instagram") {
+  if (!isMetaTextChannel(channel)) {
     throw new MessagingError(
       "MSG_UNSUPPORTED_ON_CHANNEL",
-      "private replies are only available on Instagram",
+      "private replies are only available on Instagram and Facebook",
     );
   }
-  requireText(
-    text,
-    "text",
-    CHANNEL_LIMITS.instagram.privateReplyBytes,
-    "bytes",
-  );
+  requireText(text, "text", CHANNEL_LIMITS[channel].privateReplyBytes, "bytes");
 }
 
 export function validateMedia(media: {

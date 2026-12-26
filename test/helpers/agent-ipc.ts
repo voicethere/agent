@@ -80,6 +80,7 @@ export async function startSession(
         type: "session_start_ack",
         sessionId,
         sessionUpdate: true,
+        messagingChannels: ["whatsapp", "telegram", "instagram", "facebook"],
       });
     },
     { timeout: 5_000 },

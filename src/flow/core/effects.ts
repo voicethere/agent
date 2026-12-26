@@ -91,7 +91,7 @@ export interface FlowEffects {
    */
   sendText?(text: string, o: { turnId: string }): Promise<void>;
   /**
-   * An Instagram private reply to the comment that started the turn. Same
+   * An Instagram or Facebook private reply to the comment that started the turn. Same
    * contract as `sendText`.
    */
   sendPrivateReply?(text: string, o: { turnId: string }): Promise<void>;

@@ -288,7 +288,7 @@ export interface FlowLoopNode extends FlowNodeBase {
 
 /** A channel a flow can serve. */
 export type FlowChannel =
-  "voice" | "chat" | "whatsapp" | "telegram" | "instagram";
+  "voice" | "chat" | "whatsapp" | "telegram" | "instagram" | "facebook";
 
 export const FLOW_CHANNELS: readonly FlowChannel[] = [
   "voice",
@@ -296,7 +296,29 @@ export const FLOW_CHANNELS: readonly FlowChannel[] = [
   "whatsapp",
   "telegram",
   "instagram",
+  "facebook",
 ];
+
+/**
+ * The Meta text channels (Instagram and Facebook Messenger). They share one
+ * set of rules: text only, split over 1000 bytes, private replies to comments.
+ * Every "Instagram or Facebook" check goes through this list.
+ */
+export const META_TEXT_CHANNELS = ["instagram", "facebook"] as const;
+export type MetaTextChannel = (typeof META_TEXT_CHANNELS)[number];
+
+/** Display name of a Meta text channel, for messages. */
+export const META_TEXT_CHANNEL_LABEL: Record<MetaTextChannel, string> = {
+  instagram: "Instagram",
+  facebook: "Facebook",
+};
+
+/** True for Instagram or Facebook. */
+export function isMetaTextChannel(
+  channel: unknown,
+): channel is MetaTextChannel {
+  return (META_TEXT_CHANNELS as readonly unknown[]).includes(channel);
+}
 
 /** Channels the `start` entry serves when the document has no `channels`. */
 export const FLOW_DEFAULT_CHANNELS: readonly FlowChannel[] = ["voice", "chat"];
@@ -332,7 +354,7 @@ export interface FlowMsgSendTextNode extends FlowNodeBase {
 }
 
 /**
- * Instagram: sends `text` as a private reply to the comment that started the
+ * Instagram or Facebook: sends `text` as a private reply to the comment that started the
  * turn. In a turn without a comment the send fails and takes `onError`. `text`
  * is limited to 1000 bytes (UTF-8) and is not split: the validator reports a
  * literal text that is too long, and a templated text that renders longer takes

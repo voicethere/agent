@@ -170,7 +170,12 @@ describe("messaging nodes: support matrix", () => {
   });
 
   it("the validator limits equal CHANNEL_LIMITS of the messaging runtime", () => {
-    for (const c of ["whatsapp", "telegram", "instagram"] as const) {
+    for (const c of [
+      "whatsapp",
+      "telegram",
+      "instagram",
+      "facebook",
+    ] as const) {
       const a = FLOW_CHANNEL_LIMITS[c]!;
       const { supportsTemplates, supportsLists, ...b } = CHANNEL_LIMITS[c];
       void supportsTemplates;
@@ -178,7 +183,9 @@ describe("messaging nodes: support matrix", () => {
       const { buttonIdUnit, ...rest } = a;
       expect(rest).toEqual(b);
       expect(buttonIdUnit).toBe(c === "telegram" ? "bytes" : "characters");
-      expect(a.privateReplyBytes).toBe(c === "instagram" ? 1000 : 0);
+      expect(a.privateReplyBytes).toBe(
+        c === "instagram" || c === "facebook" ? 1000 : 0,
+      );
     }
   });
 });

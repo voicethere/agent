@@ -234,7 +234,7 @@ The value replaces the whole context; nothing is merged. A change of the end use
 
 ### Contacts
 
-A project can keep a contact store: one record per person across voice, web, WhatsApp and Telegram. When it does, `ctx.contact` is set on `onSessionStart` / `onClientJoin` and on `onMessage`:
+A project can keep a contact store: one record per person across voice, web, WhatsApp, Telegram, Instagram and Facebook. When it does, `ctx.contact` is set on `onSessionStart` / `onClientJoin` and on `onMessage`:
 
 ```ts
 import { defineAgent, getContactHistory } from "@voicethere/agent";
@@ -251,7 +251,7 @@ defineAgent({
       channels: ["voice", "whatsapp"],
     });
     // history.entries: newest first, excludes this session
-    // { channel: "voice" | "web" | "whatsapp" | "telegram", projectId,
+    // { channel: "voice" | "web" | "whatsapp" | "telegram" | "instagram" | "facebook", projectId,
     //   startedAt, endedAt?, turns: [{ role, text, at }] }
   },
 });
@@ -269,7 +269,7 @@ When the caller mentions another way you know them (a customer number, a WhatsAp
 import { proposeContactLink } from "@voicethere/agent";
 
 const res = await proposeContactLink(ctx.sessionId, {
-  kind: "external", // "external" | "whatsapp" | "telegram"
+  kind: "external", // "external" | "whatsapp" | "telegram" | "instagram" | "facebook"
   value: "4711",
   reason: "Caller gave customer number 4711",
 });

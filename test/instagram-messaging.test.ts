@@ -19,6 +19,7 @@ import {
   reply,
   resetAgentIpcStateForTests,
   sendButtons,
+  sendList,
   sendMedia,
   sendPrivateReply,
   ignoreComments,
@@ -65,7 +66,8 @@ describe("instagram messaging runtime", () => {
 
   it("an instagram session_start makes a messaging session with ctx.channel instagram", async () => {
     const onMessage = vi.fn();
-    defineAgent({ onMessage });
+    const onSessionStart = vi.fn();
+    defineAgent({ onMessage, onSessionStart });
     capture.emit({
       type: "session_start",
       sessionId: "s1",
@@ -78,6 +80,33 @@ describe("instagram messaging runtime", () => {
     expect(onMessage).toHaveBeenCalledWith(
       expect.objectContaining({ channel: "instagram" }),
     );
+    expect(onSessionStart).toHaveBeenCalledWith(
+      expect.objectContaining({ channel: "instagram" }),
+    );
+  });
+
+  it("sendList on instagram is refused with MSG_UNSUPPORTED_ON_CHANNEL naming Instagram", async () => {
+    let error: { code?: string; message?: string } | undefined;
+    defineAgent({
+      onMessage: async (ctx) => {
+        try {
+          await sendList(ctx.sessionId, {
+            body: "pick",
+            buttonText: "Open",
+            sections: [{ rows: [{ id: "a", title: "A" }] }],
+          });
+        } catch (e) {
+          error = e as { code?: string; message?: string };
+        }
+      },
+    });
+    capture.emit(inbound);
+    await vi.waitFor(() =>
+      expect(sentOf("messaging_turn_done")).toHaveLength(1),
+    );
+    expect(error?.code).toBe("MSG_UNSUPPORTED_ON_CHANNEL");
+    expect(error?.message).toContain("Instagram");
+    expect(sentOf("messaging_send")).toHaveLength(0);
   });
 
   it("buttons are refused on instagram before any IPC", async () => {
@@ -513,8 +542,11 @@ describe("instagram flow channel", () => {
     onError: "bye",
   };
 
-  it("msg_private_reply validates on instagram only", () => {
-    expect(FLOW_NODE_CHANNEL_SUPPORT.msg_private_reply).toEqual(["instagram"]);
+  it("msg_private_reply validates on Instagram and Facebook only", () => {
+    expect(FLOW_NODE_CHANNEL_SUPPORT.msg_private_reply).toEqual([
+      "instagram",
+      "facebook",
+    ]);
     expect(validateFlow(igDoc(privateReply)).errors).toEqual([]);
     for (const channel of ["telegram", "whatsapp", "chat", "voice"]) {
       const d = { ...igDoc(privateReply), channels: [channel] };

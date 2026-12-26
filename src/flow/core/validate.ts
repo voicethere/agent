@@ -1378,7 +1378,7 @@ export function validateFlow(
         issue(
           warnings,
           "FLOW_TRIGGER_ENTRY_UNREACHABLE",
-          "The flow serves no chat, WhatsApp, Telegram or Instagram channel, so a trigger never reaches this entry",
+          "The flow serves no chat, WhatsApp, Telegram, Instagram or Facebook channel, so a trigger never reaches this entry",
           e.path,
           e.qid,
         );

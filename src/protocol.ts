@@ -69,6 +69,7 @@ export type ParentToChildMessage =
  */
 export type ChildToParentMessage =
   | SessionStartAckMessage
+  | MessagingChannelsMessage
   | RealtimeSessionConfigMessage
   | RealtimeToolResultMessage
   | FlowErrorMessage
@@ -122,14 +123,15 @@ export interface SessionStartMessage {
   /** Browser/signaling peer id for this conversation leg. */
   sessionId: string;
   /**
-   * The messaging channel: `whatsapp` or `telegram` on a peerless messaging
+   * The messaging channel: `whatsapp`, `telegram`, `instagram` or `facebook` on a peerless messaging
    * session (no voice, no data channel). Runners do not send `sip` here; the
    * transport of a voice session is {@link SessionStartMessage.transport}. Bundles
    * before 0.50.1 treat any `channel` as a messaging session, so a runner must
    * not set it on a phone call. A 0.50.0 runner sent `sip` here; it is still
    * read as `transport: "sip"`.
    */
-  channel?: "whatsapp" | "telegram" | "instagram" | SessionTransport;
+  channel?:
+    "whatsapp" | "telegram" | "instagram" | "facebook" | SessionTransport;
   /**
    * How a voice session is carried: `sip` for a phone call, `webrtc` otherwise.
    * Runners send it on voice sessions only, never on messaging sessions. Absent
@@ -287,6 +289,21 @@ export interface SessionEndMessage {
 }
 
 /**
+ * Sent once per messaging session, right after {@link SessionStartMessage} arrives and
+ * before any start handler runs: the messaging channels this agent version serves. The
+ * same list also comes with {@link SessionStartAckMessage}, which is sent only after the
+ * handlers returned; a runner that acts on whichever arrives first does not wait for a
+ * slow handler. A runner that does not know this message ignores it. Absent on older
+ * agents.
+ */
+export interface MessagingChannelsMessage {
+  type: "messaging_channels";
+  sessionId: string;
+  /** Always whole: the channels of the shared channel list. */
+  messagingChannels: Array<"whatsapp" | "telegram" | "instagram" | "facebook">;
+}
+
+/**
  * Child confirms {@link SessionStartMessage} was fully handled.
  *
  * Parent may gate `speech_event` / data-channel IPC until this arrives, which
@@ -309,6 +326,14 @@ export interface SessionStartAckMessage {
    * version; absent on older agents, which ignore the message.
    */
   sessionUpdate?: true;
+  /**
+   * The messaging channels this agent version serves (`whatsapp`, `telegram`,
+   * `instagram`, `facebook`, ...). Always sent by this version. Absent on older agents,
+   * which serve `whatsapp`, `telegram` and `instagram`: a runner that sees a channel in
+   * neither case refuses the conversation instead of running a handler that takes the
+   * channel for a voice session. Older runners ignore it.
+   */
+  messagingChannels?: Array<"whatsapp" | "telegram" | "instagram" | "facebook">;
 }
 
 /** One tool the vendor realtime model may call. */
@@ -771,9 +796,15 @@ export interface EndUserInfo {
 
 /** Kind of a contact identity. Other strings are allowed for kinds added later. */
 export type ContactIdentityKind =
-  "external" | "whatsapp" | "telegram" | "instagram" | "phone" | (string & {});
+  | "external"
+  | "whatsapp"
+  | "telegram"
+  | "instagram"
+  | "facebook"
+  | "phone"
+  | (string & {});
 
-/** One identity (external id, WhatsApp, Telegram, Instagram or phone number, ...) of a {@link ContactInfo}. */
+/** One identity (external id, WhatsApp, Telegram, Instagram, Facebook or phone number, ...) of a {@link ContactInfo}. */
 export interface ContactIdentity {
   kind: ContactIdentityKind;
   value: string;
@@ -781,7 +812,7 @@ export interface ContactIdentity {
 }
 
 /**
- * The contact of a session: one person across voice, web, WhatsApp, Telegram and Instagram.
+ * The contact of a session: one person across voice, web, WhatsApp, Telegram, Instagram and Facebook.
  * Set by the platform only; the agent never chooses the id. Identity values follow
  * the project's number-sharing setting (WhatsApp numbers are masked to the last
  * 4 digits unless it is on). Treat all fields as personal data.
@@ -832,10 +863,10 @@ export type SessionTransport = "webrtc" | "sip";
 
 /**
  * The channel of a session as `ctx.channel` reports it: the transport of a voice
- * session (`webrtc` or `sip`), or the messaging channel (`whatsapp`, `telegram`).
+ * session (`webrtc` or `sip`), or the messaging channel (`whatsapp`, `telegram`, `instagram`, `facebook`).
  */
 export type SessionChannel =
-  SessionTransport | "whatsapp" | "telegram" | "instagram";
+  SessionTransport | "whatsapp" | "telegram" | "instagram" | "facebook";
 
 /**
  * One side (listening or speaking) of a participant's voice. `provider` is the
@@ -930,7 +961,7 @@ export interface UserHistoryResponseMessage {
 
 /** Channel of a {@link ContactHistoryEntry}. `voice` is SIP / WebRTC voice, `web` is web chat. */
 export type ContactHistoryChannel =
-  "voice" | "web" | "whatsapp" | "telegram" | "instagram";
+  "voice" | "web" | "whatsapp" | "telegram" | "instagram" | "facebook";
 
 /**
  * Ask the runner for earlier interactions of the session's contact across every
@@ -974,6 +1005,7 @@ export const CONTACT_LINK_PROPOSAL_KINDS = [
   "whatsapp",
   "telegram",
   "instagram",
+  "facebook",
 ] as const;
 /** Kind of a proposed identity. */
 export type ContactLinkProposalKind =
@@ -1875,7 +1907,7 @@ export interface MessagingMessage {
   type: "messaging_message";
   sessionId: string;
   conversationId: string;
-  channel: "whatsapp" | "telegram" | "instagram";
+  channel: "whatsapp" | "telegram" | "instagram" | "facebook";
   messageId: string;
   kind: "text" | "audio" | "interactive" | "media";
   text?: string;

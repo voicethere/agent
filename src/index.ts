@@ -292,6 +292,7 @@ export {
 } from "./messaging.js";
 export type {
   MessagingMessage,
+  MessagingChannelsMessage,
   MessagingSendMessage,
   MessagingSendResultMessage,
   MessagingTurnDoneMessage,

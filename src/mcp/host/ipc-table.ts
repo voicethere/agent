@@ -319,5 +319,6 @@ export const CHILD_HANDLERS = {
       ok: false,
       code: "MSG_UNSUPPORTED_ON_CHANNEL",
     }),
+  messaging_channels: noop,
   messaging_turn_done: noop,
 } satisfies HandlerMap;

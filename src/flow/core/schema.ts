@@ -1,3 +1,5 @@
+import { FLOW_CHANNELS } from "./types.js";
+
 export const FLOW_SCHEMA_VERSION = 2;
 
 /** Longest `msg_listen` timeout. */
@@ -135,7 +137,7 @@ const TRIGGER_ENTRY_NAME: JsonSchema = {
 };
 
 const CHANNEL: JsonSchema = {
-  enum: ["voice", "chat", "whatsapp", "telegram", "instagram"],
+  enum: [...FLOW_CHANNELS],
 };
 
 export const FLOW_NODE_SCHEMAS: Record<string, JsonSchema> = {

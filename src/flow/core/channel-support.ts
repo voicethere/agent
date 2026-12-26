@@ -1,29 +1,39 @@
-import type { FlowChannel, FlowNodeType } from "./types.js";
+import {
+  isMetaTextChannel,
+  META_TEXT_CHANNELS,
+  type FlowChannel,
+  type FlowNodeType,
+} from "./types.js";
 
 const ALL: readonly FlowChannel[] = [
   "voice",
   "chat",
   "whatsapp",
   "telegram",
-  "instagram",
+  ...META_TEXT_CHANNELS,
 ];
 const VOICE_CHAT: readonly FlowChannel[] = ["voice", "chat"];
 const MESSAGING: readonly FlowChannel[] = [
   "chat",
   "whatsapp",
   "telegram",
-  "instagram",
+  ...META_TEXT_CHANNELS,
 ];
 const TELEGRAM_ONLY: readonly FlowChannel[] = ["telegram"];
 /** Messaging channels that are not the in-app chat (voice notes, buttons, media). */
 const WA_TG: readonly FlowChannel[] = ["whatsapp", "telegram"];
+/** Instagram only: nodes of the Instagram comment feed. */
 const INSTAGRAM_ONLY: readonly FlowChannel[] = ["instagram"];
+/** Instagram and Facebook: the Meta text channels. */
+const META_TEXT: readonly FlowChannel[] = META_TEXT_CHANNELS;
 const WA_ONLY: readonly FlowChannel[] = ["whatsapp"];
 
-/** True for a channel that exchanges text messages: WhatsApp, Telegram or Instagram. */
+/** True for a channel that exchanges text messages: WhatsApp, Telegram, Instagram or Facebook. */
 export function isMessagingChannel(channel: FlowChannel): boolean {
   return (
-    channel === "whatsapp" || channel === "telegram" || channel === "instagram"
+    channel === "whatsapp" ||
+    channel === "telegram" ||
+    isMetaTextChannel(channel)
   );
 }
 
@@ -59,8 +69,8 @@ export const FLOW_NODE_CHANNEL_SUPPORT: Record<
   // A trigger turn is a message, so the entry runs on the messaging channels and chat.
   trigger_entry: MESSAGING,
   msg_send_text: MESSAGING,
-  // A private reply answers an Instagram comment.
-  msg_private_reply: INSTAGRAM_ONLY,
+  // A private reply answers an Instagram or Facebook comment.
+  msg_private_reply: META_TEXT,
   // Ignoring comments is a rule of the Instagram comment feed.
   msg_ignore_comments: INSTAGRAM_ONLY,
   msg_listen: MESSAGING,
@@ -135,6 +145,29 @@ export interface FlowChannelLimits {
   privateReplyBytes: number;
 }
 
+/**
+ * Instagram and Facebook: text only, no buttons and no lists. A private reply
+ * is one message of up to 1000 bytes; it is not split. Mirrors the platform's
+ * outbound limits for both channels (media, audio and interactive messages are
+ * refused). Both channels use this one row; give a channel its own row only
+ * when their limits differ.
+ */
+const META_TEXT_LIMITS: FlowChannelLimits = {
+  maxButtons: 0,
+  buttonTitle: 0,
+  buttonId: 0,
+  buttonIdUnit: "characters",
+  buttonBody: 0,
+  listBody: 0,
+  listButtonText: 0,
+  listRows: 0,
+  listRowTitle: 0,
+  listRowId: 0,
+  listRowDescription: 0,
+  listSectionTitle: 0,
+  privateReplyBytes: 1000,
+};
+
 export const FLOW_CHANNEL_LIMITS: Partial<
   Record<FlowChannel, FlowChannelLimits>
 > = {
@@ -168,23 +201,8 @@ export const FLOW_CHANNEL_LIMITS: Partial<
     listSectionTitle: 0,
     privateReplyBytes: 0,
   },
-  // Text only: no buttons and no lists. A private reply is one message of up
-  // to 1000 bytes; it is not split.
-  instagram: {
-    maxButtons: 0,
-    buttonTitle: 0,
-    buttonId: 0,
-    buttonIdUnit: "characters",
-    buttonBody: 0,
-    listBody: 0,
-    listButtonText: 0,
-    listRows: 0,
-    listRowTitle: 0,
-    listRowId: 0,
-    listRowDescription: 0,
-    listSectionTitle: 0,
-    privateReplyBytes: 1000,
-  },
+  instagram: META_TEXT_LIMITS,
+  facebook: META_TEXT_LIMITS,
 };
 
 /** Milliseconds of an ISO 8601 duration (`P[nD][T[nH][nM][nS]]`), or null. */

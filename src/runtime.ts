@@ -114,6 +114,8 @@ import {
   TTS_POSE_REQUIRES_VOICE,
 } from "./protocol.js";
 import { DIAL_NUMBER_RE } from "./flow/core/dial.js";
+import { isMessagingChannel as isFlowMessagingChannel } from "./flow/core/channel-support.js";
+import { FLOW_CHANNELS } from "./flow/core/types.js";
 import { SessionSerialQueue } from "./session-serial-queue.js";
 import { parseTriggerPayload } from "./flow/core/trigger-payload.js";
 import {
@@ -132,6 +134,9 @@ import {
   type MessageTrigger,
   type MessagingButton,
   type MessagingChannel,
+  META_TEXT_CHANNEL_LABEL,
+  isMetaTextChannel,
+  type MetaTextChannel,
   type MessagingListSection,
   type MessagingReplyMode,
   type MessagingSendResult,
@@ -160,7 +165,7 @@ export interface SessionContext {
    */
   contact?: ContactInfo;
   /**
-   * `whatsapp` or `telegram` on a messaging session, `sip` for a phone call,
+   * `whatsapp`, `telegram`, `instagram` or `facebook` on a messaging session, `sip` for a phone call,
    * `webrtc` otherwise (and on older runners).
    */
   channel: SessionChannel;
@@ -2454,6 +2459,28 @@ function handleMessagingSendResult(message: MessagingSendResultMessage): void {
   }
 }
 
+/** The session's channel when it is Instagram or Facebook (text only), else undefined. */
+function metaTextChannelOf(sessionId: string): MetaTextChannel | undefined {
+  const channel = messagingChannelBySessionId.get(sessionId);
+  return isMetaTextChannel(channel) ? channel : undefined;
+}
+
+/** Announced on every `session_start_ack`: the messaging channels of the shared channel list. */
+const SERVED_MESSAGING_CHANNELS = FLOW_CHANNELS.filter(
+  isFlowMessagingChannel,
+) as MessagingChannel[];
+
+/** True when a session_start `channel` is a messaging channel (not a voice transport). */
+function isMessagingSessionChannel(
+  channel: unknown,
+): channel is MessagingChannel {
+  return (
+    channel === "whatsapp" ||
+    channel === "telegram" ||
+    isMetaTextChannel(channel)
+  );
+}
+
 function messagingChannelOf(sessionId: string): MessagingChannel {
   return messagingChannelBySessionId.get(sessionId) ?? "whatsapp";
 }
@@ -2600,7 +2627,7 @@ export async function sendText(
 
 /**
  * Send `text` as a private reply to the comment that started this turn
- * (Instagram only; `MSG_UNSUPPORTED_ON_CHANNEL` on any other channel).
+ * (Instagram and Facebook only; `MSG_UNSUPPORTED_ON_CHANNEL` on any other channel).
  *
  * It works only in a turn that a comment started (`ctx.trigger.activityId` is
  * set). The call takes no comment id: the platform knows which comment the turn
@@ -2650,10 +2677,11 @@ export async function sendVoice(
   text: string,
   options: { voice?: string } = {},
 ): Promise<MessagingSendResult> {
-  if (messagingChannelBySessionId.get(sessionId) === "instagram") {
+  const textOnly = metaTextChannelOf(sessionId);
+  if (textOnly) {
     throw new MessagingError(
       "MSG_UNSUPPORTED_ON_CHANNEL",
-      "voice messages are not available on Instagram",
+      `voice messages are not available on ${META_TEXT_CHANNEL_LABEL[textOnly]}`,
     );
   }
   validateText(text);
@@ -2748,10 +2776,11 @@ export async function sendMedia(
     filename?: string;
   },
 ): Promise<MessagingSendResult> {
-  if (messagingChannelBySessionId.get(sessionId) === "instagram") {
+  const textOnly = metaTextChannelOf(sessionId);
+  if (textOnly) {
     throw new MessagingError(
       "MSG_UNSUPPORTED_ON_CHANNEL",
-      "media messages are not available on Instagram",
+      `media messages are not available on ${META_TEXT_CHANNEL_LABEL[textOnly]}`,
     );
   }
   validateMedia(options);
@@ -2768,9 +2797,9 @@ export async function reply(
   options: { mode?: MessagingReplyMode } = {},
 ): Promise<MessagingSendResult> {
   const mode = options.mode ?? "match";
-  // Instagram has no voice messages: every reply there is text.
+  // Instagram and Facebook have no voice messages: every reply there is text.
   const voice =
-    messagingChannelBySessionId.get(sessionId) !== "instagram" &&
+    !metaTextChannelOf(sessionId) &&
     (mode === "voice" ||
       (mode === "match" &&
         messagingLastKindBySessionId.get(sessionId) === "audio"));
@@ -2920,11 +2949,7 @@ async function handleParentMessage(
       endedSessionIds.delete(message.sessionId);
       // Messaging is detected on `channel` only; the transport never makes a
       // session a messaging one.
-      if (
-        message.channel === "whatsapp" ||
-        message.channel === "telegram" ||
-        message.channel === "instagram"
-      ) {
+      if (isMessagingSessionChannel(message.channel)) {
         messagingChannelBySessionId.set(message.sessionId, message.channel);
       }
       peerEnvBySessionId.set(message.sessionId, message.env);
@@ -2950,9 +2975,7 @@ async function handleParentMessage(
       // `transport` first, then legacy 0.50.0 `channel: "sip"`, else webrtc.
       channelBySessionId.set(
         message.sessionId,
-        message.channel === "whatsapp" ||
-          message.channel === "telegram" ||
-          message.channel === "instagram"
+        isMessagingSessionChannel(message.channel)
           ? message.channel
           : message.transport === "sip" || message.channel === "sip"
             ? "sip"
@@ -3063,6 +3086,7 @@ async function handleParentMessage(
           ? { contactAccess: declaredContactAccess }
           : {}),
         sessionUpdate: true,
+        messagingChannels: SERVED_MESSAGING_CHANNELS,
       });
       break;
     case "user_identified": {
@@ -5756,7 +5780,7 @@ export async function getContactHistory(
 }
 
 export interface ProposeContactLinkOptions {
-  /** `external` (your own customer id), `whatsapp`, `telegram` or `instagram`. */
+  /** `external` (your own customer id), `whatsapp`, `telegram`, `instagram` or `facebook`. */
   kind: ContactLinkProposalKind;
   /** The identity value. Trimmed; 1-256 characters. */
   value: string;
@@ -5796,7 +5820,7 @@ export function validateContactLinkProposal(
 }
 
 /**
- * Propose that an identity (an external id, a WhatsApp number, a Telegram or Instagram id) belongs
+ * Propose that an identity (an external id, a WhatsApp number, a Telegram, Instagram or Facebook id) belongs
  * to the session's contact. It never links anything: the runner stores a pending
  * suggestion that the customer accepts or rejects in the dashboard or the API. There
  * is no contact id parameter: the runner uses the contact it holds for the session.

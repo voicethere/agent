@@ -119,7 +119,12 @@ describe("session_update in a real child process", () => {
     expect(
       sent.filter((m) => m.type === "session_start_ack" && m.sessionId === "s"),
     ).toEqual([
-      { type: "session_start_ack", sessionId: "s", sessionUpdate: true },
+      {
+        type: "session_start_ack",
+        sessionId: "s",
+        sessionUpdate: true,
+        messagingChannels: ["whatsapp", "telegram", "instagram", "facebook"],
+      },
     ]);
     expect(dropLines()).toEqual([]);
   }, 30_000);

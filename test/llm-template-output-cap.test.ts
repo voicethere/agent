@@ -51,17 +51,14 @@ describe("llm templates output cap", () => {
       expect(config.maxOutputTokens).toBeGreaterThanOrEqual(1024);
     });
 
-    it(
-      "README explains why the cap is not used to keep replies short",
-      () => {
-        const readme = readFileSync(
-          join(templatesDir, name, "README.md"),
-          "utf8",
-        );
-        expect(readme).toContain(
-          "Thinking models count hidden reasoning against `maxOutputTokens`",
-        );
-      },
-    );
+    it("README explains why the cap is not used to keep replies short", () => {
+      const readme = readFileSync(
+        join(templatesDir, name, "README.md"),
+        "utf8",
+      );
+      expect(readme).toContain(
+        "Thinking models count hidden reasoning against `maxOutputTokens`",
+      );
+    });
   });
 });

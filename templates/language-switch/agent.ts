@@ -195,7 +195,7 @@ const REQUEST_RULES: RequestRule[] = [
     verbs: "changer change changeons passer",
     nouns: "langue langues",
     others: "autre autres",
-    requests: "plaît plait pouvons pourrions allons",
+    requests: "plaît plait pouvons pourrions allons on_peut on_pourrait",
   },
   {
     verbs: "cambiare cambia cambiamo cambio",
@@ -213,7 +213,7 @@ const REQUEST_RULES: RequestRule[] = [
     verbs: "wijzigen veranderen wisselen wijzig verander wissel overschakelen",
     nouns: "taal talen",
     others: "andere",
-    requests: "alsjeblieft alstublieft kunnen_we zouden_we laten_we",
+    requests: "alsjeblieft alstublieft taal_graag kunnen_we zouden_we laten_we",
   },
   {
     verbs: "zmienić zmień zmieńmy zmienimy przełączyć przełącz",
@@ -252,8 +252,9 @@ export function isLanguageRequest(text: string): boolean {
     text
       .toLowerCase()
       .replace(/\u2019/g, "'")
-      .match(/[\p{L}\p{N}']+/gu) ?? [];
-  // Single words plus every pair of neighbours joined with "_" ("can_we").
+      .match(/[\p{L}\p{N}']+|[.,!?;:]/gu) ?? [];
+  // Single words plus every pair of neighbours joined with "_" ("can_we"). A
+  // punctuation mark is a token of its own, so no pair crosses it.
   const grams = [
     ...tokens,
     ...tokens.slice(1).map((t, i) => `${tokens[i]}_${t}`),

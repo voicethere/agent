@@ -35,6 +35,13 @@
  *     `setVoiceLanguage`; it remembers the language and answers each final
  *     right away with a short localized prefix ("Du hast gesagt: …").
  *
+ * In manual mode language detection stays off by default (it costs CPU on
+ * every call). The agent asks "Which language would you like to speak?" when
+ * the session starts, on `/language`, and when a final asks to change the
+ * language. It switches detection on for the answer and off again as soon as
+ * a language arrives or after three unanswered questions. Override the
+ * question per language with LANGUAGE_SWITCH_ASK_MESSAGES_JSON.
+ *
  * Every step logs a `language_switch.<decision>` line with structured fields
  * (languages, timings, reasons; never the caller's words).
  *
@@ -51,11 +58,13 @@
 import {
   agentLog,
   defineAgent,
+  getLanguageId,
   getVoiceLanguageSwitchSettings,
   isRunnerLidAutoSwitchEnabled,
   parseChatText,
   prepareVoiceLanguage,
   replayLastUtterance,
+  setLanguageId,
   setVoiceLanguage,
   speak,
   type SetVoiceLanguageOptions,
@@ -90,6 +99,9 @@ export function profileFor(language: string): SetVoiceLanguageOptions {
 
 const ECHO_WAIT_MS = 4000;
 
+/** The question is asked at most this many times before the agent gives up. */
+export const ASK_MAX_ATTEMPTS = 3;
+
 /** Echo prefix per language for runner auto-switch mode. */
 const ECHO_PREFIXES: Record<string, string> = {
   en: "you said:",
@@ -119,6 +131,145 @@ export const HOLDING_MESSAGES: Record<string, string> = {
   pl: "Chwileczkę, przełączam na język: {language}.",
   ru: "Одну минуту, переключаюсь на {language}.",
 };
+
+/** Spoken to ask which language the caller wants; detection is on for the answer. */
+export const ASK_MESSAGES: Record<string, string> = {
+  en: "Which language would you like to speak? Please answer in that language, in a full sentence.",
+  de: "Welche Sprache möchten Sie sprechen? Bitte antworten Sie in dieser Sprache, in einem ganzen Satz.",
+  es: "¿Qué idioma le gustaría hablar? Por favor, responda en ese idioma, con una frase completa.",
+  fr: "Quelle langue souhaitez-vous parler ? Répondez dans cette langue, avec une phrase complète.",
+  it: "Quale lingua vuole parlare? Risponda in quella lingua, con una frase completa.",
+  pt: "Que idioma gostaria de falar? Responda nesse idioma, com uma frase completa.",
+  nl: "Welke taal wilt u spreken? Antwoord in die taal, in een volledige zin.",
+  pl: "W jakim języku chcieliby Państwo rozmawiać? Proszę odpowiedzieć w tym języku, pełnym zdaniem.",
+  ru: "На каком языке вы хотите говорить? Пожалуйста, ответьте на этом языке, полным предложением.",
+};
+
+/** Spoken at once when the session starts, before detection is on. */
+const HELLO = "Hello!";
+
+/** Spoken instead of the question when detection cannot be switched on at the start. */
+const HELP = "How can I help you?";
+
+type RequestRule = {
+  /** Words for "change" or "switch", space separated. */
+  verbs: string;
+  /** Words for "language". */
+  nouns: string;
+  /** "another" / "different" in front of the noun. */
+  others: string;
+  /**
+   * Words that make "another language" a request: "please" and we-forms
+   * ("can we"). A two-word entry is written with an underscore: `can_we`.
+   */
+  requests: string;
+};
+
+/**
+ * Per language, how a caller asks to change the language. A request is (a) a
+ * change or switch word within three words of the word for language, in either
+ * order, or (b) "another language" / "different language" together with
+ * "please" or a we-form. "I can speak another language" and "My wife speaks a
+ * different language" are neither.
+ */
+const REQUEST_RULES: RequestRule[] = [
+  {
+    verbs: "change changing switch switching",
+    nouns: "language languages",
+    others: "another different",
+    requests: "please can_we could_we let's lets",
+  },
+  {
+    verbs: "ändern ändere wechseln wechsle umstellen umschalten",
+    nouns: "sprache sprachen",
+    others: "andere anderen anderer",
+    requests: "bitte können_wir könnten_wir lass_uns lasst_uns",
+  },
+  {
+    verbs: "cambiar cambia cambiemos cambio cambiamos",
+    nouns: "idioma idiomas lengua",
+    others: "otro otra",
+    requests: "favor podemos podríamos vamos",
+  },
+  {
+    verbs: "changer change changeons passer",
+    nouns: "langue langues",
+    others: "autre autres",
+    requests: "plaît plait pouvons pourrions allons on_peut on_pourrait",
+  },
+  {
+    verbs: "cambiare cambia cambiamo cambio",
+    nouns: "lingua lingue",
+    others: "altra un'altra",
+    requests: "favore piacere possiamo potremmo facciamo",
+  },
+  {
+    verbs: "mudar mudamos mude trocar trocamos alterar",
+    nouns: "idioma idiomas língua lingua",
+    others: "outro outra",
+    requests: "favor podemos vamos",
+  },
+  {
+    verbs: "wijzigen veranderen wisselen wijzig verander wissel overschakelen",
+    nouns: "taal talen",
+    others: "andere",
+    requests: "alsjeblieft alstublieft taal_graag kunnen_we zouden_we laten_we",
+  },
+  {
+    verbs: "zmienić zmień zmieńmy zmienimy przełączyć przełącz",
+    nouns: "język języka języku języki językiem",
+    others: "inny innym innego innych",
+    requests: "proszę możemy",
+  },
+  {
+    verbs: "сменить поменять изменить сменим поменяем переключить",
+    nouns: "язык языка языке языки",
+    others: "другой другом другого иной",
+    requests: "пожалуйста можем давайте",
+  },
+];
+
+const words = (list: string) => list.split(" ");
+
+/** True when `a` and `b` are at most three words apart, in either order. */
+function nearby(tokens: string[], a: string, b: string): boolean {
+  const as = words(a);
+  const bs = words(b);
+  for (let i = 0; i < tokens.length; i += 1) {
+    const first = tokens[i]!;
+    const wants = as.includes(first) ? bs : bs.includes(first) ? as : undefined;
+    if (!wants) continue;
+    for (let j = i + 1; j <= i + 4 && j < tokens.length; j += 1) {
+      if (wants.includes(tokens[j]!)) return true;
+    }
+  }
+  return false;
+}
+
+/** True when the caller's final asks to change the language. */
+export function isLanguageRequest(text: string): boolean {
+  const tokens =
+    text
+      .toLowerCase()
+      .replace(/\u2019/g, "'")
+      .match(/[\p{L}\p{N}']+|[.,!?;:]/gu) ?? [];
+  // Single words plus every pair of neighbours joined with "_" ("can_we"). A
+  // punctuation mark is a token of its own, so no pair crosses it.
+  const grams = [
+    ...tokens,
+    ...tokens.slice(1).map((t, i) => `${tokens[i]}_${t}`),
+  ];
+  return REQUEST_RULES.some((rule) => {
+    if (nearby(tokens, rule.verbs, rule.nouns)) return true;
+    const requests = words(rule.requests);
+    if (!grams.some((g) => requests.includes(g))) return false;
+    const others = words(rule.others);
+    const nouns = words(rule.nouns);
+    return tokens.some(
+      (t, i) => others.includes(t) && nouns.includes(tokens[i + 1] ?? ""),
+    );
+  });
+}
 
 /** Same map under its former name. */
 export const WAIT_MESSAGES = HOLDING_MESSAGES;
@@ -207,6 +358,7 @@ export const WAIT_MESSAGES_ENV = "LANGUAGE_SWITCH_WAIT_MESSAGES_JSON";
 export const FAILED_MESSAGES_ENV = "LANGUAGE_SWITCH_FAILED_MESSAGES_JSON";
 export const UNAVAILABLE_MESSAGES_ENV =
   "LANGUAGE_SWITCH_UNAVAILABLE_MESSAGES_JSON";
+export const ASK_MESSAGES_ENV = "LANGUAGE_SWITCH_ASK_MESSAGES_JSON";
 
 /**
  * Parse a per-language override from a session env var. Accepts a JSON object
@@ -275,12 +427,17 @@ type SessionLanguage = {
   echoTimer: ReturnType<typeof setTimeout> | undefined;
   /** When the final behind `echoTimer` arrived (an unanswered final). */
   pendingFinalAtMs: number | undefined;
+  /** The text of that final, answered in the current language when no switch follows. */
+  pendingFinalText: string | undefined;
+  /** Set while language ID is being switched on and while the agent waits for the answer; `open` once the question is spoken. */
+  ask: { attempts: number; open: boolean } | undefined;
   active: SwitchInFlight | undefined;
   speechWaiter:
     { resolve: () => void; timer: ReturnType<typeof setTimeout> } | undefined;
   waitOverrides: Record<string, string>;
   failedOverrides: Record<string, string>;
   unavailableOverrides: Record<string, string>;
+  askOverrides: Record<string, string>;
 };
 
 const sessions = new Map<string, SessionLanguage>();
@@ -296,6 +453,8 @@ function stateFor(
     runnerAutoSwitch: env ? isRunnerLidAutoSwitchEnabled(env) : false,
     echoTimer: undefined,
     pendingFinalAtMs: undefined,
+    pendingFinalText: undefined,
+    ask: undefined,
     active: undefined,
     speechWaiter: undefined,
     waitOverrides: parseMessageOverrides(env?.[WAIT_MESSAGES_ENV]),
@@ -303,6 +462,7 @@ function stateFor(
     unavailableOverrides: parseMessageOverrides(
       env?.[UNAVAILABLE_MESSAGES_ENV],
     ),
+    askOverrides: parseMessageOverrides(env?.[ASK_MESSAGES_ENV]),
   };
   sessions.set(sessionId, created);
   return created;
@@ -676,6 +836,83 @@ async function runSwitch(
   );
 }
 
+function speakAsk(sessionId: string, state: SessionLanguage): void {
+  if (state.ask) state.ask.open = true;
+  speak(
+    sessionId,
+    pickMessage(ASK_MESSAGES, state.askOverrides, state.language),
+  );
+  agentLog(
+    "info",
+    "language_switch.ask",
+    { attempt: state.ask?.attempts ?? 1 },
+    sessionId,
+  );
+}
+
+/**
+ * Ask which language the caller wants. Detection is switched on first and the
+ * question is spoken only when that worked, so it is on before the answer.
+ */
+async function askForLanguage(
+  sessionId: string,
+  state: SessionLanguage,
+  atStart = false,
+): Promise<void> {
+  if (state.ask || state.active) return;
+  const ask = { attempts: 1, open: false };
+  state.ask = ask;
+  const alive = () => sessions.get(sessionId) === state && state.ask === ask;
+  const result = await setLanguageId(sessionId, { enabled: true });
+  if (!alive()) return;
+  if (result.ok || getLanguageId(sessionId).enabled === true) {
+    speakAsk(sessionId, state);
+    return;
+  }
+  state.ask = undefined;
+  agentLog(
+    "warn",
+    "language_switch.ask_unavailable",
+    { reason: result.ok ? "unknown" : result.reason },
+    sessionId,
+  );
+  speak(
+    sessionId,
+    atStart
+      ? HELP
+      : pickMessage(FAILED_MESSAGES, state.failedOverrides, state.language),
+  );
+}
+
+/** Switch detection off again; a failed call is logged once and not retried. */
+function endAsk(
+  sessionId: string,
+  state: SessionLanguage,
+  reason: "detected" | "gave_up",
+): void {
+  state.ask = undefined;
+  agentLog("info", "language_switch.detection_off", { reason }, sessionId);
+  void setLanguageId(sessionId, { enabled: false })
+    .then((result) => {
+      if (!result.ok) {
+        agentLog(
+          "warn",
+          "language_switch.detection_off_failed",
+          { reason: result.reason },
+          sessionId,
+        );
+      }
+    })
+    .catch((error: unknown) => {
+      agentLog(
+        "warn",
+        "language_switch.detection_off_failed",
+        { reason: String(error) },
+        sessionId,
+      );
+    });
+}
+
 /** Run the switch without blocking the inbound handler. */
 function startRun(
   sessionId: string,
@@ -716,12 +953,42 @@ defineAgent({
         { mode: "manual" },
         sessionId,
       );
+      speak(sessionId, HELLO);
+      void askForLanguage(sessionId, state, true).catch((error: unknown) => {
+        state.ask = undefined;
+        agentLog(
+          "warn",
+          "language_switch.ask_unavailable",
+          { reason: String(error) },
+          sessionId,
+        );
+      });
     }
   },
 
   async onUserLanguage({ sessionId, language }) {
     const state = stateFor(sessionId);
-    if (!language || language === state.language) return;
+    if (!language) return;
+
+    if (
+      state.ask &&
+      !state.runnerAutoSwitch &&
+      (state.ask.open || language !== state.language)
+    ) {
+      // The answer arrived: detection has done its job.
+      endAsk(sessionId, state, "detected");
+      if (language === state.language && state.echoTimer) {
+        // Same language: the pending final is answered normally, now.
+        clearTimeout(state.echoTimer);
+        state.echoTimer = undefined;
+        const text = state.pendingFinalText ?? "";
+        state.pendingFinalAtMs = undefined;
+        state.pendingFinalText = undefined;
+        speak(sessionId, `${echoPrefixFor(state.language)} ${text}`.trim());
+        return;
+      }
+    }
+    if (language === state.language) return;
 
     if (state.runnerAutoSwitch) {
       // The runner switches STT/TTS and replays the utterance into the new
@@ -747,6 +1014,7 @@ defineAgent({
       clearTimeout(state.echoTimer);
       state.echoTimer = undefined;
       state.pendingFinalAtMs = undefined;
+      state.pendingFinalText = undefined;
     }
 
     // Warm the target pools now, while the caller is still talking. Nothing is
@@ -832,6 +1100,11 @@ defineAgent({
     const text = parseChatText(ctx.message);
     if (!text) return;
     const [command, vendor, language] = text.trim().split(/\s+/);
+    if (command === "/language") {
+      const state = stateFor(ctx.sessionId);
+      if (!state.runnerAutoSwitch) void askForLanguage(ctx.sessionId, state);
+      return;
+    }
     const builtIn = vendor === "voicethere" || vendor === "sherpa";
     if (command === "/tts" && builtIn && language) {
       const result = await setVoiceLanguage(ctx.sessionId, {
@@ -882,6 +1155,22 @@ defineAgent({
       speak(sessionId, `${echoPrefixFor(state.language)} ${text}`.trim());
       return;
     }
+    if (
+      !replay &&
+      !state.active &&
+      !state.ask?.open &&
+      isLanguageRequest(text)
+    ) {
+      // The caller asks to change the language: ask back, do not echo.
+      if (state.echoTimer) {
+        clearTimeout(state.echoTimer);
+        state.echoTimer = undefined;
+        state.pendingFinalAtMs = undefined;
+        state.pendingFinalText = undefined;
+      }
+      void askForLanguage(sessionId, state);
+      return;
+    }
     const sw = state.active;
     if (sw && sw.phase === "awaiting_utterance" && !replay) {
       // The switch utterance: do not answer it. The runner replays it through
@@ -897,9 +1186,22 @@ defineAgent({
     }
     if (state.echoTimer) clearTimeout(state.echoTimer);
     state.pendingFinalAtMs = Date.now();
+    state.pendingFinalText = text;
+    // Only a final that arrives after the question was spoken is an answer.
+    const answering = state.ask?.open ? state.ask : undefined;
     state.echoTimer = setTimeout(() => {
       state.echoTimer = undefined;
       state.pendingFinalAtMs = undefined;
+      state.pendingFinalText = undefined;
+      if (answering && state.ask === answering) {
+        // No language came with the answer: ask again, then give up.
+        if (answering.attempts < ASK_MAX_ATTEMPTS) {
+          answering.attempts += 1;
+          speakAsk(sessionId, state);
+          return;
+        }
+        endAsk(sessionId, state, "gave_up");
+      }
       speak(sessionId, `${echoPrefixFor(state.language)} ${text}`.trim());
     }, ECHO_WAIT_MS);
   },
@@ -908,6 +1210,7 @@ defineAgent({
     const state = sessions.get(sessionId);
     if (state?.echoTimer) clearTimeout(state.echoTimer);
     if (state?.speechWaiter) clearTimeout(state.speechWaiter.timer);
+    if (state) state.ask = undefined;
     sessions.delete(sessionId);
   },
 });

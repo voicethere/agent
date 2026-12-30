@@ -4,6 +4,16 @@ Spoken-language detection tells the agent which ISO 639-1 code it heard. It does
 
 ## Mode A — Manual switch (default)
 
+### Asking for the language
+
+Detection costs CPU on every call, so the project leaves it off and the agent turns it on only for the answer. When the session starts, the agent says `Hello!` at once, calls `setLanguageId(sessionId, { enabled: true })` (the first call loads the model, 1.5 to 3 seconds, 25 at worst) and, once that worked, asks: `Which language would you like to speak? Please answer in that language, in a full sentence.` Detection is already on when the caller answers. As soon as a language arrives, the agent switches detection off again (`language_switch.detection_off`, `reason: "detected"`) and the switch below runs. If the caller answers in the language the call is already in, the agent just carries on in it.
+
+The agent asks again in three cases: the caller sends `/language` in the chat, a final asks for a change (`I want to change my language`, `Können wir die Sprache wechseln`, `¿Podemos cambiar de idioma?` and the same two patterns in the other languages: a change word near the word for language, or `another language` with "please" or a we-form (`Can we speak another language` matches, `I can speak another language` does not); `isLanguageRequest` has the rules, and `My wife speaks a different language` does not match), and a final that comes after the question arrives without a detected language within 4 seconds. That final counts as a failed answer, and the question is repeated up to three times. A final from before the question, or while detection is still switching on, is echoed normally and does not count; a request phrase as the answer counts as an answer. After the third, the agent gives up: detection goes off (`reason: "gave_up"`) and the call goes on in the current language. A question that is already open, or a switch that is already running, is not asked again.
+
+If detection cannot be switched on (`language_switch.ask_unavailable` with the reason, for example an older runner or a cloud speech vendor), the agent speaks `How can I help you?` instead of the question when that happens at the start, and the failed-switch text in the current language (`FAILED_MESSAGES`) when it happens after a request in the middle of a call. A failed switch-off is logged once as a warning and not retried.
+
+Tip for callers who do not understand English: a project can set `LANGUAGE_SWITCH_ASK_MESSAGES_JSON` to a question in their own language, or in two or three languages in one sentence, for example `{"en":"Which language? Welche Sprache? Quelle langue ?"}`. Detection needs about 1.5 seconds of speech, so a full sentence works better than a single word.
+
 Leave the project **spoken-language auto-switch** setting off. The agent runs the whole switch with three primitives, and the caller is not interrupted:
 
 1. `onUserLanguage` fires while the caller is still talking. The agent calls `prepareVoiceLanguage` so the target voice and STT pools warm up, and waits.
@@ -23,10 +33,11 @@ Texts, in order of precedence: the env override, the project settings (`waitMess
 - `LANGUAGE_SWITCH_WAIT_MESSAGES_JSON` — holding message, for example `{"en":"Hold on, switching to {language}."}`
 - `LANGUAGE_SWITCH_FAILED_MESSAGES_JSON` — fallback after a failed switch
 - `LANGUAGE_SWITCH_UNAVAILABLE_MESSAGES_JSON` — notice when the language never became available
+- `LANGUAGE_SWITCH_ASK_MESSAGES_JSON` — the question about the language (`ASK_MESSAGES`)
 
 Invalid JSON or non-string values are ignored. A language without a text falls back to English.
 
-Every step logs a `language_switch.<decision>` line with structured fields and never the caller's words: `session_start`, `detected`, `prepare`, `wait_message`, `retry`, `unavailable`, `swap`, `ready_message`, `replay`, `committed`, `failed`.
+Every step logs a `language_switch.<decision>` line with structured fields and never the caller's words: `session_start`, `ask`, `ask_unavailable`, `detection_off`, `detection_off_failed`, `detected`, `prepare`, `wait_message`, `retry`, `unavailable`, `swap`, `ready_message`, `replay`, `committed`, `failed`.
 
 A VoiceThere language with no STT id (`it`, `pt`, `nl`, `pl`, `hi`) fails the STT call and still switches TTS.
 

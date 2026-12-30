@@ -980,7 +980,9 @@ describe("language-switch asks for the language", () => {
     "switch languages",
     "another language please",
     "Können wir die Sprache wechseln",
-    "Ich möchte eine andere Sprache",
+    "Possiamo parlare un'altra lingua",
+    "Can we speak another language",
+    "Bitte eine andere Sprache",
     "¿Podemos cambiar de idioma?",
     "je voudrais changer de langue",
     "vorrei cambiare lingua",
@@ -999,6 +1001,11 @@ describe("language-switch asks for the language", () => {
     "My wife speaks a different language",
     "Hablo otro idioma en casa",
     "Meine Frau spricht eine andere Sprache",
+    "I can speak another language",
+    "I would like to learn another language",
+    "Ich kann eine andere Sprache",
+    "Ich möchte eine andere Sprache",
+    "Quiero aprender otro idioma",
     "what is the weather",
   ])("isLanguageRequest is false for %s", async (text) => {
     const { isLanguageRequest } =
@@ -1210,6 +1217,46 @@ describe("language-switch asks for the language", () => {
     ).toMatchObject({ fields: { reason: "detected" } });
     final(t, "ich möchte deutsch sprechen");
     await ackSwap(t);
+  });
+
+  it("another language before the question is spoken starts the switch and drops the question", async () => {
+    const t = await startTemplate({}, SETTINGS, {
+      available: true,
+      enabled: true,
+    });
+    capture = t.capture;
+    detect(t, "de");
+    await vi.waitFor(() => expect(t.prepares()).toHaveLength(1));
+    await answerLid(t, 1);
+    await answerPrepare(t, { ok: true, ready: true, reason: "ready" });
+    final(t, "ich möchte deutsch sprechen");
+    await ackSwap(t);
+    await answerReplay(t);
+    await vi.waitFor(() =>
+      expect(logNames(t)).toContain("language_switch.committed"),
+    );
+    expect(t.lidSets().map((m) => m.enabled)).toEqual([true, false]);
+    expect(t.everything()).not.toContain(QUESTION);
+    expect(
+      t.logs().filter((l) => l.message === "language_switch.detection_off"),
+    ).toHaveLength(1);
+    expect(
+      t.logs().find((l) => l.message === "language_switch.detection_off"),
+    ).toMatchObject({ fields: { reason: "detected" } });
+  });
+
+  it("the current language before the question is spoken keeps the ask", async () => {
+    const t = await startTemplate({}, SETTINGS, {
+      available: true,
+      enabled: true,
+    });
+    capture = t.capture;
+    detect(t, "en");
+    await answerLid(t, 1);
+    await vi.waitFor(() =>
+      expect(t.everything().filter((x) => x === QUESTION)).toHaveLength(1),
+    );
+    expect(t.lidSets().map((m) => m.enabled)).toEqual([true]);
   });
 
   it("does not wait for the off call before preparing the switch", async () => {

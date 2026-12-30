@@ -152,213 +152,92 @@ const HELLO = "Hello!";
 const HELP = "How can I help you?";
 
 type RequestRule = {
-  /** Words for "change" or "switch". */
-  verbs: string[];
+  /** Words for "change" or "switch", space separated. */
+  verbs: string;
   /** Words for "language". */
-  nouns: string[];
+  nouns: string;
   /** "another" / "different" in front of the noun. */
-  others: string[];
-  /** Words that make "another language" a request ("want", "can we", "please"). */
-  requests: string[];
+  others: string;
+  /**
+   * Words that make "another language" a request: "please" and we-forms
+   * ("can we"). A two-word entry is written with an underscore: `can_we`.
+   */
+  requests: string;
 };
 
 /**
  * Per language, how a caller asks to change the language. A request is (a) a
  * change or switch word within three words of the word for language, in either
- * order, or (b) "another language" / "different language" together with a
- * request word. "My wife speaks a different language" is neither.
+ * order, or (b) "another language" / "different language" together with
+ * "please" or a we-form. "I can speak another language" and "My wife speaks a
+ * different language" are neither.
  */
 const REQUEST_RULES: RequestRule[] = [
   {
-    verbs: ["change", "changing", "switch", "switching"],
-    nouns: ["language", "languages"],
-    others: ["another", "different"],
-    requests: [
-      "want",
-      "would",
-      "like",
-      "can",
-      "could",
-      "let's",
-      "lets",
-      "please",
-    ],
+    verbs: "change changing switch switching",
+    nouns: "language languages",
+    others: "another different",
+    requests: "please can_we could_we let's lets",
   },
   {
-    verbs: [
-      "ändern",
-      "ändere",
-      "wechseln",
-      "wechsle",
-      "umstellen",
-      "umschalten",
-    ],
-    nouns: ["sprache", "sprachen"],
-    others: ["andere", "anderen", "anderer"],
-    requests: [
-      "möchte",
-      "möchten",
-      "möchtest",
-      "will",
-      "wollen",
-      "können",
-      "könnten",
-      "kann",
-      "könnte",
-      "bitte",
-      "lass",
-      "lasst",
-    ],
+    verbs: "ändern ändere wechseln wechsle umstellen umschalten",
+    nouns: "sprache sprachen",
+    others: "andere anderen anderer",
+    requests: "bitte können_wir könnten_wir lass_uns lasst_uns",
   },
   {
-    verbs: ["cambiar", "cambia", "cambiemos", "cambio", "cambiamos"],
-    nouns: ["idioma", "idiomas", "lengua"],
-    others: ["otro", "otra"],
-    requests: [
-      "quiero",
-      "queremos",
-      "quisiera",
-      "podemos",
-      "puedo",
-      "puede",
-      "puedes",
-      "podría",
-      "podríamos",
-      "favor",
-      "vamos",
-    ],
+    verbs: "cambiar cambia cambiemos cambio cambiamos",
+    nouns: "idioma idiomas lengua",
+    others: "otro otra",
+    requests: "favor podemos podríamos vamos",
   },
   {
-    verbs: ["changer", "change", "changeons", "passer"],
-    nouns: ["langue", "langues"],
-    others: ["autre", "autres"],
-    requests: [
-      "veux",
-      "voudrais",
-      "voudrions",
-      "peut",
-      "peux",
-      "pouvons",
-      "pourrait",
-      "pourrions",
-      "allons",
-      "plaît",
-      "plait",
-    ],
+    verbs: "changer change changeons passer",
+    nouns: "langue langues",
+    others: "autre autres",
+    requests: "plaît plait pouvons pourrions allons",
   },
   {
-    verbs: ["cambiare", "cambia", "cambiamo", "cambio"],
-    nouns: ["lingua", "lingue"],
-    others: ["altra"],
-    requests: [
-      "voglio",
-      "vorrei",
-      "vogliamo",
-      "possiamo",
-      "posso",
-      "puoi",
-      "può",
-      "potremmo",
-      "potrei",
-      "facciamo",
-      "favore",
-      "piacere",
-    ],
+    verbs: "cambiare cambia cambiamo cambio",
+    nouns: "lingua lingue",
+    others: "altra un'altra",
+    requests: "favore piacere possiamo potremmo facciamo",
   },
   {
-    verbs: ["mudar", "mudamos", "mude", "trocar", "trocamos", "alterar"],
-    nouns: ["idioma", "idiomas", "língua", "lingua"],
-    others: ["outro", "outra"],
-    requests: [
-      "quero",
-      "queremos",
-      "queria",
-      "gostaria",
-      "podemos",
-      "posso",
-      "pode",
-      "podia",
-      "vamos",
-      "favor",
-    ],
+    verbs: "mudar mudamos mude trocar trocamos alterar",
+    nouns: "idioma idiomas língua lingua",
+    others: "outro outra",
+    requests: "favor podemos vamos",
   },
   {
-    verbs: [
-      "wijzigen",
-      "veranderen",
-      "wisselen",
-      "wijzig",
-      "verander",
-      "wissel",
-      "overschakelen",
-    ],
-    nouns: ["taal", "talen"],
-    others: ["andere"],
-    requests: [
-      "wil",
-      "willen",
-      "zou",
-      "kunnen",
-      "kan",
-      "kun",
-      "laten",
-      "alsjeblieft",
-      "alstublieft",
-      "graag",
-    ],
+    verbs: "wijzigen veranderen wisselen wijzig verander wissel overschakelen",
+    nouns: "taal talen",
+    others: "andere",
+    requests: "alsjeblieft alstublieft kunnen_we zouden_we laten_we",
   },
   {
-    verbs: [
-      "zmienić",
-      "zmień",
-      "zmieńmy",
-      "zmienimy",
-      "przełączyć",
-      "przełącz",
-    ],
-    nouns: ["język", "języka", "języku", "języki", "językiem"],
-    others: ["inny", "innym", "innego", "innych"],
-    requests: [
-      "chcę",
-      "chciałbym",
-      "chciałabym",
-      "chcemy",
-      "możemy",
-      "mogę",
-      "można",
-      "proszę",
-    ],
+    verbs: "zmienić zmień zmieńmy zmienimy przełączyć przełącz",
+    nouns: "język języka języku języki językiem",
+    others: "inny innym innego innych",
+    requests: "proszę możemy",
   },
   {
-    verbs: [
-      "сменить",
-      "поменять",
-      "изменить",
-      "сменим",
-      "поменяем",
-      "переключить",
-    ],
-    nouns: ["язык", "языка", "языке", "языки"],
-    others: ["другой", "другом", "другого", "иной"],
-    requests: [
-      "хочу",
-      "хотим",
-      "хотел",
-      "хотела",
-      "можно",
-      "можем",
-      "давайте",
-      "пожалуйста",
-      "могу",
-    ],
+    verbs: "сменить поменять изменить сменим поменяем переключить",
+    nouns: "язык языка языке языки",
+    others: "другой другом другого иной",
+    requests: "пожалуйста можем давайте",
   },
 ];
 
+const words = (list: string) => list.split(" ");
+
 /** True when `a` and `b` are at most three words apart, in either order. */
-function nearby(tokens: string[], a: string[], b: string[]): boolean {
+function nearby(tokens: string[], a: string, b: string): boolean {
+  const as = words(a);
+  const bs = words(b);
   for (let i = 0; i < tokens.length; i += 1) {
     const first = tokens[i]!;
-    const wants = a.includes(first) ? b : b.includes(first) ? a : undefined;
+    const wants = as.includes(first) ? bs : bs.includes(first) ? as : undefined;
     if (!wants) continue;
     for (let j = i + 1; j <= i + 4 && j < tokens.length; j += 1) {
       if (wants.includes(tokens[j]!)) return true;
@@ -374,12 +253,19 @@ export function isLanguageRequest(text: string): boolean {
       .toLowerCase()
       .replace(/\u2019/g, "'")
       .match(/[\p{L}\p{N}']+/gu) ?? [];
+  // Single words plus every pair of neighbours joined with "_" ("can_we").
+  const grams = [
+    ...tokens,
+    ...tokens.slice(1).map((t, i) => `${tokens[i]}_${t}`),
+  ];
   return REQUEST_RULES.some((rule) => {
     if (nearby(tokens, rule.verbs, rule.nouns)) return true;
-    if (!tokens.some((t) => rule.requests.includes(t))) return false;
+    const requests = words(rule.requests);
+    if (!grams.some((g) => requests.includes(g))) return false;
+    const others = words(rule.others);
+    const nouns = words(rule.nouns);
     return tokens.some(
-      (t, i) =>
-        rule.others.includes(t) && rule.nouns.includes(tokens[i + 1] ?? ""),
+      (t, i) => others.includes(t) && nouns.includes(tokens[i + 1] ?? ""),
     );
   });
 }
@@ -1083,7 +969,11 @@ defineAgent({
     const state = stateFor(sessionId);
     if (!language) return;
 
-    if (state.ask?.open && !state.runnerAutoSwitch) {
+    if (
+      state.ask &&
+      !state.runnerAutoSwitch &&
+      (state.ask.open || language !== state.language)
+    ) {
       // The answer arrived: detection has done its job.
       endAsk(sessionId, state, "detected");
       if (language === state.language && state.echoTimer) {

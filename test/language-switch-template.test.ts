@@ -15,6 +15,7 @@ async function startTemplate(
   languageId?: { available: boolean; enabled?: boolean },
 ): Promise<{
   capture: Capture;
+  everything: () => string[];
   lidSets: () => Sent[];
   spoken: () => string[];
   speaks: () => Sent[];
@@ -41,15 +42,17 @@ async function startTemplate(
   );
   const sent = () => capture.send.mock.calls.map((c) => c[0]);
   const allSpeaks = () => sent().filter((m) => m.type === "speak");
-  // Without language ID the template speaks its plain greeting at the start.
-  // That is not what the older tests look at, so they count from after it.
+  // The template says "Hello!" at once and, when language ID cannot be
+  // switched on, "How can I help you?". The older tests do not look at either,
+  // so they count from after them.
   let skip = 0;
-  if (!languageId && !env.SHERPA_LID_AUTO_SWITCH) {
-    await vi.waitFor(() => expect(allSpeaks()).toHaveLength(1));
-    skip = 1;
+  if (!env.SHERPA_LID_AUTO_SWITCH) {
+    skip = languageId ? 1 : 2;
+    await vi.waitFor(() => expect(allSpeaks()).toHaveLength(skip));
   }
   return {
     capture,
+    everything: () => allSpeaks().map((m) => m.text as string),
     lidSets: () => sent().filter((m) => m.type === "setLanguageId"),
     spoken: () =>
       allSpeaks()
@@ -970,23 +973,169 @@ describe("language-switch asks for the language", () => {
   const QUESTION =
     "Which language would you like to speak? Please answer in that language, in a full sentence.";
 
-  it("isLanguageRequest finds the phrases in the nine languages", async () => {
+  it.each([
+    "I want to change my language",
+    "can we switch the language",
+    "Can you Change the language please",
+    "switch languages",
+    "another language please",
+    "Können wir die Sprache wechseln",
+    "Ich möchte eine andere Sprache",
+    "¿Podemos cambiar de idioma?",
+    "je voudrais changer de langue",
+    "vorrei cambiare lingua",
+    "quero mudar de idioma",
+    "kunnen we van taal wisselen",
+    "chcę zmienić język",
+    "давайте сменить язык",
+  ])("isLanguageRequest is true for %s", async (text) => {
     const { isLanguageRequest } =
       await import("../templates/language-switch/agent.js");
-    for (const text of [
-      "Can you Change the language please",
-      "Ich möchte die Sprache wechseln",
-      "quiero cambiar de idioma",
-      "je veux changer de langue",
-      "vorrei cambiare lingua",
-      "quero mudar de idioma",
-      "kunnen we van taal wisselen",
-      "chcę zmienić język",
-      "давайте сменить язык",
-    ]) {
-      expect(isLanguageRequest(text), text).toBe(true);
+    expect(isLanguageRequest(text)).toBe(true);
+  });
+
+  it.each([
+    "I speak another language at home",
+    "My wife speaks a different language",
+    "Hablo otro idioma en casa",
+    "Meine Frau spricht eine andere Sprache",
+    "what is the weather",
+  ])("isLanguageRequest is false for %s", async (text) => {
+    const { isLanguageRequest } =
+      await import("../templates/language-switch/agent.js");
+    expect(isLanguageRequest(text)).toBe(false);
+  });
+
+  it("ASK_MESSAGES has the nine languages and no slash in a spoken text", async () => {
+    const { ASK_MESSAGES } =
+      await import("../templates/language-switch/agent.js");
+    expect(Object.keys(ASK_MESSAGES).sort()).toEqual([
+      "de",
+      "en",
+      "es",
+      "fr",
+      "it",
+      "nl",
+      "pl",
+      "pt",
+      "ru",
+    ]);
+    for (const text of Object.values(ASK_MESSAGES)) {
+      expect(text).not.toContain("/");
     }
-    expect(isLanguageRequest("what is the weather")).toBe(false);
+  });
+
+  it("says Hello! once before the on call is answered", async () => {
+    const t = await startTemplate({}, SETTINGS, LID_OFF);
+    capture = t.capture;
+    await vi.waitFor(() => expect(t.lidSets()).toHaveLength(1));
+    expect(t.everything()).toEqual(["Hello!"]);
+    await answerLid(t, 1);
+    await vi.waitFor(() =>
+      expect(t.everything()).toEqual(["Hello!", QUESTION]),
+    );
+  });
+
+  it("a final while detection is still switching on is no answer", async () => {
+    const t = await startTemplate({}, SETTINGS, LID_OFF);
+    capture = t.capture;
+    vi.useFakeTimers();
+    final(t, "hello");
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(t.spoken()).toEqual(["you said: hello"]);
+    t.capture.emit({
+      type: "setLanguageIdResult",
+      requestId: t.lidSets()[0]!.requestId,
+      ok: true,
+      enabled: true,
+      loadMs: 0,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.spoken()).toEqual(["you said: hello", QUESTION]);
+    const attempts = t
+      .logs()
+      .filter((l) => l.message === "language_switch.ask")
+      .map((l) => (l.fields as { attempt: number }).attempt);
+    expect(attempts).toEqual([1]);
+  });
+
+  it("a final from before /language is not counted as an answer", async () => {
+    const t = await asked();
+    detect(t, "en");
+    await answerLid(t, 2);
+    vi.useFakeTimers();
+    final(t, "what is the weather");
+    await vi.advanceTimersByTimeAsync(0);
+    t.capture.emit({
+      type: "data_channel_message",
+      sessionId: SESSION,
+      payload: JSON.stringify({ type: "chat", text: "/language" }),
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    t.capture.emit({
+      type: "setLanguageIdResult",
+      requestId: t.lidSets()[2]!.requestId,
+      ok: true,
+      enabled: true,
+      loadMs: 0,
+    });
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(t.spoken()).toEqual([
+      QUESTION,
+      QUESTION,
+      "you said: what is the weather",
+    ]);
+    const attempts = t
+      .logs()
+      .filter((l) => l.message === "language_switch.ask")
+      .map((l) => (l.fields as { attempt: number }).attempt);
+    expect(attempts).toEqual([1, 1]);
+  });
+
+  it("a request phrase as the answer counts as an answer", async () => {
+    const t = await asked();
+    vi.useFakeTimers();
+    final(t, "another language please");
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(t.spoken()).toEqual([QUESTION, QUESTION]);
+    const attempts = t
+      .logs()
+      .filter((l) => l.message === "language_switch.ask")
+      .map((l) => (l.fields as { attempt: number }).attempt);
+    expect(attempts).toEqual([1, 2]);
+  });
+
+  it("a request phrase in the new language is the switch utterance", async () => {
+    const t = await asked();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    final(t, "Ich möchte die Sprache wechseln, Deutsch bitte");
+    await vi.advanceTimersByTimeAsync(0);
+    detect(t);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.prepares()).toHaveLength(1);
+    expect(t.spoken()).toEqual([QUESTION, expect.stringContaining("German")]);
+  });
+
+  it("a failed switch-on in the middle of a call speaks the failed text in the current language", async () => {
+    const t = await asked();
+    detect(t);
+    await answerLid(t, 2);
+    await answerPrepare(t, { ok: true, ready: true, reason: "ready" });
+    final(t, "deutsch bitte");
+    await ackSwap(t);
+    await answerReplay(t);
+    await vi.waitFor(() =>
+      expect(logNames(t)).toContain("language_switch.committed"),
+    );
+    t.capture.emit({
+      type: "data_channel_message",
+      sessionId: SESSION,
+      payload: JSON.stringify({ type: "chat", text: "/language" }),
+    });
+    await answerLid(t, 3, false);
+    await vi.waitFor(() =>
+      expect(t.spoken().at(-1)).toContain("Ich bleibe bei Deutsch"),
+    );
   });
 
   it("switches detection on before it speaks the question, in manual mode", async () => {
@@ -1006,7 +1155,7 @@ describe("language-switch asks for the language", () => {
     capture = t.capture;
     await answerLid(t, 1, false);
     await vi.waitFor(() =>
-      expect(t.spoken()).toEqual(["Hello. How can I help you?"]),
+      expect(t.everything()).toEqual(["Hello!", "How can I help you?"]),
     );
     expect(t.logs().map((l) => l.message)).toContain(
       "language_switch.ask_unavailable",
@@ -1182,7 +1331,7 @@ describe("language-switch asks for the language", () => {
     await vi.waitFor(() => expect(t.spoken()).toEqual([QUESTION, QUESTION]));
   });
 
-  it("/language and a request during a switch do nothing", async () => {
+  it("/language during a switch does nothing", async () => {
     const t = await asked();
     detect(t);
     await vi.waitFor(() => expect(t.prepares()).toHaveLength(1));
@@ -1194,6 +1343,17 @@ describe("language-switch asks for the language", () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(t.lidSets()).toHaveLength(2); // on, off: nothing new
     expect(t.spoken()).toEqual([QUESTION]);
+  });
+
+  it("a request phrase during a switch is the switch utterance", async () => {
+    const t = await asked();
+    detect(t);
+    await vi.waitFor(() => expect(t.prepares()).toHaveLength(1));
+    final(t, "Sprache wechseln bitte");
+    await vi.waitFor(() => expect(t.spoken()).toHaveLength(2));
+    expect(t.spoken()[1]).toContain("German");
+    expect(t.lidSets()).toHaveLength(2);
+    expect(t.spoken().filter((x) => x === QUESTION)).toHaveLength(1);
   });
 
   it("asks a second time after a completed switch", async () => {

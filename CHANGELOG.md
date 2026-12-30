@@ -6,6 +6,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning foll
 
 ## [Unreleased]
 
+### Changed
+
+- The `language-switch` template (manual mode) asks the caller which language they want, at the start of the session, on `/language` and when a final asks to change the language. It switches language ID on with `setLanguageId` for the answer and off again when a language arrives, or after three unanswered questions. When language ID cannot be switched on, it speaks a plain greeting. The question can be overridden per language with `LANGUAGE_SWITCH_ASK_MESSAGES_JSON`. Runner auto-switch mode is unchanged.
+
 ## [0.68.0] - 2026-12-27
 
 ### Added

@@ -115,6 +115,8 @@ defineAgent({
     speak(sessionId, `You said: ${text}`);
   },
 
+  // With language ID off by default, ask the caller first and switch it on with
+  // setLanguageId for the answer: see templates/language-switch.
   onUserLanguage({ sessionId, language }) {
     // Detection does not change TTS or STT. Call setVoiceLanguage, for example
     //   { scope: "both", language,
